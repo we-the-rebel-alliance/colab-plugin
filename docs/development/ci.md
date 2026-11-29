@@ -8,7 +8,9 @@ Every job runs on the organisation's public self-hosted runner, `boxd-public`. A
 
 - `docs` builds the MkDocs site with `mkdocs build --strict`, after installing the pinned `docs/requirements.txt` in a
   virtual environment.
-- `ci` needs `docs`, so a site that does not build fails the one check the default branch requires.
+- `ci` needs `docs`, so a site that does not build fails the one check the default branch requires. The job runs even
+  when `docs` fails (`if: always()`), and its first step fails unless `docs` succeeded, because GitHub counts a skipped
+  required check as passed.
 
 The `ci` job then:
 

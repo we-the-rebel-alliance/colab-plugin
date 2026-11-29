@@ -4,11 +4,15 @@ import { describe, expect, test } from "vitest"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
+import { parse } from "yaml"
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url))
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8")
 
 const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+
+type Step = { readonly if?: string; readonly run?: string }
+type Job = { readonly "runs-on"?: string; readonly needs?: readonly string[]; readonly if?: string; readonly steps?: readonly Step[] }
 
 function prose(text: string): string {
   return text
@@ -73,10 +77,16 @@ describe("the repository style", () => {
     }
   })
 
-  test("the ci job needs a docs job that builds the site on boxd-public", () => {
-    const ci = read(".github/workflows/ci.yml")
-    expect(ci).toMatch(/docs:\s*\n(?:.*\n)*?\s*runs-on:\s*boxd-public/)
-    expect(ci).toContain("mkdocs build --strict")
-    expect(ci).toMatch(/needs:\s*\[docs\]/)
+  test("the ci job needs a docs job that builds the site, and fails closed when it does not", () => {
+    const workflow = parse(read(".github/workflows/ci.yml")) as { jobs: Record<string, Job> }
+    const docs = workflow.jobs.docs
+    const ci = workflow.jobs.ci
+    expect(docs?.["runs-on"]).toBe("boxd-public")
+    expect(docs?.steps?.some((step) => step.run === ".venv/bin/mkdocs build --strict")).toBe(true)
+    expect(ci?.needs).toContain("docs")
+    // GitHub counts a skipped required check as passed, so the gate runs even when docs fails and fails itself.
+    expect(ci?.if).toBe("always()")
+    const guard = ci?.steps?.find((step) => step.if?.includes("needs.docs.result"))
+    expect({ guard: guard !== undefined, fails: guard?.run?.includes("exit 1") }).toEqual({ guard: true, fails: true })
   })
 })

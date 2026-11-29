@@ -27,9 +27,17 @@ jobs:
   ci:
     name: ci
     needs: [docs]
+    # A failed docs job must fail this one too: GitHub counts a skipped required check as passed, so the gate runs
+    # anyway and its first step fails when docs did not succeed.
+    if: always()
     runs-on: boxd-public
     timeout-minutes: 40
     steps:
+      - name: The docs job built the site
+        if: ${{ needs.docs.result != 'success' }}
+        run: |
+          echo "docs ended ${{ needs.docs.result }}, so the required check fails" >&2
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
