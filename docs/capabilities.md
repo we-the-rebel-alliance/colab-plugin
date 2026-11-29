@@ -1,6 +1,6 @@
 # Capabilities
 
-The plugin has two sources, no actions, one bus event and 24 methods. Every method is reachable as an agent tool, in
+The plugin has two sources, no actions, one bus event and 32 methods. Every method is reachable as an agent tool, in
 Code Mode and over RPC under the id `colab`.
 
 <!-- generated:capabilities -->
