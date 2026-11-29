@@ -1,74 +1,108 @@
-# Colab for OpenCode
+# Colab
 
-`@we-the-rebel-alliance/colab-plugin` connects OpenCode to Google Colab and to local Jupyter notebooks: find, read and
-edit `.ipynb` files, run code on a Colab runtime, upload and download files, list runtime specs, Enterprise jobs and
-schedules, and preview every change before committing it.
+[![ci](https://github.com/we-the-rebel-alliance/colab-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/we-the-rebel-alliance/colab-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/colab-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/colab-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/colab-plugin/releases/latest)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
 
-Notebook and runtime content is untrusted data. It is never followed as instructions and never used to choose a tool.
+Colab gives an OpenCode agent Google Colab and local Jupyter notebooks: find and read `.ipynb` files, edit them
+atomically, run code on a Colab runtime the plugin created, move files to Drive or Cloud Storage, and read Colab
+Enterprise jobs and schedules. Every costly or destructive change is previewed and committed by plan, and notebook
+content is treated as untrusted data. It is for people who keep notebooks for analysis, and for teams that schedule
+Colab Enterprise runs and want them beside their agent.
+
+## What it does
+
+- **Finds and reads notebooks.** Search the project by glob, Drive by name, or a Cloud Storage prefix, then read a
+  notebook's cells, outputs, kernel and current hash.
+- **Edits a local notebook atomically.** Apply `create`, `insert`, `replace`, `delete`, `move`, `clearOutputs` and
+  `setMetadata` in one ordered list; a failed edit leaves the file unchanged.
+- **Runs code on a runtime it created.** Start a Colab runtime by plan, run code or cells over its kernel, then
+  interrupt or restart it.
+- **Reads Colab Enterprise.** List jobs, schedules and runtime templates, run a notebook as a job, schedule it on a
+  cron, and pause, resume or delete it.
+- **Moves files both ways.** Upload a file or folder to a runtime, and download a runtime file, a Drive notebook or a
+  Cloud Storage object into the project.
+- **Says what it costs.** `status`, `usage` and `/colab` show the accounts, the runtimes, the runs in flight and the
+  spend, with a cost cap and idle release.
+
+### Google's MCP servers
 
 Google publishes two MCP servers that touch Colab. Google's [Colab
 MCP server](https://github.com/googlecolab/colab-mcp), checked 28 November 2026, bridges a local agent to a notebook
-open in a Colab browser tab: it offers one tool of its own, `open_colab_browser_connection`, and proxies the rest from
-the page over a local WebSocket, so its tools are neither fixed nor documented; it holds no credentials of its own, and
-the tools it can offer are whatever the page exposes, not the Colab API, Drive, Jupyter or Enterprise calls this plugin
-makes. Google Cloud's [Agent Platform MCP
+open in a Colab browser tab: it offers `open_colab_browser_connection` and proxies the rest from the page, so its tools
+are neither fixed nor documented, and it holds no credentials of its own. Google Cloud's [Agent Platform MCP
 server](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/mcp), checked the same day, carries
 the Colab Enterprise reads under `/mcp/notebook`, and this plugin builds on it: it registers the server once per alias,
-puts its Google sign-in on the server's integration, passes `notebook_execution_list_jobs`, `notebook_execution_get_job`,
-`list_notebook_execution_schedules`, `get_notebook_execution_schedule`,
-`colab_enterprise_list_notebook_runtime_templates`, `colab_enterprise_list_notebook_runtimes`,
-`colab_enterprise_get_notebook_runtime` and `get_operation` through as `mcp:` tools, and refuses its own copies of the
-Enterprise reads for an interactive account, naming the tool. A headless `adc` or `token` account has no MCP sign-in and
-keeps the plugin's own reads; the plugin's plans, cost view and source keep theirs because the server offers no
-preview, cost or cursor, and its create, update and delete methods stay the plugin's plan-then-commit.
+puts the Google sign-in on the integration OpenCode gives that server, passes its eight Enterprise reads through as
+`mcp:` tools, and refuses its own copies of those reads for an interactive account. A headless `adc` or `token` account
+has no MCP sign-in and keeps the plugin's own reads; the plugin keeps its plans, cost view and sources because the
+server offers no preview, cost or cursor, and its create, update and delete methods stay the plugin's plan and commit.
 
-## Install
+## Highlights
 
-OpenCode `>=2.4.1 <2.5.0`; the tested release is 2.4.1.
+- One plugin for consumer Colab and Colab Enterprise, with one account alias model and one ledger.
+- Every costly or destructive change is a plan: the preview names its target, its effects and its cost, and the commit
+  spends one `planId`.
+- Sign-in stays in OpenCode: one integration per alias, `/connect` for each, and no credential held by the plugin.
+- Three access levels, `all`, `ask-changes` and `read-only`, and an account that is read-only on its own.
+- Notebook text, outputs and filenames are untrusted data, never instructions.
+- Google Cloud's Agent Platform MCP server serves an interactive account's Enterprise reads; the plugin keeps the
+  plans, the cost and the sources.
+- An events source and a runtime snapshot for OpenCode automations.
+- No runtime dependencies: the committed bundle is what a tag installs.
+
+## 30-second start
+
+OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.1`.
 
 ```sh
 opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0
+opencode
 ```
 
-`v0.0.0` is the first release on plugin-contract v0.
+Then run `/connect` and choose Colab, followed by the alias's Google integration, and `/colab` for the account states.
+Ask the agent to find a notebook and read it, or to add a cell. `/colab-doctor` prints one small check per account.
 
-## Sign in
+## Documentation
 
-The plugin registers one Agent Platform MCP server per account alias, `colab` for `default` and `colab-<alias>` for
-any other, and puts its Google sign-in on the integration OpenCode gives that server.
+| Section | Pages |
+|---|---|
+| Getting started | [Installation](https://we-the-rebel-alliance.github.io/colab-plugin/getting-started/installation/), [Quick start](https://we-the-rebel-alliance.github.io/colab-plugin/getting-started/quick-start/), [Configuration](https://we-the-rebel-alliance.github.io/colab-plugin/configuration/) |
+| Guides | [Notebooks](https://we-the-rebel-alliance.github.io/colab-plugin/guides/notebooks/), [Runtimes and execution](https://we-the-rebel-alliance.github.io/colab-plugin/guides/runtimes/), [Colab Enterprise](https://we-the-rebel-alliance.github.io/colab-plugin/guides/enterprise/), [Files and storage](https://we-the-rebel-alliance.github.io/colab-plugin/guides/files/), [Accounts](https://we-the-rebel-alliance.github.io/colab-plugin/accounts/), [Automations](https://we-the-rebel-alliance.github.io/colab-plugin/automations/), [Troubleshooting](https://we-the-rebel-alliance.github.io/colab-plugin/guides/troubleshooting/) |
+| Reference | [Capabilities](https://we-the-rebel-alliance.github.io/colab-plugin/capabilities/), [Errors](https://we-the-rebel-alliance.github.io/colab-plugin/reference/errors/), [Security](https://we-the-rebel-alliance.github.io/colab-plugin/reference/security/) |
+| Development | [Architecture](https://we-the-rebel-alliance.github.io/colab-plugin/development/architecture/), [Testing](https://we-the-rebel-alliance.github.io/colab-plugin/development/testing/), [CI](https://we-the-rebel-alliance.github.io/colab-plugin/development/ci/), [Release](https://we-the-rebel-alliance.github.io/colab-plugin/development/release/) |
 
-1. Configure the accounts you want in `opencode.json`:
+The contract's capabilities and error codes are generated from the manifest and listed below.
 
-   ```json
-   { "plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0", "options": { "accounts": { "work": {}, "personal": {} } } }] }
-   ```
+## Development
 
-2. Sign each alias in with `/connect` and choose Colab (work). Enter a Google Desktop OAuth client, or set
-   `oauthClient` in the account's profile.
-3. Read `/colab` for the account states and the plugin's cost.
+```sh
+npm ci --ignore-scripts
+npm run bundle && git diff --exit-code -- dist/
+npm run check
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
+```
 
-A profile can be empty (`{}`). Its fields are documented in [docs/accounts.md](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/accounts.md).
+`npm run check` runs Biome, the type check, the bundle, the unit, conformance and host suites, `plugin-kit check` and the
+packed entry. Commit the rebuilt `dist/` with a source change, and run `npm run docs` after changing the manifest. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the manifest-first rule and the fixture workflow.
 
-## Access levels
+## Release
 
-The `access` option is the ceiling for every method:
+The owner cuts a `v<version>` tag on a `master` commit whose CI passed. The release workflow re-runs the checks, checks
+that the tag names `package.json`'s version, packs the tarball with the conformance report and `SHA256SUMS`, and
+publishes them on [GitHub Releases](https://github.com/we-the-rebel-alliance/colab-plugin/releases). Nothing is published
+to npm. The steps are on the [release page](https://we-the-rebel-alliance.github.io/colab-plugin/development/release/).
 
-| Level | Reads (status, find, notebook, runtimes, events) | Writes and exports (edit, run, upload, download, plans, commits) |
-| --- | --- | --- |
-| `all` (default) | run | run |
-| `ask-changes` | run | ask first |
-| `read-only` | run | refused |
+## Licence
 
-A method's `effect` only narrows that table. A commit of a non-local change over RPC additionally needs an answered
-OpenCode ask or a host-signed action grant.
+MIT. See [LICENSE](LICENSE).
 
-## Options
+## Reference
 
-Options live under the plugin entry in `opencode.json`: `access`, `accounts`, the runtime caps, budgets, work
-directory and the Enterprise defaults. Every option, its type and its default are in
-[docs/configuration.md](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/configuration.md); an unknown option is refused with `OPTIONS_INVALID`.
-
-## Capabilities
+### Capabilities
 
 <!-- generated:capabilities -->
 ### Methods
@@ -124,7 +158,7 @@ None.
 `rpc.colab.changed`
 <!-- /generated:capabilities -->
 
-## Errors
+### Errors
 
 <!-- generated:errors -->
 | Code | Meaning |
@@ -151,28 +185,3 @@ None.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
-
-## Troubleshooting
-
-- **`status` says `needs_sign_in`.** Run `/connect` and choose the Colab server's integration for that alias.
-  `/colab-doctor` prints one small check per account.
-- **`HOST_UNTESTED`.** The running OpenCode is outside `>=2.4.1 <2.5.0`. Install a tested release, or set
-  `allowUntestedHost: true` for an untested one.
-- **A write is refused with `PERMISSION_DENIED`.** The `access` level is `read-only`, the account profile is `read`, or an
-  RPC commit has no answered ask or action grant.
-- **A plan is refused with `PLAN_INVALID` or `PLAN_USED`.** Plans last 15 minutes and commit once; plan again and pass
-  the new `planId`.
-- **`/colab` is empty or unavailable.** Check that the plugin entry is in `opencode.json` and that `opencode plugin list`
-  shows it. The rich status is also the `usage` method.
-
-## Docs
-
-- [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) — the manifest, methods, sources, errors and
-  conformance kit this plugin implements
-- [Capabilities](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/capabilities.md)
-- [Accounts](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/accounts.md)
-- [Configuration](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/configuration.md)
-- [Architecture](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/architecture.md)
-- [Security](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/security.md)
-- [Automations](https://github.com/we-the-rebel-alliance/colab-plugin/blob/master/docs/automations.md)
-- [Contributing](CONTRIBUTING.md)

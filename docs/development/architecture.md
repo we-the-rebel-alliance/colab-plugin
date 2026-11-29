@@ -1,7 +1,7 @@
 # Architecture
 
 The plugin is one `Plugin.define` in `src/index.ts`. It calls `assertHost`, loads the options, builds the provider,
-registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 24 methods
+registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 32 methods
 through the agent tool, Code Mode and RPC, generates the access rules, and owns input checks, account resolution, plan ids,
 permissions and the bus.
 
