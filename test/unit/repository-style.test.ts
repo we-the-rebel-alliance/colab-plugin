@@ -11,7 +11,7 @@ const read = (file: string) => readFileSync(join(ROOT, file), "utf8")
 
 const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
 
-type Step = { readonly if?: string; readonly run?: string }
+type Step = { readonly if?: string; readonly run?: string; readonly uses?: string }
 type Job = { readonly "runs-on"?: string; readonly needs?: readonly string[]; readonly if?: string; readonly steps?: readonly Step[] }
 
 function prose(text: string): string {
@@ -88,5 +88,18 @@ describe("the repository style", () => {
     expect(ci?.if).toBe("always()")
     const guard = ci?.steps?.find((step) => step.if?.includes("needs.docs.result"))
     expect({ guard: guard !== undefined, fails: guard?.run?.includes("exit 1") }).toEqual({ guard: true, fails: true })
+  })
+
+  test("the Pages deploy runs only on a push to master, and the build runs on every trigger", () => {
+    const workflow = parse(read(".github/workflows/docs.yml")) as { jobs: Record<string, Job> }
+    const deploying = Object.entries(workflow.jobs).filter(([, job]) =>
+      job.steps?.some((step) => step.uses?.startsWith("actions/deploy-pages@")),
+    )
+    expect(deploying.map(([name]) => name)).toEqual(["deploy"])
+    // The guard is the deploying job's own `if:`: a condition on another job or on a step does not count.
+    expect(deploying[0]?.[1].if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    expect(deploying[0]?.[1]["runs-on"]).toBe("boxd-public")
+    // The build still runs on every trigger, so a manual run from another branch builds and stops.
+    expect(workflow.jobs.build?.if).toBeUndefined()
   })
 })
