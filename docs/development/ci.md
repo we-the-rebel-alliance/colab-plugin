@@ -26,7 +26,9 @@ The docs job runs first, so the required check fails on a broken site before the
 ## The `docs` workflow
 
 `.github/workflows/docs.yml` publishes the site to GitHub Pages on a push to `master`. It builds with the same pinned
-requirements, configures Pages, uploads the site and deploys it. It also runs by hand.
+requirements, configures Pages, uploads the site and deploys it. The deploy job carries its own guard,
+`github.event_name == 'push' && github.ref == 'refs/heads/master'`, so a run by hand, from any branch, builds the site
+and stops before the deploy.
 
 ## The `release` workflow
 
