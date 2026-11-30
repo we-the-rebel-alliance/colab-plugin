@@ -1,0 +1,45 @@
+# Contract
+
+What this repository is for, and where its concerns end. The README carries the same five lines; this page says them
+in full.
+
+## For
+
+Colab gives an OpenCode agent Google Colab and local Jupyter notebooks: it finds and reads `.ipynb` files, edits them
+atomically, runs code on a Colab runtime the plugin created, moves files to Drive or Cloud Storage, and reads Colab
+Enterprise jobs, schedules and runtimes. It is for people who keep notebooks for analysis, for agents that need a
+kernel with the project's dependencies, and for teams that schedule Colab Enterprise notebooks and want their runs
+beside their agent.
+
+## Not for
+
+It is not an OpenCode host, a notebook service or runtime, or the plugin contract. `plugin-contract` holds the contract
+this repository consumes, and OpenCode and Google's Colab and Vertex AI hold the host and the services. It does not
+hold credentials: OpenCode keeps the sign-in for each account alias.
+
+## Publishes
+
+Each release is a GitHub Release on the `v<version>` tag, which names `package.json`'s version. It carries:
+
+- the packed `@we-the-rebel-alliance/colab-plugin` tarball: the committed `dist/index.js` bundle, the skills and the
+  assets, with its plugin manifest at capabilities version 1 and its OpenCode plugin API range `>=2.4.1 <2.5.0`;
+- `conformance.json`, the contract's conformance report from `plugin-kit check`;
+- `SHA256SUMS`, the digest of each file above.
+
+Nothing is published to npm. A person installs the tag as
+`github:we-the-rebel-alliance/colab-plugin#v<version>`.
+
+## Consumes
+
+- `@we-the-rebel-alliance/plugin-contract` at tag `v0.0.0`, git commit
+  `f7f0e011f6c036766e721ead9d4d902587e04c44`, as a development dependency for the manifest, the register and the
+  conformance suite.
+- Google's Colab API `v1` and `v1beta`, Drive API `v3`, Cloud Storage JSON API `v1` and Vertex AI API `v1`, and Google
+  Cloud's Agent Platform MCP notebook server at `https://aiplatform.googleapis.com/mcp/notebook`. These are remote
+  services, reached at their published versions rather than pinned in this repository.
+- OpenCode's public plugin API `>=2.4.1 <2.5.0`, tested on `2.4.1`, as the host the bundle runs in.
+
+## Run by
+
+The OpenCode hosts that install it: a hosted OpenCode and a person's own OpenCode. A host pins a `v<version>` tag, and
+`deploy` does not run this repository.

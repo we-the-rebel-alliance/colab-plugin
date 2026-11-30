@@ -39,6 +39,23 @@ puts the Google sign-in on the integration OpenCode gives that server, passes it
 has no MCP sign-in and keeps the plugin's own reads; the plugin keeps its plans, cost view and sources because the
 server offers no preview, cost or cursor, and its create, update and delete methods stay the plugin's plan and commit.
 
+## Contract
+
+- **For:** an OpenCode agent's Google Colab and local Jupyter work: finding and reading notebooks, editing them
+  atomically, running code on a Colab runtime the plugin created, moving files, and reading Colab Enterprise jobs and
+  schedules, for people who keep notebooks and for teams that schedule Enterprise runs.
+- **Not for:** an OpenCode host, a notebook service or runtime, or the plugin contract; `plugin-contract` holds the
+  contract, and OpenCode and Google's Colab and Vertex AI hold the host and the services.
+- **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
+  committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
+  `>=2.4.1 <2.5.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.0.0`, commit
+  `f7f0e011f6c036766e721ead9d4d902587e04c44`, for the manifest, register and conformance; Google's Colab `v1` and
+  `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
+  server at `https://aiplatform.googleapis.com/mcp/notebook`.
+- **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
+  `v<version>` tag; not `deploy`.
+
 ## Highlights
 
 - One plugin for consumer Colab and Colab Enterprise, with one account alias model and one ledger.

@@ -9,7 +9,8 @@ import { parse } from "yaml"
 const ROOT = fileURLToPath(new URL("../..", import.meta.url))
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8")
 
-const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
 type Step = { readonly if?: string; readonly run?: string; readonly uses?: string }
 type Job = { readonly "runs-on"?: string; readonly needs?: readonly string[]; readonly if?: string; readonly steps?: readonly Step[] }
@@ -19,6 +20,10 @@ function prose(text: string): string {
     .replace(/(```|~~~).*?\1/gs, "")
     .replace(/<!--.*?-->/gs, "")
     .replace(/`[^`\n]*`/g, "")
+}
+
+function withoutFences(text: string): string {
+  return text.replace(/<!--.*?-->/gs, "").replace(/(```|~~~).*?\1/gs, "")
 }
 
 function headings(text: string): string[] {
@@ -41,6 +46,26 @@ describe("the repository style", () => {
       expect({ section, found: index > at }).toEqual({ section, found: true })
       at = index
     }
+  })
+
+  test("the README states the contract, its five lines each saying something", () => {
+    const text = withoutFences(read("README.md"))
+    const section = /^##\s+Contract\s*$([\s\S]*?)(?=\n##\s|(?![\s\S]))/m.exec(text)
+    expect(section).not.toBeNull()
+    for (const label of CONTRACT) {
+      const line = new RegExp(`^\\s*[-*]\\s+\\*\\*${label}:\\*\\*(.*)$`, "m").exec(section?.[1] ?? "")
+      expect({ label, line: line !== null, text: line?.[1].trim() !== "" }).toEqual({ label, line: true, text: true })
+    }
+  })
+
+  test("the docs site carries the contract page, in full, under Reference", () => {
+    const page = "docs/reference/contract.md"
+    expect({ page, present: existsSync(join(ROOT, page)) }).toEqual({ page, present: true })
+    const found = headings(read(page))
+    for (const label of CONTRACT) {
+      expect({ label, heading: found.includes(label.toLowerCase()) }).toEqual({ label, heading: true })
+    }
+    expect(read("mkdocs.yml")).toContain("  - Reference:\n      - Contract: reference/contract.md\n")
   })
 
   test("the docs site is present, on Material, and pinned", () => {
