@@ -4,6 +4,7 @@ import { manifest, pkg, version } from "../../src/manifest.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { accountsFor } from "../../src/accounts.js"
 import { fakeDeps } from "../fakes/index.js"
+import { silentAccountEvents } from "../support/account-events.js"
 
 describe("the manifest", () => {
   test("validates and names one package and 32 methods, 8 of them pass-through", () => {
@@ -36,7 +37,7 @@ describe("the manifest", () => {
   test("registers exactly the declared register methods; a pass-through tool has no handler", () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: {}, personal: {} } } })
     const profiles = accountsFor(manifest, { accounts: { work: {}, personal: {} } })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [] })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
     const declared = Object.keys(manifest.methods).filter((name) => !name.startsWith("mcp:")).sort()
     expect(Object.keys(handlers).sort()).toEqual(declared)
   })

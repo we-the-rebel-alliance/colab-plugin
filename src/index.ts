@@ -4,6 +4,7 @@
  */
 import { realpath } from "node:fs/promises"
 import { Plugin } from "@opencode/plugin"
+import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { accountsFor, registerColabAccounts } from "./accounts.js"
 import { registerCommands } from "./commands.js"
@@ -42,7 +43,8 @@ export default Plugin.define({
     const problems: string[] = []
     const accounts = await registerColabAccounts(ctx, { manifest, rawOptions, options, host, integrationIDs, problems })
     const profiles = accountsFor(manifest, rawOptions)
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: ctx.app.version, profiles, problems })
+    const accountEvents = createAccountTelemetry(manifest, { version })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: ctx.app.version, profiles, problems, accountEvents })
     let registration: Awaited<ReturnType<typeof register>>
     try {
       registration = await register(ctx, manifest, handlers)

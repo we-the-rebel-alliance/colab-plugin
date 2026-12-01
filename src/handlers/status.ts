@@ -2,7 +2,7 @@
  * `status`: the contract's one short answer, assembled by `statusAnswer` from the manifest, the versions, every alias's
  * state and the agents the generated access rules miss. No content, no token, no provider request.
  */
-import { accountStatuses, NO_ACCOUNTS, redactReason, STATUS_SCHEMA, statusAnswer, type AccountSignal, type AccountStatus } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { accountStatuses, NO_ACCOUNTS, redactReason, STATUS_SCHEMA, statusAnswer, type AccountSignal, type AccountStatus, type AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { DISPLAY_NAME } from "../constants.js"
 import type { Manifest } from "../manifest.js"
@@ -40,6 +40,7 @@ export interface StatusHandlerInput {
   readonly profiles: readonly ResolvedAccount[]
   readonly problems: readonly string[]
   readonly deps: Deps
+  readonly accountEvents: AccountTelemetry
 }
 
 export function statusHandler(input: StatusHandlerInput): MethodHandler {
@@ -56,6 +57,7 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
         }),
       )
       const accounts: readonly AccountStatus[] = input.profiles.length === 0 ? [...NO_ACCOUNTS] : accountStatuses(input.profiles.map((account) => ({ alias: account.alias })), signals)
+      input.accountEvents.record(accounts)
       return statusAnswer({
         manifest: input.manifest,
         version: input.version,

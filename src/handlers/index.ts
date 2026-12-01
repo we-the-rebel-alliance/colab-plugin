@@ -3,6 +3,7 @@
  * refuses a missing or an undeclared one. Provider work lives in `./provider.ts`, sources in `./sources.ts`, plans in
  * `./plan.ts`, and the two contract-wide answers in `./status.ts` and `./probe.ts`.
  */
+import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
@@ -21,6 +22,7 @@ export interface HandlerParts {
   readonly hostVersion: string
   readonly profiles: readonly ResolvedAccount[]
   readonly problems: readonly string[]
+  readonly accountEvents: AccountTelemetry
 }
 
 export function createHandlers(parts: HandlerParts): HandlerTable {

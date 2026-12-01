@@ -18,6 +18,7 @@ import * as enterprise from "../../src/provider/enterprise/index.js"
 import * as execution from "../../src/provider/execution/index.js"
 import type { Deps } from "../../src/provider/index.js"
 import * as notebooks from "../../src/provider/notebooks/index.js"
+import { silentAccountEvents } from "./account-events.js"
 
 export interface ToolCall {
   readonly sessionID: string
@@ -71,7 +72,7 @@ export async function metadataFor(name: string, raw: unknown, runner: Runner, id
 }
 
 function handlers(deps: Deps) {
-  return createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: deps.options.accounts, problems: [] })
+  return createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: deps.options.accounts, problems: [], accountEvents: silentAccountEvents })
 }
 
 function methodCall(call: ToolCall, account: ResolvedAccount, emitted: Emitted[], plan: unknown): MethodCall {

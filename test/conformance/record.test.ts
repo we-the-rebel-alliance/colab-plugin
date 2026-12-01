@@ -14,6 +14,7 @@ import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { accountSignal } from "../../src/handlers/status.js"
 import { fakeDeps, type Fakes } from "../fakes/index.js"
+import { silentAccountEvents } from "../support/account-events.js"
 import type { RunRecord, RuntimeRecord } from "../../src/provider/ports.js"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
@@ -102,7 +103,7 @@ describe("conformance recording", () => {
     fakes.clock.current = new Date(NOW)
     await seed(fakes)
     const profiles = accountsFor(manifest, rawOptions)
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [] })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
 
     const workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {

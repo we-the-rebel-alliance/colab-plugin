@@ -1,0 +1,1 @@
+test/unit/auth-oauth.test.ts:app-name The callback test asserts the shared sign-in page never carries the product name it replaces.

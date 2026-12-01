@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
+import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { accountsFor } from "../../src/accounts.js"
 import { PLAN_ACTION_NAMES } from "../../src/domain/actions.js"
@@ -9,6 +10,7 @@ import { changedCapability } from "../../src/handlers/changed.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, version } from "../../src/manifest.js"
 import { fakeDeps } from "../fakes/index.js"
+import { recordingAccountEvents, silentAccountEvents } from "../support/account-events.js"
 
 const directory = mkdtempSync(join(tmpdir(), "colab-handlers-"))
 afterAll(() => rmSync(directory, { recursive: true, force: true }))
@@ -33,11 +35,11 @@ const call = (account: string, events: { name: string; data: unknown }[] = []): 
     door: "rpc",
   }) as unknown as MethodCall
 
-const table = () => {
+const table = (accountEvents: AccountTelemetry = silentAccountEvents) => {
   const raw = { access: "all", accounts: { work: { access: "write" } } }
   const { deps, fakes } = fakeDeps({ options: raw, directory })
   fakes.auth.grants.set("work", ["https://www.googleapis.com/auth/colaboratory"])
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [] })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents })
   return { handlers, fakes, deps }
 }
 
@@ -55,7 +57,7 @@ describe("local notebook handlers", () => {
   test("a write on a read account is refused before the file is touched", async () => {
     const raw = { access: "all", accounts: { work: { access: "read" } } }
     const { deps } = fakeDeps({ options: raw, directory })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [] })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
     await expect(handlers.edit!.run({ path: "blocked.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))).rejects.toMatchObject({ refusal: { code: "PERMISSION_DENIED" } })
   })
 })
@@ -67,6 +69,14 @@ describe("status, probe and usage", () => {
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
     expect(answer).toMatchObject({ name: "colab", version: "0.0.1", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
+  })
+
+  test("status gives every account state to the account event recorder", async () => {
+    const accountEvents = recordingAccountEvents()
+    const { handlers } = table(accountEvents)
+    await handlers.status!.run({}, call("default"))
+    expect(accountEvents.lists).toHaveLength(1)
+    expect(accountEvents.lists[0]).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
   test("probe names the local owner for runs and the account owner for runtimes", async () => {
