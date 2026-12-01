@@ -65,7 +65,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.0", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.1", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 

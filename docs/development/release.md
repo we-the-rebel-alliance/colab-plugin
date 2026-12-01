@@ -5,7 +5,7 @@ agent never pushes a tag on its own.
 
 ## The tag
 
-The tag names the package's version: `v0.0.0` matches `"version": "0.0.0"` in `package.json`. The commit must carry a
+The tag names the package's version: `v0.0.1` matches `"version": "0.0.1"` in `package.json`. The commit must carry a
 current `dist/`, because the tag is what a person installs and there is no build on install.
 
 ## What the workflow publishes
