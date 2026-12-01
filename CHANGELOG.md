@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.2 (2026-12-01)
+
+The plugin adopts plugin-contract v0.1.1: the sign-in page is the contract's own, and an account that signs in, signs
+out or newly needs a sign-in writes one event through the contract's envelope. Each release's `SHA256SUMS` names its
+files by bare name, so `sha256sum -c SHA256SUMS` passes in a download folder. The lockfile resolves `cross-spawn` 7.1.2,
+past GHSA-ghv9-86vm-4v8m.
+
 ## 0.0.1 (2026-12-01)
 
 Colab Enterprise reads now come from Google's Agent Platform MCP server: the plugin registers the server once per
