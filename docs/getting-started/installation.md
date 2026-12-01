@@ -12,10 +12,10 @@
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.1
 ```
 
-`v0.0.0` is the first release on plugin-contract v0. The committed bundle in `dist/` is what the tag installs, so
+`v0.0.1` is the current release on plugin-contract v0. The committed bundle in `dist/` is what the tag installs, so
 there is no build and no install script.
 
 ## Sign in
@@ -26,7 +26,7 @@ there is no build and no install script.
    {
      "plugins": [
        {
-         "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0",
+         "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.1",
          "options": { "accounts": { "work": {}, "personal": {} } }
        }
      ]

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.1 (2026-12-01)
+
+Colab Enterprise reads now come from Google's Agent Platform MCP server: the plugin registers the server once per
+alias, puts the Google sign-in on the integration OpenCode gives that server, and passes its eight Enterprise reads
+through as `mcp:` methods. A headless `adc` or `token` account has no MCP sign-in and keeps the plugin's own reads; the
+plugin keeps its plans, cost view and two sources, because the server offers no preview, cost or cursor.
+
 ## 0.0.0 (2026-11-25)
 
 The first release on plugin-contract v0. It exposes Google Colab notebooks, runtimes, execution, and Colab Enterprise
