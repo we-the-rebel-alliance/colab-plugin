@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import { describe, expect, it } from "vitest"
+import { TOQAN_BRAND } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { ColabError } from "../../src/domain/errors.js"
 import { authorizeGoogle, identityFromIdToken, isAllowedEndpoint, assertEndpoint, refreshGoogle, tokenFailure } from "../../src/provider/auth/google.js"
 import { resolveRedirect } from "../../src/provider/auth/redirect.js"
@@ -75,6 +76,28 @@ describe("the Google sign-in flow (design §4)", () => {
     const signIn = readSignIn(credential.metadata)
     expect(signIn).toMatchObject({ access: "write", clientSource: "pasted", grantedScopes: [SCOPES.openid, SCOPES.email, SCOPES.colaboratory, SCOPES.driveFile], identity: { email: "person@example.com", verified: true } })
     expect(credential.refresh).toBe("1//new-refresh")
+  })
+
+  it("§15.1 auth — every callback answer is the one sign-in page in the deployment's brand", async () => {
+    const http = new FakeHttp()
+    http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ refresh: "1//brand-page" }))
+    const flow = await authorization(http)
+    const { redirectUri, state } = started(flow.url)
+
+    const waiting = await fetch(`${redirectUri}/`)
+    const waitingPage = await waiting.text()
+    expect(waiting.status).toBe(400)
+    expect(waitingPage).toContain("Waiting for Google sign-in")
+    expect(waitingPage).toContain(TOQAN_BRAND.name)
+    expect(waitingPage).not.toContain("jelly")
+
+    const answer = await fetch(`${redirectUri}/?state=${encodeURIComponent(state)}&code=4%2Fbrand-page`)
+    const page = await answer.text()
+    expect(answer.status).toBe(200)
+    expect(page).toContain("Colab connected")
+    expect(page).toContain(TOQAN_BRAND.name)
+    expect(page).not.toContain("jelly")
+    await flow.callback
   })
 
   it("§15.1 auth — a callback whose state does not match is refused and produces no credential", async () => {
