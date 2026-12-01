@@ -15,8 +15,13 @@ current `dist/`, because the tag is what a person installs and there is no build
 1. Checks out the tag and installs the tooling.
 2. Runs `npm run check` again on the tag.
 3. Fails when the tag and the package's version differ.
-4. Writes `release/conformance.json` from `plugin-kit check`, packs the tarball and writes `SHA256SUMS`.
-5. Creates the GitHub Release with the tarball, the conformance report and `SHA256SUMS`.
+4. Writes `release/conformance.json` from `plugin-kit check`, packs the tarball and writes `SHA256SUMS`. Each sum names
+   its file by bare name, `./<file>`, never `release/<file>`.
+5. Checks the files against `SHA256SUMS` in `release/`.
+6. Creates the GitHub Release with the tarball, the conformance report and `SHA256SUMS`.
+
+A person who downloads the Release into one folder runs `sha256sum -c SHA256SUMS` there, and every file checks out,
+because no name carries the `release/` folder.
 
 Nothing is published to npm. The package installs as a git dependency and its `dist/` is what runs.
 
