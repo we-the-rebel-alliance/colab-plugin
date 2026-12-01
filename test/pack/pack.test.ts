@@ -3,7 +3,7 @@
  *
  * 1. `npm pack` holds the package whitelist, no runtime dependencies and the server export.
  * 2. A temp git checkout of the tarball's contents is installed with the real `opencode` 2.4.1 CLI
- *    (`opencode plugin add git+file://…#v0.0.1`) in an isolated HOME, and `opencode plugin list` shows it.
+ *    (`opencode plugin add git+file://…#v0.0.2`) in an isolated HOME, and `opencode plugin list` shows it.
  * 3. The installed package in the CLI's cache is loaded by the contract's real embedded host, which answers `status`
  *    and lists the registered tools.
  * 4. The real 2.4.1 CLI service starts on a free port in the same isolated HOME and, after one session activates the
@@ -59,7 +59,7 @@ function isolated(base: string): NodeJS.ProcessEnv {
 
 const PACKAGE = "@we-the-rebel-alliance/colab-plugin"
 
-/** The 24 effective tool ids of the v0.0.1 surface. */
+/** The 24 effective tool ids of the v0.0.2 surface. */
 const TOOL_IDS = [
   "colab_status",
   "colab_probe",
@@ -189,7 +189,7 @@ describe("the packed tarball", () => {
     run("git", ["init", "-q"], source)
     run("git", ["add", "-A"], source)
     run("git", ["-c", "user.name=pack-test", "-c", "user.email=pack-test@example.test", "commit", "-qm", "pack"], source)
-    run("git", ["tag", "v0.0.1"], source)
+    run("git", ["tag", "v0.0.2"], source)
 
     const base = join(WORK, "install")
     const home = isolated(base)
@@ -205,7 +205,7 @@ describe("the packed tarball", () => {
     run("git", ["init", "-q"], project)
     const binary = opencodeBinary()
     expect(run(binary, ["--version"], project, cliHome).trim()).toBe("opencode v2.4.1")
-    const ref = `git+file://${source}#v0.0.1`
+    const ref = `git+file://${source}#v0.0.2`
     const added = run(binary, ["plugin", "add", ref], project, cliHome)
     expect(added).toContain("installed")
 
@@ -225,7 +225,7 @@ describe("the packed tarball", () => {
       rpc: { id: string; methods: string[] }
     }
     expect(output.ok).toBe(true)
-    expect(output.output).toMatchObject({ name: "colab", version: "0.0.1", state: "needs_sign_in" })
+    expect(output.output).toMatchObject({ name: "colab", version: "0.0.2", state: "needs_sign_in" })
     expect([...output.tools].sort()).toEqual([...TOOL_IDS].sort())
     // Parity: every tool the pre-4a surface exposed survives, except the one the contract split into two plans.
     for (const id of OLD_TOOL_IDS.filter((tool) => tool !== "colab_plan")) expect(output.tools).toContain(id)

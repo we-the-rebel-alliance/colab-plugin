@@ -74,7 +74,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.1`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.1
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.2
 opencode
 ```
 
