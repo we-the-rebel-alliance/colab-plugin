@@ -33,8 +33,9 @@ and stops before the deploy.
 ## The `release` workflow
 
 `.github/workflows/release.yml` runs on a `v*` tag. It re-runs `npm run check` on the tag, checks that the tag names the
-package's version, packs the tarball, writes the conformance report and `SHA256SUMS`, and creates the GitHub Release.
-See [release](release.md).
+package's version, packs the tarball, writes the conformance report and `SHA256SUMS`, checks the files against
+`SHA256SUMS`, and creates the GitHub Release. Each sum names its file by bare name, so the check also passes in the
+folder a person downloads. See [release](release.md).
 
 ## Locally
 

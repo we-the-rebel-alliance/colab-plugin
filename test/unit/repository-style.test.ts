@@ -1,7 +1,19 @@
 // The repository reads to the repository style: the README's sections, an MkDocs site and the docs job the required
 // `ci` check needs. The rules live in principles/how-we-work/repository-style.md.
 import { describe, expect, test } from "vitest"
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "yaml"
@@ -35,6 +47,23 @@ function pages(dir: string): string[] {
     const path = join(dir, entry)
     return statSync(join(ROOT, path)).isDirectory() ? pages(path) : path.endsWith(".md") ? [path] : []
   })
+}
+
+/** The `run` scripts of a workflow's steps, in order across its jobs. */
+function stepScripts(file: string): string[] {
+  const workflow = parse(read(file)) as { jobs?: Record<string, Job> }
+  return Object.values(workflow.jobs ?? {}).flatMap((job) => (job.steps ?? []).map((step) => step.run ?? ""))
+}
+
+/** The first step script and trimmed line that match the pattern, with the script's place in the workflow. */
+function findLine(file: string, pattern: RegExp): { readonly at: number; readonly line: string } | undefined {
+  const scripts = stepScripts(file)
+  for (const [at, script] of scripts.entries()) {
+    for (const line of script.split("\n")) {
+      if (pattern.test(line.trim())) return { at, line: line.trim() }
+    }
+  }
+  return undefined
 }
 
 describe("the repository style", () => {
@@ -126,5 +155,39 @@ describe("the repository style", () => {
     expect(deploying[0]?.[1]["runs-on"]).toBe("boxd-public")
     // The build still runs on every trigger, so a manual run from another branch builds and stops.
     expect(workflow.jobs.build?.if).toBeUndefined()
+  })
+
+  test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {
+    const write = findLine(".github/workflows/release.yml", /sha256sum\b.*> .*SHA256SUMS\)?$/)
+    expect({ write: write !== undefined }).toEqual({ write: true })
+    expect({ line: write?.line }).toEqual({
+      line: "(cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)",
+    })
+    const check = findLine(".github/workflows/release.yml", /sha256sum -c SHA256SUMS\)?$/)
+    expect({ check: check !== undefined }).toEqual({ check: true })
+    expect({ line: check?.line }).toEqual({ line: "(cd release && sha256sum -c SHA256SUMS)" })
+    expect({ after: check !== undefined && write !== undefined && check.at > write.at }).toEqual({ after: true })
+
+    const directory = mkdtempSync(join(tmpdir(), "release-sums-"))
+    const download = mkdtempSync(join(tmpdir(), "release-download-"))
+    try {
+      mkdirSync(join(directory, "release"))
+      writeFileSync(join(directory, "release", "we-the-rebel-alliance-colab-plugin-0.0.1.tgz"), "the tarball")
+      writeFileSync(join(directory, "release", "conformance.json"), "{}\n")
+      execFileSync("bash", ["-c", `set -euo pipefail\n${write?.line}\n${check?.line}`], { cwd: directory, stdio: "pipe" })
+      const sums = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").trim().split("\n")
+      expect({ lines: sums.length }).toEqual({ lines: 2 })
+      for (const line of sums) {
+        const name = line.split(/\s+/).slice(1).join(" ")
+        expect({ name, bare: /^\.\/[^/]+$/.test(name) }).toEqual({ name, bare: true })
+      }
+      for (const file of ["we-the-rebel-alliance-colab-plugin-0.0.1.tgz", "conformance.json", "SHA256SUMS"]) {
+        copyFileSync(join(directory, "release", file), join(download, file))
+      }
+      execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: download, stdio: "pipe" })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+      rmSync(download, { recursive: true, force: true })
+    }
   })
 })
