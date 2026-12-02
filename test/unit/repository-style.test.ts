@@ -1,6 +1,7 @@
 // The repository reads to the repository style: the README's sections, an MkDocs site, and the org's reusable
 // workflows behind the required `ci` check. The rules live in principles/how-we-work/repository-style.md.
 import { describe, expect, test } from "vitest"
+import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -25,6 +26,16 @@ type Job = {
   readonly uses?: string
   readonly with?: Record<string, unknown>
   readonly permissions?: Record<string, string>
+}
+type Workflow = {
+  readonly on?: Record<string, unknown>
+  readonly concurrency?: Record<string, unknown>
+  readonly jobs: Record<string, Job>
+}
+
+/** Run a workflow step's script with the gate's result envelope, and return its exit status. */
+function gateStatus(script: string, results: string): number | null {
+  return spawnSync("bash", ["-c", script], { env: { ...process.env, RESULTS: results }, encoding: "utf8" }).status
 }
 
 function prose(text: string): string {
@@ -115,7 +126,14 @@ describe("the repository style", () => {
   })
 
   test("the plugin CI is the org's reusable one, and the required ci job needs every job", () => {
-    const workflow = parse(read(".github/workflows/ci.yml")) as { jobs: Record<string, Job> }
+    const workflow = parse(read(".github/workflows/ci.yml")) as Workflow
+    // A pull request, a push to master and the merge queue; a superseded pull request run is cancelled, master never.
+    expect(Object.keys(workflow.on ?? {}).sort()).toEqual(["merge_group", "pull_request", "push"])
+    expect(workflow.on?.push).toEqual({ branches: ["master"] })
+    expect(workflow.concurrency).toEqual({
+      group: "ci-${{ github.workflow }}-${{ github.ref }}",
+      "cancel-in-progress": "${{ github.ref != 'refs/heads/master' }}",
+    })
     const plugin = workflow.jobs.plugin
     expect({ uses: plugin?.uses }).toEqual({ uses: reusable("reusable-plugin-ci.yml") })
     expect(plugin?.with).toEqual({ runner: "boxd-public", install: true })
@@ -123,10 +141,15 @@ describe("the repository style", () => {
     const ci = workflow.jobs.ci
     expect({ uses: ci?.uses, runsOn: ci?.["runs-on"] }).toEqual({ uses: undefined, runsOn: "boxd-public" })
     expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack"]))
-    // GitHub counts a skipped required check as passed, so the gate runs even when a job fails and fails itself.
+    // GitHub counts a skipped required check as passed, so the gate runs even when a job fails and fails itself: run
+    // its own script, and any result that is not a success must exit non-zero.
     expect(ci?.if).toBe("always()")
     const gate = ci?.steps?.find((step) => step.env?.RESULTS?.includes("needs.*.result"))
-    expect({ gate: gate !== undefined, fails: gate?.run?.includes("exit 1") }).toEqual({ gate: true, fails: true })
+    expect({ gate: gate !== undefined }).toEqual({ gate: true })
+    for (const results of ["success failure", "success skipped", "cancelled success"]) {
+      expect({ results, status: gateStatus(gate?.run ?? "", results) }).toEqual({ results, status: 1 })
+    }
+    expect({ status: gateStatus(gate?.run ?? "", "success success") }).toEqual({ status: 0 })
     // The one step of the old `check` script the reusable does not run keeps its own job.
     expect(workflow.jobs.pack?.steps?.some((step) => step.run === "npm run test:pack")).toBe(true)
   })

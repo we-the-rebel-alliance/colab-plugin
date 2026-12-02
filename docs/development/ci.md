@@ -5,7 +5,7 @@ ones in `we-the-rebel-alliance/.github`, pinned to the commit reviewed for the o
 
 ## The `ci` workflow
 
-`.github/workflows/ci.yml` runs on a pull request, on a push to `master`, on the merge queue and by hand. It has three
+`.github/workflows/ci.yml` runs on a pull request, on a push to `master` and on the merge queue. It has three
 jobs:
 
 - `plugin` calls `reusable-plugin-ci.yml`, which has its own jobs: `check` (`npm ci --ignore-scripts`, lint, typecheck,
