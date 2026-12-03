@@ -159,7 +159,8 @@ describe("the repository style", () => {
     const pages = workflow.jobs.pages
     expect({ uses: pages?.uses }).toEqual({ uses: reusable("reusable-docs-publish.yml") })
     expect(pages?.with).toEqual({ runner: "boxd-public" })
-    expect(pages?.permissions).toEqual({ pages: "write", "id-token": "write" })
+    // The called workflow checks the repository out, so the token carries `contents: read` beside the Pages scopes.
+    expect(pages?.permissions).toEqual({ contents: "read", pages: "write", "id-token": "write" })
     // The deploy condition lives in the called workflow, so this repository runs no deploy of its own.
     const deploys = Object.values(workflow.jobs).filter((job) =>
       job.steps?.some((step) => step.uses?.startsWith("actions/deploy-pages@")),
