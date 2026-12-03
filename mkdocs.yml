@@ -2,8 +2,9 @@ site_name: colab-plugin
 site_description: "OpenCode plugin for Google Colab: local notebooks, runtimes, execution and Colab Enterprise jobs and schedules"
 site_url: https://we-the-rebel-alliance.github.io/colab-plugin/
 repo_url: https://github.com/we-the-rebel-alliance/colab-plugin
-repo_name: we-the-rebel-alliance/colab-plugin
+repo_name: colab-plugin
 edit_uri: edit/master/docs/
+strict: true
 
 theme:
   name: material

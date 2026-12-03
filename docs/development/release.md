@@ -10,18 +10,21 @@ current `dist/`, because the tag is what a person installs and there is no build
 
 ## What the workflow publishes
 
-`.github/workflows/release.yml` has one job, `release`, with a contents write token. It:
+`.github/workflows/release.yml` calls the organisation's `reusable-plugin-release.yml`, pinned to the commit reviewed
+for the org standard. Its `build` job:
 
-1. Checks out the tag and installs the tooling.
-2. Runs `npm run check` again on the tag.
-3. Fails when the tag and the package's version differ.
-4. Writes `release/conformance.json` from `plugin-kit check`, packs the tarball and writes `SHA256SUMS`. Each sum names
-   its file by bare name, `./<file>`, never `release/<file>`.
-5. Checks the files against `SHA256SUMS` in `release/`.
-6. Creates the GitHub Release with the tarball, the conformance report and `SHA256SUMS`.
+1. Checks out the tag with full history and installs the tooling.
+2. Fails unless the tagged commit is on `master` and the tag names `package.json`'s version.
+3. Writes `release/conformance.json` from `plugin-kit check --json` against the committed `dist/`, and fails if that
+   leaves a diff.
+4. Packs the tarball with `npm pack --ignore-scripts`.
+5. Writes `SHA256SUMS` over bare filenames and checks the files against it.
+
+Its `publish` job downloads the files, checks them against `SHA256SUMS` again, and creates the GitHub Release with the
+tarball, the conformance report and `SHA256SUMS`.
 
 A person who downloads the Release into one folder runs `sha256sum -c SHA256SUMS` there, and every file checks out,
-because no name carries the `release/` folder.
+because no name carries a folder.
 
 Nothing is published to npm. The package installs as a git dependency and its `dist/` is what runs.
 
