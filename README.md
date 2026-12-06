@@ -49,8 +49,8 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
   `>=2.4.1 <2.5.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.0.0`, commit
-  `f7f0e011f6c036766e721ead9d4d902587e04c44`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.1.1`, commit
+  `a6d5e94509995a05c24724564a5beebfc176fad0`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -74,7 +74,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.1`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.2
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0
 opencode
 ```
 
@@ -168,7 +168,20 @@ MIT. See [LICENSE](LICENSE).
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `colab.runtime.create` | spend | `plan_write` | `write` |
+| `colab.runtime.stop` | local | `plan_write` | `write` |
+| `colab.runtime.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.job.create` | spend | `plan_write` | `write` |
+| `colab.job.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.schedule.create` | spend | `plan_write` | `write` |
+| `colab.schedule.update` | spend | `plan_write` | `write` |
+| `colab.schedule.resume` | spend | `plan_write` | `write` |
+| `colab.schedule.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.drive.create` | local | `plan_write` | `write` |
+| `colab.drive.update` | local | `plan_write` | `write` |
+| `colab.drive.trash` | irreversible | `plan_delete` | `delete` |
 
 ### Bus events
 

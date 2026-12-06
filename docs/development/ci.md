@@ -5,7 +5,7 @@ ones in `we-the-rebel-alliance/.github`, pinned to the commit reviewed for the o
 
 ## The `ci` workflow
 
-`.github/workflows/ci.yml` runs on a pull request, on a push to `master` and on the merge queue. It has three
+`.github/workflows/ci.yml` runs on a pull request, on a push to `master` and on the merge queue. It has four
 jobs:
 
 - `plugin` calls `reusable-plugin-ci.yml`, which has its own jobs: `check` (`npm ci --ignore-scripts`, lint, typecheck,
@@ -16,9 +16,12 @@ jobs:
 - `pack` runs `npm run test:pack`, the one step of the old `check` script the reusable does not run: it packs the
   tarball, installs it against the real 2.4.1 CLI in an isolated `HOME` and loads it. The host test is already part of
   `npm test`.
+- `brand` runs `scripts/check-brand.mjs --self-test` and then the guard itself: the self-test proves a planted name
+  fails and an ordinary word passes, and the guard proves the tree names no product of ours.
 - `ci` is the one check the default branch requires. A called workflow's jobs report as `<caller> / <callee>`, so none
-  of them is named exactly `ci`: `ci` is a top-level job that needs `plugin` and `pack`. It runs even when they fail
-  (`if: always()`) and fails unless every result is `success`, because GitHub counts a skipped required check as passed.
+  of them is named exactly `ci`: `ci` is a top-level job that needs `plugin`, `pack` and `brand`. It runs even when they
+  fail (`if: always()`) and fails unless every result is `success`, because GitHub counts a skipped required check as
+  passed.
 
 The concurrency group cancels a superseded pull request run but never a push to `master`.
 
@@ -44,6 +47,7 @@ Run the same checks before a pull request:
 npm ci --ignore-scripts
 npm run bundle && git diff --exit-code -- dist/
 npm run check
+node scripts/check-brand.mjs --self-test && node scripts/check-brand.mjs
 python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
 .venv/bin/mkdocs build --strict
 ```

@@ -1,17 +1,40 @@
 import { describe, expect, test } from "vitest"
-import { checkManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { checkManifest, type JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { PLAN_ACTIONS, PLAN_ACTION_NAMES } from "../../src/domain/actions.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { accountsFor } from "../../src/accounts.js"
 import { fakeDeps } from "../fakes/index.js"
 import { silentAccountEvents } from "../support/account-events.js"
 
+/** Every object property in a JSON Schema, at any depth, and whether it is titled. */
+function properties(schema: JsonSchema, at = "input"): { path: string; title?: string }[] {
+  const found: { path: string; title?: string }[] = []
+  const record = schema as Record<string, unknown>
+  const declared = record["properties"]
+  if (typeof declared === "object" && declared !== null && !Array.isArray(declared)) {
+    for (const [name, value] of Object.entries(declared as Record<string, unknown>)) {
+      const path = `${at}.${name}`
+      found.push({ path, title: typeof value === "object" && value !== null ? (value as Record<string, unknown>)["title"] as string | undefined : undefined })
+      found.push(...properties(value as JsonSchema, path))
+    }
+  }
+  for (const key of ["oneOf", "anyOf", "allOf"]) {
+    const branches = record[key]
+    if (Array.isArray(branches)) {
+      for (const [index, branch] of branches.entries()) found.push(...properties(branch as JsonSchema, `${at}.${key}[${index}]`))
+    }
+  }
+  if (typeof record["items"] === "object" && record["items"] !== null) found.push(...properties(record["items"] as JsonSchema, `${at}.items`))
+  return found
+}
+
 describe("the manifest", () => {
   test("validates and names one package and 32 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.2")
+    expect(version).toBe("0.0.0")
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
     expect(Object.keys(manifest.methods)).toHaveLength(32)
@@ -29,9 +52,35 @@ describe("the manifest", () => {
       "mcp:notebook_execution_list_jobs",
     ])
     expect(manifest.sources.map((source) => source.id)).toEqual(["colab.runs", "colab.runtimes"])
-    expect(manifest.actions).toEqual([])
+    expect(manifest.actions.map((action) => action.id)).toEqual(PLAN_ACTION_NAMES.map((action) => `colab.${action}`))
     expect(manifest.events).toEqual({ changed: {} })
     expect(manifest.plugin.summary).not.toMatch(/colab_[a-z]/)
+  })
+
+  test("every write plan is one declared action, previewed and committed by the plan's own pair", () => {
+    const byAction = new Map(manifest.actions.map((action) => [action.id, action]))
+    for (const name of PLAN_ACTION_NAMES) {
+      const action = byAction.get(`colab.${name}`)
+      expect(action, name).toBeDefined()
+      const category = PLAN_ACTIONS[name].category
+      expect({ name, preview: action?.preview, commit: action?.commit }).toEqual({
+        name,
+        preview: `plan_${category}`,
+        commit: category,
+      })
+      expect({ name, irreversible: action?.effect === "irreversible" }).toEqual({
+        name,
+        irreversible: category === "delete",
+      })
+    }
+  })
+
+  test("every action input property has a title, at every depth", () => {
+    for (const action of manifest.actions) {
+      for (const property of properties(action.input)) {
+        expect(property.title?.trim(), `${action.id} ${property.path}`).toMatch(/^\S/)
+      }
+    }
   })
 
   test("registers exactly the declared register methods; a pass-through tool has no handler", () => {

@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/colab-plugin",
-  "version": "0.0.2",
+  "version": "0.0.0",
   "private": true,
   "description": "OpenCode plugin for Google Colab: local notebooks, runtimes, execution and Colab Enterprise jobs and schedules",
   "keywords": [
@@ -803,7 +803,785 @@
         "maxBytes": 65536
       }
     ],
-    "actions": [],
+    "actions": [
+      {
+        "id": "colab.runtime.create",
+        "effect": "spend",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "runtime.create",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "spec": {
+                  "type": "object",
+                  "title": "Runtime spec",
+                  "description": "The Colab runtime shape, variant and accelerator.",
+                  "properties": {
+                    "variant": {
+                      "type": "string",
+                      "title": "Variant",
+                      "enum": [
+                        "VARIANT_CPU",
+                        "VARIANT_GPU",
+                        "VARIANT_TPU"
+                      ],
+                      "description": "The runtime's hardware family."
+                    },
+                    "shape": {
+                      "type": "string",
+                      "title": "Shape",
+                      "enum": [
+                        "SHAPE_STANDARD",
+                        "SHAPE_HIGHMEM"
+                      ],
+                      "description": "The runtime's memory shape."
+                    },
+                    "accelerator": {
+                      "type": "string",
+                      "title": "Accelerator",
+                      "minLength": 1,
+                      "maxLength": 32,
+                      "description": "The accelerator type, such as NONE, T4 or L4."
+                    }
+                  },
+                  "required": [
+                    "variant",
+                    "shape",
+                    "accelerator"
+                  ],
+                  "additionalProperties": false
+                },
+                "keep": {
+                  "type": "array",
+                  "title": "Keep patterns",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "maxItems": 20,
+                  "description": "Runtime glob patterns kept when the runtime is released."
+                }
+              },
+              "required": [
+                "spec"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.runtime.stop",
+        "effect": "local",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "runtime.stop",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "runtime": {
+                  "type": "string",
+                  "title": "Runtime",
+                  "description": "The runtime to stop."
+                }
+              },
+              "required": [
+                "runtime"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.runtime.delete",
+        "effect": "irreversible",
+        "preview": "plan_delete",
+        "commit": "delete",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "runtime.delete",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "runtime": {
+                  "type": "string",
+                  "title": "Runtime",
+                  "description": "The runtime to release."
+                },
+                "force": {
+                  "type": "boolean",
+                  "title": "Force",
+                  "description": "Release the runtime even when a run is recorded on it."
+                }
+              },
+              "required": [
+                "runtime"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.job.create",
+        "effect": "spend",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "job.create",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "notebook": {
+                  "title": "Notebook",
+                  "description": "The notebook to run: a workspace path or a Cloud Storage object.",
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "Workspace notebook",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "title": "Path",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "description": "The notebook's path in the project."
+                        }
+                      },
+                      "required": [
+                        "path"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "title": "Cloud Storage notebook",
+                      "properties": {
+                        "gcs": {
+                          "type": "string",
+                          "title": "Cloud Storage URI",
+                          "pattern": "^gs:\\/\\/[^/]+(?:\\/.*)?$",
+                          "description": "The notebook's gs:// URI."
+                        }
+                      },
+                      "required": [
+                        "gcs"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "displayName": {
+                  "type": "string",
+                  "title": "Display name",
+                  "maxLength": 128,
+                  "description": "The job's display name."
+                },
+                "template": {
+                  "type": "string",
+                  "title": "Template",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "An existing Enterprise runtime template."
+                },
+                "machine": {
+                  "type": "string",
+                  "title": "Machine",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "The Vertex AI machine type."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "title": "Accelerator",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "description": "The accelerator type."
+                },
+                "timeoutMinutes": {
+                  "type": "integer",
+                  "title": "Timeout minutes",
+                  "minimum": 1,
+                  "maximum": 1440,
+                  "description": "The job's timeout in minutes."
+                },
+                "maxUsd": {
+                  "type": "number",
+                  "title": "Maximum USD",
+                  "exclusiveMinimum": 0,
+                  "description": "The job's cost ceiling in USD."
+                }
+              },
+              "required": [
+                "notebook"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.job.delete",
+        "effect": "irreversible",
+        "preview": "plan_delete",
+        "commit": "delete",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "job.delete",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "job": {
+                  "type": "string",
+                  "title": "Job",
+                  "description": "The Enterprise execution job to delete."
+                }
+              },
+              "required": [
+                "job"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.schedule.create",
+        "effect": "spend",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "schedule.create",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "notebook": {
+                  "title": "Notebook",
+                  "description": "The notebook to run: a workspace path or a Cloud Storage object.",
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "title": "Workspace notebook",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "title": "Path",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "description": "The notebook's path in the project."
+                        }
+                      },
+                      "required": [
+                        "path"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "title": "Cloud Storage notebook",
+                      "properties": {
+                        "gcs": {
+                          "type": "string",
+                          "title": "Cloud Storage URI",
+                          "pattern": "^gs:\\/\\/[^/]+(?:\\/.*)?$",
+                          "description": "The notebook's gs:// URI."
+                        }
+                      },
+                      "required": [
+                        "gcs"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "displayName": {
+                  "type": "string",
+                  "title": "Display name",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "description": "The schedule's display name."
+                },
+                "cron": {
+                  "type": "string",
+                  "title": "Cron",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "description": "The schedule's cron expression."
+                },
+                "timeZone": {
+                  "type": "string",
+                  "title": "Time zone",
+                  "maxLength": 64,
+                  "description": "The cron expression's time zone."
+                },
+                "maxRunCount": {
+                  "type": "integer",
+                  "title": "Maximum runs",
+                  "minimum": 1,
+                  "description": "How many runs the schedule may make."
+                },
+                "endTime": {
+                  "type": "string",
+                  "title": "End time",
+                  "description": "When the schedule stops."
+                },
+                "template": {
+                  "type": "string",
+                  "title": "Template",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "An existing Enterprise runtime template."
+                },
+                "machine": {
+                  "type": "string",
+                  "title": "Machine",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "The Vertex AI machine type."
+                },
+                "accelerator": {
+                  "type": "string",
+                  "title": "Accelerator",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "description": "The accelerator type."
+                },
+                "timeoutMinutes": {
+                  "type": "integer",
+                  "title": "Timeout minutes",
+                  "minimum": 1,
+                  "maximum": 1440,
+                  "description": "The job's timeout in minutes."
+                },
+                "maxUsd": {
+                  "type": "number",
+                  "title": "Maximum USD",
+                  "exclusiveMinimum": 0,
+                  "description": "The job's cost ceiling in USD."
+                }
+              },
+              "required": [
+                "notebook",
+                "displayName",
+                "cron"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.schedule.update",
+        "effect": "spend",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "schedule.update",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "schedule": {
+                  "type": "string",
+                  "title": "Schedule",
+                  "description": "The schedule to update."
+                },
+                "cron": {
+                  "type": "string",
+                  "title": "Cron",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "description": "The schedule's new cron expression."
+                },
+                "timeZone": {
+                  "type": "string",
+                  "title": "Time zone",
+                  "maxLength": 64,
+                  "description": "The cron expression's time zone."
+                },
+                "maxRunCount": {
+                  "type": "integer",
+                  "title": "Maximum runs",
+                  "minimum": 1,
+                  "description": "How many runs the schedule may make."
+                },
+                "endTime": {
+                  "type": "string",
+                  "title": "End time",
+                  "description": "When the schedule stops."
+                }
+              },
+              "required": [
+                "schedule"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.schedule.resume",
+        "effect": "spend",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "schedule.resume",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "schedule": {
+                  "type": "string",
+                  "title": "Schedule",
+                  "description": "The schedule to resume."
+                }
+              },
+              "required": [
+                "schedule"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.schedule.delete",
+        "effect": "irreversible",
+        "preview": "plan_delete",
+        "commit": "delete",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "schedule.delete",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "schedule": {
+                  "type": "string",
+                  "title": "Schedule",
+                  "description": "The schedule to delete."
+                }
+              },
+              "required": [
+                "schedule"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.drive.create",
+        "effect": "local",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "drive.create",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "title": "Path",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "The local notebook to push."
+                },
+                "name": {
+                  "type": "string",
+                  "title": "Name",
+                  "maxLength": 256,
+                  "description": "The Drive file's name."
+                },
+                "folder": {
+                  "type": "string",
+                  "title": "Folder",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "description": "The Drive folder's id."
+                },
+                "outputs": {
+                  "type": "string",
+                  "title": "Outputs",
+                  "enum": [
+                    "strip",
+                    "keep"
+                  ],
+                  "description": "Whether to strip or keep the notebook's outputs."
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.drive.update",
+        "effect": "local",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "drive.update",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "title": "Path",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "The local notebook to push."
+                },
+                "outputs": {
+                  "type": "string",
+                  "title": "Outputs",
+                  "enum": [
+                    "strip",
+                    "keep"
+                  ],
+                  "description": "Whether to strip or keep the notebook's outputs."
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.drive.trash",
+        "effect": "irreversible",
+        "preview": "plan_delete",
+        "commit": "delete",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "drive.trash",
+              "title": "Action",
+              "description": "The plan action this preview and commit carry."
+            },
+            "params": {
+              "type": "object",
+              "title": "Parameters",
+              "description": "The action's own parameters, exactly as the preview shows them.",
+              "properties": {
+                "drive": {
+                  "type": "string",
+                  "title": "Drive file",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "description": "The Drive file to move to the trash."
+                }
+              },
+              "required": [
+                "drive"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "action",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    ],
     "events": {
       "changed": {}
     }

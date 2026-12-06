@@ -1,7 +1,7 @@
 # Capabilities
 
-The plugin has two sources, no actions, one bus event and 32 methods. Every method is reachable as an agent tool, in
-Code Mode and over RPC under the id `colab`.
+The plugin has two sources, twelve actions, one bus event and 32 methods. Every method is reachable as an agent tool,
+in Code Mode and over RPC under the id `colab`.
 
 <!-- generated:capabilities -->
 ### Methods
@@ -50,7 +50,20 @@ Code Mode and over RPC under the id `colab`.
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `colab.runtime.create` | spend | `plan_write` | `write` |
+| `colab.runtime.stop` | local | `plan_write` | `write` |
+| `colab.runtime.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.job.create` | spend | `plan_write` | `write` |
+| `colab.job.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.schedule.create` | spend | `plan_write` | `write` |
+| `colab.schedule.update` | spend | `plan_write` | `write` |
+| `colab.schedule.resume` | spend | `plan_write` | `write` |
+| `colab.schedule.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.drive.create` | local | `plan_write` | `write` |
+| `colab.drive.update` | local | `plan_write` | `write` |
+| `colab.drive.trash` | irreversible | `plan_delete` | `delete` |
 
 ### Bus events
 
@@ -76,6 +89,13 @@ None.
   `cancel` interrupts a run or cancels a job; `upload` and `download` move files; `pause` pauses an Enterprise schedule;
   `cleanup` releases the idle runtimes of the plugin's own.
 - **Exports.** `download` leaves the provider and writes only inside the project or an allowed root.
+
+## The actions
+
+The twelve actions are the plugin's plan actions, each previewed by `plan_write` or `plan_delete` and committed by
+`write` or `delete`. Every action's input carries the plan action's name and its titled parameters, so a host can render
+the preview, bind the person's consent to the exact input and commit the plan under a host-signed grant. A create or a
+schedule spends money, a stop or a Drive push is local, and a release, a delete or a Drive trash is irreversible.
 
 ## The bus
 

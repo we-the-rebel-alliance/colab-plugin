@@ -2,8 +2,9 @@
 // workflows behind the required `ci` check. The rules live in principles/how-we-work/repository-style.md.
 import { describe, expect, test } from "vitest"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
-import { join, relative } from "node:path"
+import { extname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "yaml"
 
@@ -140,7 +141,11 @@ describe("the repository style", () => {
     // A called workflow's checks report as `plugin / check`, never as `ci`, so `ci` is a top-level job here.
     const ci = workflow.jobs.ci
     expect({ uses: ci?.uses, runsOn: ci?.["runs-on"] }).toEqual({ uses: undefined, runsOn: "boxd-public" })
-    expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack"]))
+    expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack", "brand"]))
+    const brand = workflow.jobs.brand
+    expect(brand?.["runs-on"]).toBe("boxd-public")
+    expect(brand?.steps?.some((step) => step.run === "node scripts/check-brand.mjs --self-test")).toBe(true)
+    expect(brand?.steps?.some((step) => step.run === "node scripts/check-brand.mjs")).toBe(true)
     // GitHub counts a skipped required check as passed, so the gate runs even when a job fails and fails itself: run
     // its own script, and any result that is not a success must exit non-zero.
     expect(ci?.if).toBe("always()")
@@ -201,5 +206,81 @@ describe("the repository style", () => {
         dead: false,
       })
     }
+  })
+
+  test("the package is private, on version 0.0.0, and publishes nothing to npm", () => {
+    const manifest = JSON.parse(read("package.json")) as {
+      version: string
+      private?: boolean
+      publishConfig?: unknown
+      scripts?: Record<string, string>
+    }
+    expect(manifest.version).toBe("0.0.0")
+    expect(manifest.private).toBe(true)
+    expect(manifest.publishConfig).toBeUndefined()
+    expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)
+    expect(read("package-lock.json")).not.toContain("NPM_TOKEN")
+    expect(read(".github/workflows/release.yml")).not.toContain("npm publish")
+  })
+
+  test("the site carries OpenMono and Inter from docs/fonts, pinned by SHA-256, and asks no font host", () => {
+    const faces: Record<string, readonly string[]> = {
+      openmono: ["OpenMono-Regular.woff2", "OpenMono-Italic.woff2", "OpenMono-SemiBold.woff2", "OpenMono-Bold.woff2"],
+      inter: ["InterVariable.woff2", "InterVariable-Italic.woff2"],
+    }
+    for (const [directory, expected] of Object.entries(faces)) {
+      const attribution = read(`docs/fonts/${directory}/ATTRIBUTION.md`)
+      const pins = new Map(
+        [...attribution.matchAll(/^\|\s*`([^`]+\.woff2)`\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*`([0-9a-f]{64})`\s*\|/gm)].map(
+          (match) => [match[1]!, match[4]!],
+        ),
+      )
+      for (const face of expected) {
+        const file = `docs/fonts/${directory}/${face}`
+        expect({ file, pinned: pins.has(face) }).toEqual({ file, pinned: true })
+        const digest = createHash("sha256").update(readFileSync(join(ROOT, file))).digest("hex")
+        expect({ file, digest }).toEqual({ file, digest: pins.get(face) })
+      }
+      expect({ directory, licence: existsSync(join(ROOT, "docs/fonts", directory, "OFL.txt")) }).toEqual({
+        directory,
+        licence: true,
+      })
+    }
+    expect(read("mkdocs.yml")).toContain("  font: false\n")
+    const stylesheet = read("docs/stylesheets/extra.css")
+    for (const face of faces.openmono ?? []) expect(stylesheet).toContain(`url("../fonts/openmono/${face}")`)
+    expect(stylesheet).toContain('--md-code-font: "OpenMono"')
+    expect(stylesheet).toContain('--md-text-font: "Inter"')
+    for (const file of ["mkdocs.yml", "docs/stylesheets/extra.css", "README.md", "docs/index.md"]) {
+      expect({ file, host: /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net/.test(read(file)) }).toEqual({
+        file,
+        host: false,
+      })
+    }
+  })
+
+  test("the tree names no product of ours, and the forbidden allowlist holds no exception", () => {
+    expect(existsSync(join(ROOT, ".plugin-kit/forbidden-allow"))).toBe(false)
+    const names = [["jel", "ly"].join(""), ["to", "qan"].join("")]
+    const compact = ["ru", "ne"].join("")
+    const patterns = [
+      new RegExp(`(?<![A-Za-z0-9])(?:${names.join("|")})[-_A-Za-z0-9.+]*`, "g"),
+      new RegExp(`(?<![A-Za-z0-9])${compact}[-_a-z0-9.+]*`, "g"),
+    ]
+    const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
+    expect(listed.status).toBe(0)
+    const findings: string[] = []
+    for (const path of listed.stdout.split("\0").filter((item) => item !== "")) {
+      if (!existsSync(join(ROOT, path))) continue
+      if (path.startsWith("dist/") || path === "package-lock.json") continue
+      if ([".woff2", ".png", ".jpg", ".gif", ".ico"].includes(extname(path).toLowerCase())) continue
+      const text = read(path)
+      for (const [index, line] of text.split(/\r?\n/).entries()) {
+        for (const pattern of patterns) {
+          for (const match of line.matchAll(pattern)) findings.push(`${path}:${index + 1}: ${match[0]}`)
+        }
+      }
+    }
+    expect(findings).toEqual([])
   })
 })
