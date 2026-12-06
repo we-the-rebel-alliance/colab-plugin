@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
+import * as z from "zod"
 import { checkManifest, type JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { PLAN_ACTIONS, PLAN_ACTION_NAMES } from "../../src/domain/actions.js"
+import { PLAN_PARAMS } from "../../src/domain/contract.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { accountsFor } from "../../src/accounts.js"
@@ -29,6 +31,23 @@ function properties(schema: JsonSchema, at = "input"): { path: string; title?: s
   return found
 }
 
+/** The branches of a generic action's discriminated input. */
+function branches(schema: JsonSchema): Record<string, unknown>[] {
+  return ((schema as Record<string, unknown>)["oneOf"] as Record<string, unknown>[]) ?? []
+}
+
+/** A schema without the annotations that only a form reads, with the union keyword and keys in one order. */
+function comparable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => comparable(item))
+  if (typeof value !== "object" || value === null) return value
+  const result: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (key === "title" || key === "description" || key === "$schema") continue
+    result[key === "oneOf" ? "anyOf" : key] = comparable(item)
+  }
+  return Object.fromEntries(Object.entries(result).sort(([left], [right]) => left.localeCompare(right)))
+}
+
 describe("the manifest", () => {
   test("validates and names one package and 32 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
@@ -52,25 +71,29 @@ describe("the manifest", () => {
       "mcp:notebook_execution_list_jobs",
     ])
     expect(manifest.sources.map((source) => source.id)).toEqual(["colab.runs", "colab.runtimes"])
-    expect(manifest.actions.map((action) => action.id)).toEqual(PLAN_ACTION_NAMES.map((action) => `colab.${action}`))
+    expect(manifest.actions.map((action) => action.id)).toEqual(["colab.write", "colab.delete"])
     expect(manifest.events).toEqual({ changed: {} })
     expect(manifest.plugin.summary).not.toMatch(/colab_[a-z]/)
   })
 
-  test("every write plan is one declared action, previewed and committed by the plan's own pair", () => {
-    const byAction = new Map(manifest.actions.map((action) => [action.id, action]))
-    for (const name of PLAN_ACTION_NAMES) {
-      const action = byAction.get(`colab.${name}`)
-      expect(action, name).toBeDefined()
-      const category = PLAN_ACTIONS[name].category
-      expect({ name, preview: action?.preview, commit: action?.commit }).toEqual({
-        name,
+  test("the two actions bind one-to-one with the commit methods and cover every plan action", () => {
+    const byId = new Map(manifest.actions.map((action) => [action.id, action]))
+    for (const category of ["write", "delete"] as const) {
+      const action = byId.get(`colab.${category}`)
+      expect(action, category).toBeDefined()
+      expect({ category, preview: action?.preview, commit: action?.commit }).toEqual({
+        category,
         preview: `plan_${category}`,
         commit: category,
       })
-      expect({ name, irreversible: action?.effect === "irreversible" }).toEqual({
-        name,
+      expect({ category, irreversible: action?.effect === "irreversible" }).toEqual({
+        category,
         irreversible: category === "delete",
+      })
+      const covered = branches(action!.input).map((branch) => (branch["properties"] as Record<string, Record<string, unknown>>)["action"]!["const"])
+      expect({ category, covered }).toEqual({
+        category,
+        covered: PLAN_ACTION_NAMES.filter((name) => PLAN_ACTIONS[name].category === category),
       })
     }
   })
@@ -80,6 +103,18 @@ describe("the manifest", () => {
       for (const property of properties(action.input)) {
         expect(property.title?.trim(), `${action.id} ${property.path}`).toMatch(/^\S/)
       }
+    }
+  })
+
+  test("every action's parameters keep the plan's own schema", () => {
+    const all = manifest.actions.flatMap((action) => branches(action.input))
+    const paramsOf = (id: string) => {
+      const branch = all.find((entry) => ((entry["properties"] as Record<string, Record<string, unknown>>)["action"]!["const"]) === id)
+      return (branch!["properties"] as Record<string, Record<string, unknown>>)["params"] as JsonSchema
+    }
+    for (const name of PLAN_ACTION_NAMES) {
+      const expected = z.toJSONSchema(PLAN_PARAMS[name], { io: "input", unrepresentable: "any" })
+      expect(comparable(paramsOf(name)), name).toEqual(comparable(expected))
     }
   })
 

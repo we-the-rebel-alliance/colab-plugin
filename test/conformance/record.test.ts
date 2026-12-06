@@ -4,8 +4,7 @@
  * kit.
  */
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
@@ -19,8 +18,6 @@ import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { accountSignal } from "../../src/handlers/status.js"
 import { fakeDeps, type Fakes } from "../fakes/index.js"
-import { ScriptedGcs } from "../fakes/enterprise-gcs.js"
-import { ScriptedVertex } from "../fakes/enterprise-vertex.js"
 import { silentAccountEvents } from "../support/account-events.js"
 import type { RunRecord, RuntimeRecord } from "../../src/provider/ports.js"
 
@@ -104,6 +101,7 @@ function stable(value: unknown): unknown {
 /** One action's preview and commit, as the fixture records them. */
 async function recordAction(
   handlers: ReturnType<typeof createHandlers>,
+  id: string,
   action: PlanAction,
   params: unknown,
   account: string,
@@ -113,7 +111,7 @@ async function recordAction(
   const planned = (await (category === "delete" ? handlers.plan_delete : handlers.plan_write)!.run({ action, params }, call(account, emitted))) as Record<string, unknown>
   const committed = await (category === "delete" ? handlers.delete : handlers.write)!.run({ planId: "minted-by-the-fixture" }, call(account, emitted, planned))
   const answer = Object.fromEntries(PREVIEW_KEYS.filter((key) => planned[key] !== undefined).map((key) => [key, planned[key]]))
-  return stable({ id: `colab.${action}`, preview: { answer }, commit: { answer: committed } }) as {
+  return stable({ id, preview: { answer }, commit: { answer: committed } }) as {
     id: string
     preview: { answer: Record<string, unknown> }
     commit: { answer: unknown }
@@ -128,54 +126,16 @@ function grantKeys(): { privateKey: ReturnType<typeof createPrivateKey>; publicK
   return { privateKey, publicKey: createPublicKey(privateKey).export({ type: "spki", format: "pem" }).toString() }
 }
 
-/** Preview and commit every action whose effect is not `local`, over the in-memory provider. */
+/** Preview and commit the two non-local actions, over the in-memory provider. */
 async function recordedActions(): Promise<unknown[]> {
-  const directory = mkdtempSync(join(tmpdir(), "colab-record-actions-"))
-  try {
-    const options = {
-      access: "all",
-      accounts: {
-        work: { access: "write" },
-        ent: { backend: "enterprise", mode: "adc", access: "write", project: "proj", region: "us-central1", outputBucket: "gs://results", serviceAccount: "runner@proj.iam.gserviceaccount.com" },
-      },
-    }
-    const { deps: base, fakes } = fakeDeps({ options, directory })
-    const vertex = new ScriptedVertex(fakes.clock)
-    const deps = { ...base, vertex, gcs: new ScriptedGcs() }
-    const profiles = accountsFor(manifest, options)
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
-    const emitted: Emitted[] = []
-    const notebook = JSON.stringify({
-      cells: [{ cell_type: "code", execution_count: null, id: "c1", metadata: {}, outputs: [], source: ["print(1)"] }],
-      metadata: {},
-      nbformat: 4,
-      nbformat_minor: 5,
-    })
-    writeFileSync(join(directory, "record.ipynb"), notebook)
-    fakes.drive.files.set("record-drive", {
-      file: { id: "record-drive", name: "analysis.ipynb", mimeType: "application/vnd.google.colaboratory", headRevisionId: "rev-1", modifiedTime: "2026-11-21T09:00:00.000Z", ownedByMe: true },
-      bytes: Buffer.from(notebook),
-    })
-
-    const actions: unknown[] = []
-    actions.push(await recordAction(handlers, "runtime.create", { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } }, "work", emitted))
-    await deps.ledger.putRuntime(runtime("oc-record", "work"))
-    actions.push(await recordAction(handlers, "runtime.delete", { runtime: "oc-record" }, "work", emitted))
-    actions.push(await recordAction(handlers, "drive.trash", { drive: "record-drive" }, "work", emitted))
-    actions.push(await recordAction(handlers, "job.create", { notebook: { path: "record.ipynb" } }, "ent", emitted))
-    const job = [...vertex.jobs.keys()][0]!
-    actions.push(await recordAction(handlers, "job.delete", { job: job.split("/").pop()! }, "ent", emitted))
-    actions.push(await recordAction(handlers, "schedule.create", { notebook: { path: "record.ipynb" }, displayName: "record nightly", cron: "0 9 * * *", maxRunCount: 5 }, "ent", emitted))
-    const schedule = [...vertex.schedules.keys()][0]!
-    const scheduleId = schedule.split("/").pop()!
-    actions.push(await recordAction(handlers, "schedule.update", { schedule: scheduleId, maxRunCount: 4 }, "ent", emitted))
-    await handlers.pause!.run({ schedule: scheduleId }, call("ent", emitted))
-    actions.push(await recordAction(handlers, "schedule.resume", { schedule: scheduleId }, "ent", emitted))
-    actions.push(await recordAction(handlers, "schedule.delete", { schedule: scheduleId }, "ent", emitted))
-    return actions
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+  const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+  const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+  const emitted: Emitted[] = []
+  const actions = [await recordAction(handlers, "colab.write", "runtime.create", { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } }, "work", emitted)]
+  await deps.ledger.putRuntime(runtime("oc-record", "work"))
+  actions.push(await recordAction(handlers, "colab.delete", "runtime.delete", { runtime: "oc-record" }, "work", emitted))
+  return actions
 }
 
 /** The valid grant and the four refusals #40 names, over one declared action. */
@@ -183,7 +143,7 @@ function grantRecording(): Record<string, unknown> {
   const { privateKey, publicKey } = grantKeys()
   const now = 1_800_000_000
   const audience = pkg.name
-  const act = "colab.runtime.create"
+  const act = "colab.write"
   const capability = "colab.write"
   const consumer = "consumer:colab"
   const manifestHash = `sha256:${"a".repeat(64)}`
@@ -203,6 +163,14 @@ function grantRecording(): Record<string, unknown> {
     publicKey,
     cases: [
       caseOf("valid", valid, [], { ok: true }),
+      {
+        name: "valid-delete",
+        token: signGrant({ ...base, act: "colab.delete", capability: "colab.delete", input, jti: "colab_fixture_valid_delete_1" }),
+        input,
+        request: { ...request, act: "colab.delete", capability: "colab.delete", actions: { "colab.delete": "required" } },
+        store: { used: [] },
+        expect: { ok: true },
+      },
       caseOf("wrong-audience", signGrant({ ...base, audience: "@we-the-rebel-alliance/other-plugin", input, jti: "colab_fixture_wrong_aud_1" }), [], { ok: false, code: "GRANT_AUDIENCE_MISMATCH" }),
       caseOf("digest-mismatch", signGrant({ ...base, input: { planId: "plan_fixture_2" }, jti: "colab_fixture_digest_1" }), [], { ok: false, code: "GRANT_DIGEST_MISMATCH" }),
       caseOf("expired", signGrant({ ...base, input, iat: now - 100, exp: now - 40, jti: "colab_fixture_expired_1" }), [], { ok: false, code: "GRANT_EXPIRED" }),

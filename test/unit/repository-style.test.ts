@@ -264,7 +264,7 @@ describe("the repository style", () => {
     const names = [["jel", "ly"].join(""), ["to", "qan"].join("")]
     const compact = ["ru", "ne"].join("")
     const patterns = [
-      new RegExp(`(?<![A-Za-z0-9])(?:${names.join("|")})[-_A-Za-z0-9.+]*`, "g"),
+      new RegExp(`(?<![A-Za-z0-9])(?:${names.join("|")})[-_A-Za-z0-9.+]*`, "gi"),
       new RegExp(`(?<![A-Za-z0-9])${compact}[-_a-z0-9.+]*`, "g"),
     ]
     const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
@@ -274,6 +274,9 @@ describe("the repository style", () => {
       if (!existsSync(join(ROOT, path))) continue
       if (path.startsWith("dist/") || path === "package-lock.json") continue
       if ([".woff2", ".png", ".jpg", ".gif", ".ico"].includes(extname(path).toLowerCase())) continue
+      for (const pattern of patterns) {
+        for (const match of path.matchAll(pattern)) findings.push(`${path}: path: ${match[0]}`)
+      }
       const text = read(path)
       for (const [index, line] of text.split(/\r?\n/).entries()) {
         for (const pattern of patterns) {

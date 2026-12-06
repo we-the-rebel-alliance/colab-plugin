@@ -1,6 +1,6 @@
 # Capabilities
 
-The plugin has two sources, twelve actions, one bus event and 32 methods. Every method is reachable as an agent tool,
+The plugin has two sources, two actions, one bus event and 32 methods. Every method is reachable as an agent tool,
 in Code Mode and over RPC under the id `colab`.
 
 <!-- generated:capabilities -->
@@ -52,18 +52,8 @@ in Code Mode and over RPC under the id `colab`.
 
 | Action | Effect | Preview | Commit |
 |---|---|---|---|
-| `colab.runtime.create` | spend | `plan_write` | `write` |
-| `colab.runtime.stop` | local | `plan_write` | `write` |
-| `colab.runtime.delete` | irreversible | `plan_delete` | `delete` |
-| `colab.job.create` | spend | `plan_write` | `write` |
-| `colab.job.delete` | irreversible | `plan_delete` | `delete` |
-| `colab.schedule.create` | spend | `plan_write` | `write` |
-| `colab.schedule.update` | spend | `plan_write` | `write` |
-| `colab.schedule.resume` | spend | `plan_write` | `write` |
-| `colab.schedule.delete` | irreversible | `plan_delete` | `delete` |
-| `colab.drive.create` | local | `plan_write` | `write` |
-| `colab.drive.update` | local | `plan_write` | `write` |
-| `colab.drive.trash` | irreversible | `plan_delete` | `delete` |
+| `colab.write` | spend | `plan_write` | `write` |
+| `colab.delete` | irreversible | `plan_delete` | `delete` |
 
 ### Bus events
 
@@ -92,21 +82,23 @@ in Code Mode and over RPC under the id `colab`.
 
 ## The actions
 
-The twelve actions are the plugin's plan actions, each previewed by `plan_write` or `plan_delete` and committed by
-`write` or `delete`. Every action's input carries the plan action's name and its titled parameters, so a host can render
-the preview, bind the person's consent to the exact input and commit the plan under a host-signed grant. A create or a
-schedule spends money, a stop or a Drive push is local, and a release, a delete or a Drive trash is irreversible.
+The two actions bind one-to-one with the plugin's commit methods: `colab.write` is previewed by `plan_write` and
+committed by `write`, and `colab.delete` is previewed by `plan_delete` and committed by `delete`. Each input is a
+discriminated one-of over its plan actions, so a host can render the action's name and its titled parameters, bind the
+person's consent to the exact input and commit the plan under a host-signed grant. A write spends money when it creates
+a runtime or a schedule, and a delete is irreversible. The seven direct change tools (`edit`, `run`, `cancel`, `upload`,
+`pause`, `cleanup`, `download`) have no preview method and stay write methods.
 
 ## The bus
 
 `changed` is emitted after every successful non-read method and every commit, with the capability area, the account and
 the action as the short reason; an app re-reads the area. The kit's `events.emitted` stays `["changed"]`.
 
-- **`colab.runs`** — `run`, `cancel`, and the `job.*` commits.
-- **`colab.runtimes`** — `upload`, `cleanup`, and the `runtime.*` commits.
-- **`colab.notebooks`** — `edit` and the `drive.*` commits.
-- **`colab.schedules`** — `pause` and the `schedule.*` commits.
-- **`colab.files`** — `download`: an export that changes only files in the project, so it nudges the file area rather
+- **`colab.runs`**: `run`, `cancel`, and the `job.*` commits.
+- **`colab.runtimes`**: `upload`, `cleanup`, and the `runtime.*` commits.
+- **`colab.notebooks`**: `edit` and the `drive.*` commits.
+- **`colab.schedules`**: `pause` and the `schedule.*` commits.
+- **`colab.files`**: `download` is an export that changes only files in the project, so it nudges the file area rather
   than a provider source.
 
 `colab.runs` and `colab.runtimes` are sources; the other three are app areas with no source of their own. `plan_write` and

@@ -170,18 +170,8 @@ MIT. See [LICENSE](LICENSE).
 
 | Action | Effect | Preview | Commit |
 |---|---|---|---|
-| `colab.runtime.create` | spend | `plan_write` | `write` |
-| `colab.runtime.stop` | local | `plan_write` | `write` |
-| `colab.runtime.delete` | irreversible | `plan_delete` | `delete` |
-| `colab.job.create` | spend | `plan_write` | `write` |
-| `colab.job.delete` | irreversible | `plan_delete` | `delete` |
-| `colab.schedule.create` | spend | `plan_write` | `write` |
-| `colab.schedule.update` | spend | `plan_write` | `write` |
-| `colab.schedule.resume` | spend | `plan_write` | `write` |
-| `colab.schedule.delete` | irreversible | `plan_delete` | `delete` |
-| `colab.drive.create` | local | `plan_write` | `write` |
-| `colab.drive.update` | local | `plan_write` | `write` |
-| `colab.drive.trash` | irreversible | `plan_delete` | `delete` |
+| `colab.write` | spend | `plan_write` | `write` |
+| `colab.delete` | irreversible | `plan_delete` | `delete` |
 
 ### Bus events
 
