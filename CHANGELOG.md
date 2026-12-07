@@ -21,3 +21,8 @@ The package ships its bundle in `dist/` and has no install lifecycle script, so 
 `v<package.json version>` on a master commit whose CI passed creates the GitHub Release through the organisation's
 reusable plugin release workflow, with bare-filename `SHA256SUMS`; nothing publishes to npm. The documentation site
 carries OpenMono and Inter from `docs/fonts/`, pinned by SHA-256, and asks no font host.
+
+The contract pin moves to `plugin-contract` v0.4.1, commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`, over
+`git+https://`. It attaches the Standard Schema validator to RPC output schemas, so a page whose output carries a
+`pattern` answers on OpenCode 2.4.1 instead of failing with `rpc.invalid_output`; it removes the brand constant from
+the shipped sign-in page, and generated tables write `none` instead of an em dash.
