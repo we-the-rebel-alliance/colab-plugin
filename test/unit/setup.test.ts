@@ -115,10 +115,13 @@ function setupContext(runtime: { current?: Installed }): Record<string, unknown>
 async function call(runtime: { current?: Installed }, method: string, envelope: unknown): Promise<unknown> {
   const handler = runtime.current?.handlers[method]
   if (handler === undefined) throw new Error(`the plugin's setup registered no ${method}`)
-  return handler(envelope, {
+  // Core fails the RPC call when the handler returns the value `context.error` made: a refusal rejects the call.
+  const answer = await handler(envelope, {
     signal: new AbortController().signal,
     error: (type: string, message: string, data: unknown) => Object.assign(new Error(message), { type, data }),
   })
+  if (answer instanceof Error) throw answer
+  return answer
 }
 
 describe("Plugin.setup wires the grant verifier", () => {

@@ -113,10 +113,13 @@ export function grantHarness(options: { readonly access?: string; readonly accou
       if (disposed || registration.current === undefined) throw new Error("the fake core holds no registration")
       const handler = registration.current.handlers[method]
       if (handler === undefined) throw new Error(`the fake core holds no method ${method}`)
-      return handler(envelope, {
+      // Core fails the RPC call when the handler returns the value `context.error` made: a refusal rejects the call.
+      const answer = await handler(envelope, {
         signal: new AbortController().signal,
         error: (_type: string, message: string, data: { readonly code: string; readonly next: string }) => new DeclaredFailure(message, data),
       })
+      if (answer instanceof DeclaredFailure) throw answer
+      return answer
     },
     async dispose() {
       await registration.current?.handlers["status"]?.({ sessionID: "s1", input: {} }, { signal: new AbortController().signal, error: () => undefined })

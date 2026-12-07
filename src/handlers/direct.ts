@@ -16,6 +16,7 @@ import type { Deps } from "../provider/index.js"
 import { cleanupActions } from "../provider/cost/cleanup.js"
 import { editMetadata } from "../provider/notebooks/edit-model.js"
 import { notebookHash, parseNotebook } from "../provider/notebooks/model.js"
+import { safeName } from "../provider/notebooks/pull.js"
 import { exists, readOptionalFile, resolveWorkspacePath } from "../provider/notebooks/paths.js"
 import { baseName, downloadDefault, localKind, readFolder, readLocal, resolveLocal, uploadDefault } from "../provider/execution/paths.js"
 import { codeCells, previewOf, selectCells, type SourceCell } from "../provider/execution/run.js"
@@ -211,12 +212,24 @@ async function draftUpload(input: Record<string, unknown>, deps: Deps, ctx: Hand
   }
 }
 
-/** `download`: where the file lands, and whether it would replace one. */
+/** `download`: the file that lands, and whether it would replace one. */
 async function draftDownload(input: Record<string, unknown>, deps: Deps, ctx: HandlerContext): Promise<Draft> {
   const parsed = inputOf("download", input, ctx.account.alias) as { runtime?: string; path?: string; drive?: string; gcs?: string; to?: string; overwrite?: boolean }
   const source = parsed.drive !== undefined ? `Drive file ${parsed.drive}` : parsed.gcs !== undefined ? `GCS object ${parsed.gcs}` : `${parsed.path} on runtime ${parsed.runtime}`
-  // A runtime source names the remote file; a Drive or GCS source names its own default, which the pull resolves.
-  const destination = parsed.to ?? (parsed.path !== undefined ? downloadDefault(deps.options.workDir, baseName(parsed.path)) : `${deps.options.workDir}/files`)
+  // Each source names the file the pull writes, exactly as that pull resolves it. A Drive file's own name comes from
+  // `drive.files.get`, so the preview checks the target file, never the work folder a previous download made.
+  let destination = parsed.to
+  if (destination === undefined) {
+    if (parsed.path !== undefined) destination = downloadDefault(deps.options.workDir, baseName(parsed.path))
+    else if (parsed.gcs !== undefined) destination = downloadDefault(deps.options.workDir, baseName(parsed.gcs))
+    else {
+      const file = await deps.drive.get(ctx.account.alias, parsed.drive!, ctx.call.signal)
+      if (file === undefined) {
+        throw new RegisterError(refusal("INPUT_INVALID", `Drive has no notebook the plugin may see with id ${String(parsed.drive)}`, 'colab_find({ where: "drive" }) lists the notebooks the plugin may see.'))
+      }
+      destination = downloadDefault(deps.options.workDir, safeName(file.name))
+    }
+  }
   const local = await resolveLocal(destination, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const target = await resolveWorkspacePath(destination, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const present = await exists(target)

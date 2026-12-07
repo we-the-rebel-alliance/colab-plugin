@@ -120,53 +120,94 @@ describe("the action grant over register", () => {
     const { storage } = memoryStorage()
     const global = globalThis as Record<PropertyKey, unknown>
     global[Symbol.for("metal.action-key")] = { kid: KID, publicKey: publicKey.export({ type: "spki", format: "pem" }) }
+    // The schedule pause and the GCS download need an Enterprise account; the rest run on the consumer one.
+    const options = {
+      access: "all",
+      accounts: {
+        work: { access: "write" },
+        ent: { backend: "enterprise", access: "write", project: "proj", region: "us-central1", outputBucket: "gs://bucket" },
+      },
+    }
     try {
       const wiring = grantWiring({ storage }, pkg.name, () => NOW)
-      const { handlers } = await handlersAt()
-      const harness = grantHarness({ accounts: { work: { access: "write" } } })
+      const { deps, fakes, handlers } = await handlersAt(options)
+      const harness = grantHarness({ accounts: options.accounts })
       await register(harness.ctx, manifest, handlers, { grant: wiring! })
       const preview = async (method: string, input: unknown) => (await harness.call(method, { sessionID: "s1", input })) as { planId: string; method: string }
-      const commit = async (entry: { action: string; commit: string }, planId: string) => {
+      const commit = async (entry: { action: string; commit: string; account?: string }, planId: string) => {
         const input = { planId }
-        const token = tokenFor(privateKey, input, { act: entry.action, capability: entry.action, jti: `jti_${entry.action}_${Math.random().toString(36).slice(2)}` })
-        const answer = (await harness.call(entry.commit, { sessionID: "s1", input, grant: token, consumer: CONSUMER })) as { state?: string; output?: unknown }
-        expect({ action: entry.action, state: answer.state ?? "ok" }).toEqual({ action: entry.action, state: "ok" })
-        return answer
+        const token = tokenFor(privateKey, input, {
+          act: entry.action,
+          capability: entry.action,
+          account: entry.account ?? "work",
+          jti: `jti_${entry.action}_${Math.random().toString(36).slice(2)}`,
+        })
+        return (await harness.call(entry.commit, { sessionID: "s1", input, grant: token, consumer: CONSUMER })) as {
+          state?: string
+          action?: string
+          output?: unknown
+          released?: string[]
+          blocked?: string[]
+        }
       }
       // `runtime.create` first: it makes the runtime the delete and the run then name.
-      const create = { action: "colab.write", commit: "write" }
-      const created = await preview("plan_write", { action: "runtime.create", params: { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } } })
-      expect(created.method).toBe(create.commit)
-      const written = (await commit(create, created.planId)) as { output?: { runtime?: string } }
-      const runtimeId = (written.output as { runtime?: string } | undefined)?.runtime
+      const created = await preview("plan_write", { account: "work", action: "runtime.create", params: { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } } })
+      expect(created.method).toBe("write")
+      const written = (await commit({ action: "colab.write", commit: "write" }, created.planId)) as { state?: string; output?: { runtime?: string } }
+      expect(written.state).toBe("ok")
+      const runtimeId = written.output?.runtime
       expect(runtimeId).toMatch(/^oc-/)
-      // A run, a cancel and an upload: the run on the created runtime, the cancel on the run it started, the upload
-      // from a real workspace file.
+      // A run, a cancel and an upload: the run on the created runtime, the cancel on a run that is still running
+      // (the answered run has already finished), the upload from a real workspace file.
       writeFileSync(join(directory, "upload.txt"), "an upload\n")
-      const run = await preview("plan_run", { runtime: runtimeId, code: "print(1)" })
+      const run = await preview("plan_run", { account: "work", runtime: runtimeId, code: "print(1)" })
       expect(run.method).toBe("run")
-      const ran = (await commit({ action: "colab.run", commit: "run" }, run.planId)) as { output?: { runId?: string } }
-      const runId = (ran.output as { runId?: string } | undefined)?.runId
-      expect(runId).toBeTruthy()
-      const cancel = await preview("plan_cancel", { runId })
+      const ran = (await commit({ action: "colab.run", commit: "run" }, run.planId)) as { state?: string }
+      expect(ran.state).toBe("ok")
+      await deps.ledger.putRun({
+        runId: "run-grant",
+        account: "work",
+        backend: "colab",
+        runtime: runtimeId,
+        cellIds: [],
+        startedAt: "2026-11-17T08:01:00.000Z",
+        state: "running",
+        outputPaths: [],
+        session: `oc-grant-${runtimeId}`,
+      })
+      const cancel = await preview("plan_cancel", { account: "work", runId: "run-grant" })
       expect(cancel.method).toBe("cancel")
-      await commit({ action: "colab.cancel", commit: "cancel" }, cancel.planId)
-      const upload = await preview("plan_upload", { runtime: runtimeId, path: "upload.txt" })
+      const cancelled = await commit({ action: "colab.cancel", commit: "cancel" }, cancel.planId)
+      expect({ state: cancelled.state, action: cancelled.action }).toEqual({ state: "ok", action: "interrupted" })
+      const upload = await preview("plan_upload", { account: "work", runtime: runtimeId, path: "upload.txt" })
       expect(upload.method).toBe("upload")
-      await commit({ action: "colab.upload", commit: "upload" }, upload.planId)
-      for (const entry of [
-        { action: "colab.edit", preview: "plan_edit", commit: "edit", input: { path: "note.ipynb", ops: [{ op: "create", cells: [] }] } },
-        { action: "colab.download", preview: "plan_download", commit: "download", input: { gcs: "gs://bucket/x.ipynb" } },
-        { action: "colab.cleanup", preview: "plan_cleanup", commit: "cleanup", input: {} },
-        { action: "colab.pause", preview: "plan_pause", commit: "pause", input: { schedule: "projects/p/locations/l/schedules/1" } },
-      ]) {
+      const uploaded = (await commit({ action: "colab.upload", commit: "upload" }, upload.planId)) as { state?: string }
+      expect(uploaded.state).toBe("ok")
+      // The Enterprise pause and GCS download need a schedule and an object on their account's fixtures.
+      const schedule = "projects/proj/locations/us-central1/schedules/1"
+      fakes.vertex.schedules.set(schedule, { name: schedule, displayName: "nightly", cron: "0 3 * * *", state: "ACTIVE" })
+      const entries: { action: string; preview: string; commit: string; input: Record<string, unknown>; account?: string }[] = [
+        { action: "colab.edit", preview: "plan_edit", commit: "edit", input: { account: "work", path: "note.ipynb", ops: [{ op: "create", cells: [] }] } },
+        { action: "colab.download", preview: "plan_download", commit: "download", account: "ent", input: { account: "ent", gcs: "gs://bucket/x.ipynb" } },
+        { action: "colab.cleanup", preview: "plan_cleanup", commit: "cleanup", input: { account: "work" } },
+        { action: "colab.pause", preview: "plan_pause", commit: "pause", account: "ent", input: { account: "ent", schedule } },
+      ]
+      for (const entry of entries) {
         const planned = await preview(entry.preview, entry.input)
         expect({ action: entry.action, method: planned.method }).toEqual({ action: entry.action, method: entry.commit })
-        await commit(entry, planned.planId)
+        const answer = await commit(entry, planned.planId)
+        if (entry.action === "colab.cleanup") {
+          // A cleanup answers the runtimes it released and the ones it left, not a single state.
+          expect(Array.isArray(answer.released)).toBe(true)
+          expect(Array.isArray(answer.blocked)).toBe(true)
+        } else {
+          expect({ action: entry.action, state: answer.state }).toEqual({ action: entry.action, state: "ok" })
+        }
       }
-      const remove = await preview("plan_delete", { action: "runtime.delete", params: { runtime: runtimeId } })
+      const remove = await preview("plan_delete", { account: "work", action: "runtime.delete", params: { runtime: runtimeId } })
       expect(remove.method).toBe("delete")
-      await commit({ action: "colab.delete", commit: "delete" }, remove.planId)
+      const removed = (await commit({ action: "colab.delete", commit: "delete" }, remove.planId)) as { state?: string }
+      expect(removed.state).toBe("ok")
     } finally {
       delete global[Symbol.for("metal.action-key")]
     }
@@ -186,7 +227,11 @@ describe("the action grant over register", () => {
       const input = { planId: planned.planId }
       const refuses = async (token: string | undefined, code: string) => {
         const envelope = { sessionID: "s1", input, consumer: CONSUMER, ...(token === undefined ? {} : { grant: token }) }
-        const failure = await harness.call("write", envelope).catch((error: unknown) => error)
+        // A resolved answer is a failure here: a refusal must reject the call, not come back as a value.
+        const failure = await harness.call("write", envelope).then(
+          () => undefined,
+          (error: unknown) => error,
+        )
         expect(failure, code).toBeInstanceOf(DeclaredFailure)
         expect((failure as DeclaredFailure).data.code, code).toBe(code)
       }

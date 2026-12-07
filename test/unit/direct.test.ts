@@ -4,7 +4,7 @@
  * preview and the commit is refused (`PLAN_INVALID`), so a commit never runs code or sends a file the preview did not
  * show.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
@@ -86,7 +86,7 @@ describe("a direct change commits only what its preview showed", () => {
     expect(refused.refusal?.code).toBe("PLAN_INVALID")
   })
 
-  test("plan_run with an explicit selector binds only those cells, and a changed one is refused", async () => {
+  test("plan_run with an explicit selector binds only those cells, and a changed selected cell is refused", async () => {
     const { fakes, handlers } = await table()
     writeFileSync(join(directory, "selected.ipynb"), notebook(["print(1)", "print(2)"]))
     fakes.notebooks.set("selected.ipynb", [{ id: "c0", source: "print(1)" }, { id: "c1", source: "print(2)" }])
@@ -95,10 +95,15 @@ describe("a direct change commits only what its preview showed", () => {
     // Changing the cell that was not selected is not a change to what the preview showed: the plan still commits.
     writeFileSync(join(directory, "selected.ipynb"), notebook(["print(1)", "print(3)"]))
     fakes.notebooks.set("selected.ipynb", [{ id: "c0", source: "print(1)" }, { id: "c1", source: "print(3)" }])
-    const plannedAgain = (await handlers.plan_run!.run({ runtime: RUNTIME.id, notebook: { path: "selected.ipynb" }, cells: ["c0"] }, call())) as Record<string, unknown>
-    const committed = (await handlers.run!.run({}, call(planOf({ plan: plannedAgain }))).catch((error: unknown) => error)) as { state?: string; refusal?: { code?: string } }
+    const committed = (await handlers.run!.run({}, call(planOf({ plan: planned }))).catch((error: unknown) => error)) as { state?: string; refusal?: { code?: string } }
     expect(committed.refusal).toBeUndefined()
     expect(committed.state).toBe("ok")
+    // Changing the cell that was selected is a change to what the preview showed: the original plan refuses.
+    const selected = (await handlers.plan_run!.run({ runtime: RUNTIME.id, notebook: { path: "selected.ipynb" }, cells: ["c0"] }, call())) as Record<string, unknown>
+    writeFileSync(join(directory, "selected.ipynb"), notebook(["print(4)", "print(3)"]))
+    fakes.notebooks.set("selected.ipynb", [{ id: "c0", source: "print(4)" }, { id: "c1", source: "print(3)" }])
+    const refused = (await handlers.run!.run({}, call(planOf({ plan: selected }))).catch((error: unknown) => error)) as { refusal?: { code?: string } }
+    expect(refused.refusal?.code).toBe("PLAN_INVALID")
   })
 
   test("plan_edit binds the notebook hash, and the edit after a change is refused", async () => {
@@ -121,11 +126,24 @@ describe("a direct change commits only what its preview showed", () => {
     expect(refused.refusal?.code).toBe("PLAN_INVALID")
   })
 
-  test("plan_download with a Drive or GCS source and no destination names the work folder", async () => {
-    const { handlers } = await table()
+  test("plan_download names the file it writes, and refuses only an existing target file", async () => {
+    const { fakes, handlers } = await table()
+    // A previous download has already made the work folder: the next plan checks the file, not the folder.
+    mkdirSync(join(directory, ".colab", "files"), { recursive: true })
+    fakes.drive.files.set("file-1", {
+      file: { id: "file-1", name: "downloaded.ipynb", mimeType: "application/x-ipynb+json", headRevisionId: "rev-1", ownedByMe: true },
+      bytes: new Uint8Array(),
+    })
     const drive = (await handlers.plan_download!.run({ drive: "file-1" }, call())) as Record<string, unknown>
-    expect((drive.output as { to: string }).to).toContain(".colab/files")
+    expect((drive.output as { to: string }).to).toBe(".colab/files/downloaded.ipynb")
+    expect((drive.output as { replaces: boolean }).replaces).toBe(false)
     const gcs = (await handlers.plan_download!.run({ gcs: "gs://bucket/x.ipynb" }, call())) as Record<string, unknown>
-    expect((gcs.output as { to: string }).to).toContain(".colab/files")
+    expect((gcs.output as { to: string }).to).toBe(".colab/files/x.ipynb")
+    // The target file itself existing needs overwrite: true; the folder above it does not.
+    writeFileSync(join(directory, ".colab", "files", "x.ipynb"), "{}")
+    const refused = (await handlers.plan_download!.run({ gcs: "gs://bucket/x.ipynb" }, call()).catch((error: unknown) => error)) as { refusal?: { code?: string } }
+    expect(refused.refusal?.code).toBe("INPUT_INVALID")
+    const overwritten = (await handlers.plan_download!.run({ gcs: "gs://bucket/x.ipynb", overwrite: true }, call())) as Record<string, unknown>
+    expect((overwritten.output as { replaces: boolean }).replaces).toBe(true)
   })
 })
