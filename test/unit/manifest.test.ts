@@ -53,7 +53,7 @@ describe("the manifest", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.0")
+    expect(version).toBe("0.0.3")
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
     expect(Object.keys(manifest.methods)).toHaveLength(39)
