@@ -4,7 +4,7 @@
  * host's published key and `ctx.storage` (src/grant.ts); this suite proves the wiring end to end.
  */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
@@ -140,6 +140,20 @@ describe("the action grant over register", () => {
       const written = (await commit(create, created.planId)) as { output?: { runtime?: string } }
       const runtimeId = (written.output as { runtime?: string } | undefined)?.runtime
       expect(runtimeId).toMatch(/^oc-/)
+      // A run, a cancel and an upload: the run on the created runtime, the cancel on the run it started, the upload
+      // from a real workspace file.
+      writeFileSync(join(directory, "upload.txt"), "an upload\n")
+      const run = await preview("plan_run", { runtime: runtimeId, code: "print(1)" })
+      expect(run.method).toBe("run")
+      const ran = (await commit({ action: "colab.run", commit: "run" }, run.planId)) as { output?: { runId?: string } }
+      const runId = (ran.output as { runId?: string } | undefined)?.runId
+      expect(runId).toBeTruthy()
+      const cancel = await preview("plan_cancel", { runId })
+      expect(cancel.method).toBe("cancel")
+      await commit({ action: "colab.cancel", commit: "cancel" }, cancel.planId)
+      const upload = await preview("plan_upload", { runtime: runtimeId, path: "upload.txt" })
+      expect(upload.method).toBe("upload")
+      await commit({ action: "colab.upload", commit: "upload" }, upload.planId)
       for (const entry of [
         { action: "colab.edit", preview: "plan_edit", commit: "edit", input: { path: "note.ipynb", ops: [{ op: "create", cells: [] }] } },
         { action: "colab.download", preview: "plan_download", commit: "download", input: { gcs: "gs://bucket/x.ipynb" } },
@@ -232,6 +246,27 @@ describe("the action grant over register", () => {
       expect(grantWiring({ storage: memoryStorage().storage }, pkg.name)).toBeUndefined()
     } finally {
       delete global[Symbol.for("metal.action-key")]
+    }
+  })
+
+  test("a malformed key string is refused, not thrown out of the wiring", async () => {
+    const global = globalThis as Record<PropertyKey, unknown>
+    try {
+      // A malformed public key, and a private key written as fragments so this file names no key header.
+      const privateHeader = ["-----BEGIN ", "PRIVATE KEY", "-----"].join("")
+      for (const bad of ["not a key", "-----BEGIN PUBLIC KEY-----\nnope\n-----END PUBLIC KEY-----", `${privateHeader}\nnope\n`]) {
+        global[Symbol.for("metal.action-key")] = { kid: KID, publicKey: bad }
+        expect(() => grantWiring({ storage: memoryStorage().storage }, pkg.name)).not.toThrow()
+        expect(grantWiring({ storage: memoryStorage().storage }, pkg.name)).toBeUndefined()
+        delete global[Symbol.for("metal.action-key")]
+        global[Symbol.for("opencode.action-key")] = { kid: KID, publicKey: bad }
+        expect(() => grantWiring({ storage: memoryStorage().storage }, pkg.name)).not.toThrow()
+        expect(grantWiring({ storage: memoryStorage().storage }, pkg.name)).toBeUndefined()
+        delete global[Symbol.for("opencode.action-key")]
+      }
+    } finally {
+      delete global[Symbol.for("metal.action-key")]
+      delete global[Symbol.for("opencode.action-key")]
     }
   })
 

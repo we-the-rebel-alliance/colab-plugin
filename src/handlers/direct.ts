@@ -18,11 +18,13 @@ import { editMetadata } from "../provider/notebooks/edit-model.js"
 import { notebookHash, parseNotebook } from "../provider/notebooks/model.js"
 import { exists, readOptionalFile, resolveWorkspacePath } from "../provider/notebooks/paths.js"
 import { baseName, downloadDefault, localKind, readFolder, readLocal, resolveLocal, uploadDefault } from "../provider/execution/paths.js"
+import { codeCells, previewOf, selectCells, type SourceCell } from "../provider/execution/run.js"
+import { sha256Tag } from "../provider/execution/support.js"
 import { screenUpload } from "../provider/execution/upload.js"
 import type { HandlerContext } from "../provider/types.js"
 import { assertWritable, providerAccount, providerContext } from "./context.js"
 import { providerHandlers } from "./provider.js"
-import { mapped } from "./errors.js"
+import { asRefusal, mapped } from "./errors.js"
 import { cleanupDeps, cleanupHandler } from "./cleanup.js"
 
 /** The tools whose change is previewed and then committed. */
@@ -49,6 +51,12 @@ interface StoredDirectPlan {
 
 const changed = (detail: string): never => {
   throw new RegisterError(refusal("PLAN_INVALID", detail, "Plan the change again, then commit the new planId."))
+}
+
+/** A provider refusal, as the contract's register answers it: the plugin's own error table becomes contract §12. */
+function refusalOf(error: unknown): never {
+  if (error instanceof RegisterError) throw error
+  throw asRefusal(error)
 }
 
 const planOf = (call: MethodCall, tool: DirectTool): StoredDirectPlan => {
@@ -108,24 +116,41 @@ async function draftEdit(input: Record<string, unknown>, deps: Deps, ctx: Handle
   }
 }
 
-/** `run`: the runtime and the cells whose sha256 the run is bound to. */
+/** `run`: the runtime and the exact cells, bound by their sha256, that the commit will execute. */
 async function draftRun(input: Record<string, unknown>, deps: Deps, ctx: HandlerContext): Promise<Draft> {
-  const parsed = inputOf("run", input, ctx.account.alias) as { runtime: string; notebook?: { path: string }; cells?: unknown; code?: string; timeoutSec?: number }
+  const parsed = inputOf("run", input, ctx.account.alias) as { runtime: string; notebook?: { path: string }; cells?: Parameters<typeof selectCells>[1]; code?: string; timeoutSec?: number }
   if (ctx.account.backend !== "colab") {
     throw new RegisterError(
       refusal("INPUT_INVALID", "This account is a Colab Enterprise account, and the plugin runs code only on consumer runtimes it created", 'Plan colab_plan_write({ action: "job.create", params: { notebook } }) instead.'),
     )
   }
-  const cells = parsed.code !== undefined ? 1 : (await deps.notebooks.read(parsed.notebook!.path, ctx.call.signal)).cells.length
   const record = await deps.ledger.getRuntime(parsed.runtime)
   if (record === undefined || record.account !== ctx.account.alias) {
     throw new RegisterError(refusal("INPUT_INVALID", `${parsed.runtime} is not a runtime of the plugin's own on ${ctx.account.alias}`, "colab_runtimes lists the account's runtimes; plan runtime.create for a new one."))
   }
-  const what = parsed.notebook !== undefined ? `${cells} cell${cells === 1 ? "" : "s"} of ${parsed.notebook.path}` : "code"
+  // The selected cells, resolved exactly as the run resolves them, and bound by the sha256 of each source.
+  let selected: readonly { readonly cell: SourceCell; readonly index: number }[]
+  try {
+    selected = parsed.code !== undefined ? codeCells(parsed.code) : selectCells((await deps.notebooks.read(parsed.notebook!.path, ctx.call.signal)).cells, parsed.cells)
+  } catch (error) {
+    return refusalOf(error)
+  }
+  const hashes = selected.map(({ cell }) => ({ id: cell.id, sha256: sha256Tag(cell.source) }))
+  const what = parsed.notebook !== undefined ? `${selected.length} cell${selected.length === 1 ? "" : "s"} of ${parsed.notebook.path}` : "code"
   return {
-    preview: { runtime: record.id, spec: record.spec.accelerator, what, cells, timeoutSec: parsed.timeoutSec ?? null, trust: "untrusted" },
+    preview: {
+      runtime: record.id,
+      spec: record.spec.accelerator,
+      what,
+      cells: selected.slice(0, 20).map(({ cell }) => previewOf(cell)),
+      allCells: hashes,
+      ...(selected.length > 20 ? { moreCells: selected.length - 20 } : {}),
+      timeoutSec: parsed.timeoutSec ?? null,
+      binding: "the sha256 of every selected cell; the run refuses when the notebook or the code moved",
+      trust: "untrusted",
+    },
     payload: parsed,
-    fingerprint: { runtime: record.id, state: record.state, notebook: parsed.notebook?.path ?? null },
+    fingerprint: { runtime: record.id, state: record.state, notebook: parsed.notebook?.path ?? null, cells: hashes },
     changes: [`Run ${what} on runtime ${record.id}.`],
   }
 }
@@ -160,27 +185,28 @@ async function draftUpload(input: Record<string, unknown>, deps: Deps, ctx: Hand
   const parsed = inputOf("upload", input, ctx.account.alias) as { runtime: string; path: string; to?: string }
   const target = await resolveLocal(parsed.path, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const kind = await localKind(target)
-  const files: { path: string; bytes: number; sha256?: string }[] = []
+  const files: { path: string; bytes: number; sha256: string }[] = []
   let total = 0
   if (kind === "file") {
     const read = await readLocal(target, deps.options.maxUploadBytes)
     screenUpload(target.absolute, read, deps.options.allowSecretUpload)
     total = read.byteLength
-    files.push({ path: baseName(parsed.path), bytes: read.byteLength })
+    files.push({ path: baseName(parsed.path), bytes: read.byteLength, sha256: sha256Tag(read) })
   } else {
     const folder = await readFolder(target, deps.options.maxUploadBytes)
     if (folder.length === 0) throw new RegisterError(refusal("INPUT_INVALID", "The folder holds no files to upload", "Choose a file or a folder with files."))
     for (const file of folder) {
       screenUpload(file.path, file.bytes, deps.options.allowSecretUpload)
       total += file.bytes.byteLength
-      files.push({ path: file.path, bytes: file.bytes.byteLength })
+      files.push({ path: file.path, bytes: file.bytes.byteLength, sha256: sha256Tag(file.bytes) })
     }
   }
   const to = parsed.to ?? uploadDefault(baseName(parsed.path))
   return {
     preview: { runtime: parsed.runtime, from: target.relative, to, files: files.slice(0, 20), moreFiles: Math.max(0, files.length - 20), bytes: total, trust: "untrusted" },
     payload: parsed,
-    fingerprint: { runtime: parsed.runtime, path: target.relative, files: total, names: files.length },
+    // Every file's name and content hash: a file that changed between the preview and the commit refuses.
+    fingerprint: { runtime: parsed.runtime, path: target.relative, files: files.map((file) => `${file.path}:${file.sha256}`) },
     changes: [`Upload ${files.length} file${files.length === 1 ? "" : "s"} (${total} bytes) from ${target.relative} to ${to} on runtime ${parsed.runtime}.`],
   }
 }
@@ -189,7 +215,8 @@ async function draftUpload(input: Record<string, unknown>, deps: Deps, ctx: Hand
 async function draftDownload(input: Record<string, unknown>, deps: Deps, ctx: HandlerContext): Promise<Draft> {
   const parsed = inputOf("download", input, ctx.account.alias) as { runtime?: string; path?: string; drive?: string; gcs?: string; to?: string; overwrite?: boolean }
   const source = parsed.drive !== undefined ? `Drive file ${parsed.drive}` : parsed.gcs !== undefined ? `GCS object ${parsed.gcs}` : `${parsed.path} on runtime ${parsed.runtime}`
-  const destination = parsed.to ?? downloadDefault(deps.options.workDir, baseName(parsed.path ?? "download"))
+  // A runtime source names the remote file; a Drive or GCS source names its own default, which the pull resolves.
+  const destination = parsed.to ?? (parsed.path !== undefined ? downloadDefault(deps.options.workDir, baseName(parsed.path)) : `${deps.options.workDir}/files`)
   const local = await resolveLocal(destination, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const target = await resolveWorkspacePath(destination, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const present = await exists(target)
@@ -310,12 +337,8 @@ export function directCommitHandler(tool: DirectTool, deps: Deps): MethodHandler
         const { ctx } = contextOf(deps, call)
         const now = await DRAFTS[tool](plan.input as Record<string, unknown>, deps, ctx)
         if (bytes(now.fingerprint) !== bytes(plan.fingerprint)) changed(`What ${tool} planned changed before it committed`)
-        const providerHandler = providerHandlers(deps)[tool]
-        const handler = tool === "cleanup" ? cleanupHandler(deps) : providerHandler
+        const handler = tool === "cleanup" ? cleanupHandler(deps) : providerHandlers(deps)[tool]
         if (handler === undefined) throw new RegisterError(refusal("UNAVAILABLE", `${tool} has no handler in this build`, "Check the plugin's status."))
-        // A run's own metadata is the ask its cells are bound to: it is recorded for this call's id before the run.
-        const metadata = (providerHandler as { metadata?: (input: never, ctx: never) => Promise<unknown> } | undefined)?.metadata
-        if (metadata !== undefined) await metadata(plan.input as never, providerContext(deps, ctx.account, call) as never)
         const result = await handler.run(plan.input as never, call)
         // Contract §8: a commit answers the action's own output, marked untrusted, beside the tool's own result.
         return { ...(typeof result === "object" && result !== null ? result : { result }), output: result, trust: "untrusted" as const }

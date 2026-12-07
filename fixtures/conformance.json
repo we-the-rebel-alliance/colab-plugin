@@ -462,8 +462,23 @@
             "runtime": "oc-record",
             "spec": "T4",
             "what": "code",
-            "cells": 1,
+            "cells": [
+              {
+                "id": "code",
+                "lines": [
+                  "print(1)"
+                ],
+                "sha256": "sha256:d287bb7f9d15abdc5b6e98536263815744b6ef21c8f3c839fc434ca70d8efe99"
+              }
+            ],
+            "allCells": [
+              {
+                "id": "code",
+                "sha256": "sha256:d287bb7f9d15abdc5b6e98536263815744b6ef21c8f3c839fc434ca70d8efe99"
+              }
+            ],
             "timeoutSec": null,
+            "binding": "the sha256 of every selected cell; the run refuses when the notebook or the code moved",
             "trust": "untrusted"
           },
           "changes": [
@@ -525,7 +540,8 @@
             "files": [
               {
                 "path": "record.txt",
-                "bytes": 9
+                "bytes": 9,
+                "sha256": "sha256:22d60c4836386d11fca52af46e9a7fe2e50f656c2d68450c59370b35ea26f730"
               }
             ],
             "moreFiles": 0,

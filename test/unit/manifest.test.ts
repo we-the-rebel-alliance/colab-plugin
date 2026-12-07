@@ -157,6 +157,21 @@ describe("the manifest", () => {
     }
   })
 
+  test("every direct action's input keeps the plan handler's schema, and no property loses its title", () => {
+    const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+    const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+    const direct = manifest.actions.filter((action) => ["edit", "run", "cancel", "upload", "download", "pause", "cleanup"].includes(action.commit))
+    expect(direct.map((action) => action.id)).toEqual(["colab.edit", "colab.run", "colab.cancel", "colab.upload", "colab.download", "colab.pause", "colab.cleanup"])
+    for (const action of direct) {
+      const preview = handlers[`plan_${action.commit}`]
+      expect({ action: action.id, preview: preview !== undefined }).toEqual({ action: action.id, preview: true })
+      // The declared action and the plan handler answer the same input, so package.json cannot drift from the tool.
+      expect(comparable(action.input), action.id).toEqual(comparable(preview!.input))
+      for (const property of properties(action.input)) expect(property.title?.trim(), `${action.id} ${property.path}`).toMatch(/^\S/)
+    }
+  })
+
   test("registers exactly the declared register methods; a pass-through tool has no handler", () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: {}, personal: {} } } })
     const profiles = accountsFor(manifest, { accounts: { work: {}, personal: {} } })

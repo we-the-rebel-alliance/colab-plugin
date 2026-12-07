@@ -68,7 +68,11 @@ function keyMaterial(value: unknown): KeyObject | undefined {
   if (object !== undefined) return object
   if (typeof value === "string") {
     if (PRIVATE_PEM.test(value)) return undefined
-    return publicKeyOf(createPublicKey(value))
+    try {
+      return publicKeyOf(createPublicKey(value))
+    } catch {
+      return undefined
+    }
   }
   if (value instanceof Uint8Array) {
     try {

@@ -13,8 +13,9 @@ schedule.
 3. Every costly or destructive change is a plan: `tools.colab.plan_write` or `tools.colab.plan_delete` previews it and
    answers a `planId`; `tools.colab.write` or `tools.colab.delete` commits only that id. Show the person the preview
    before committing.
-4. `tools.colab.run` runs code or cells on a runtime the plugin created. `tools.colab.edit` changes a local `.ipynb`
-   atomically and needs `ifHash` unless the first op is `create`.
+4. `tools.colab.plan_run` previews the exact cells, bound by their sha256, and answers a `planId`;
+   `tools.colab.run` commits only that id on a runtime the plugin created. `tools.colab.plan_edit` previews a local
+   `.ipynb` change (needing `ifHash` unless the first op is `create`), and `tools.colab.edit` commits it.
 5. `tools.colab.events_list` with `source: "runs"` reads finished runs; keep the cursor. `tools.colab.runtimes_read` is a
    table snapshot.
 
