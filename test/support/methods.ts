@@ -46,6 +46,9 @@ export interface Answer {
   readonly [key: string]: unknown
 }
 
+/** The seven direct change tools, each a `plan_<name>` preview and a commit that takes only the planId. */
+const DIRECT = new Set(["edit", "run", "cancel", "upload", "download", "pause", "cleanup"])
+
 const PROVIDER_METHODS = { ...notebooks.HANDLERS, ...execution.HANDLERS, ...enterprise.HANDLERS } as Readonly<Record<string, { metadata?: (input: never, ctx: never) => Promise<unknown>; run: (input: never, ctx: never) => Promise<unknown> }>>
 
 /** Call one provider handler directly, for the ask/run pair that the wrapper's metadata call precedes. */
@@ -126,6 +129,12 @@ export async function callMethod(name: string, raw: unknown, call: ToolCall, run
     }
     if (name === "write" || name === "delete") {
       return (await table[name]!.run({}, context)) as Answer
+    }
+    // A direct change is a plan and its commit: the register mints the planId between them, so the test calls the
+    // preview first and hands its answer to the commit, as an app's `act` does.
+    if (DIRECT.has(name) && table[`plan_${name}`] !== undefined) {
+      const previewed = (await table[`plan_${name}`]!.run(input, context)) as Record<string, unknown>
+      return (await table[name]!.run({ planId: "minted-by-the-register" }, methodCall(call, account, emitted, previewed))) as Answer
     }
     return (await table[name]!.run(input, context)) as Answer
   } catch (error) {

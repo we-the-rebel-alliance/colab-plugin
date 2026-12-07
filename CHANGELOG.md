@@ -3,11 +3,14 @@
 ## 0.0.0 (2026-12-06)
 
 The first release on the v0.0.0 line. The plugin exposes Google Colab notebooks, runtimes, execution, and Colab
-Enterprise jobs and schedules through 32 methods: 23 read, including 8 pass-through reads, 7 write, 1 export and 1
-delete. Two read methods plan every change before it commits: `plan_write` and `plan_delete` preview a change, and
-`write` and `delete` commit exactly the plan the register minted. `capabilities.actions` declares `colab.write` and
-`colab.delete`, each a discriminated one-of over its plan actions, with a titled input schema, so a host can preview
-and commit every plan action under a host-signed action grant.
+Enterprise jobs and schedules through 39 methods: 30 read, including 8 pass-through reads, 7 write, 1 export and 1
+delete. Every change is planned before it commits: `plan_write` and `plan_delete` preview a runtime, job, schedule or
+Drive change, and the seven `plan_<tool>` methods preview `edit`, `run`, `cancel`, `upload`, `download`, `pause` and
+`cleanup`; each commit takes exactly the plan the register minted. `capabilities.actions` declares nine actions, each
+bound one-to-one with its commit method and carrying a titled input schema, so a host can preview and commit every
+action under a host-signed action grant. The plugin wires the grant verifier from the host's published Ed25519 key and
+`ctx.storage`, which keeps every spent `jti` once and durably; with no key published a permission ask still confirms an
+RPC write, and a grant-bearing call is refused.
 
 `colab.runs` is an events source over the plugin's own ledger and `colab.runtimes` a table snapshot; `changed` is
 emitted after every successful non-read method and every commit. Accounts are one OpenCode integration per alias, and

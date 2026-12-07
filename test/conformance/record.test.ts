@@ -4,7 +4,8 @@
  * kit.
  */
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
@@ -18,6 +19,8 @@ import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { accountSignal } from "../../src/handlers/status.js"
 import { fakeDeps, type Fakes } from "../fakes/index.js"
+import { ScriptedGcs } from "../fakes/enterprise-gcs.js"
+import { ScriptedVertex } from "../fakes/enterprise-vertex.js"
 import { silentAccountEvents } from "../support/account-events.js"
 import type { RunRecord, RuntimeRecord } from "../../src/provider/ports.js"
 
@@ -126,7 +129,25 @@ function grantKeys(): { privateKey: ReturnType<typeof createPrivateKey>; publicK
   return { privateKey, publicKey: createPublicKey(privateKey).export({ type: "spki", format: "pem" }).toString() }
 }
 
-/** Preview and commit the two non-local actions, over the in-memory provider. */
+/** One direct tool's preview and commit, as the fixture records them. */
+async function recordDirect(
+  handlers: ReturnType<typeof createHandlers>,
+  tool: string,
+  input: unknown,
+  account: string,
+  emitted: Emitted[],
+): Promise<{ id: string; preview: { answer: Record<string, unknown> }; commit: { answer: unknown } }> {
+  const planned = (await handlers[`plan_${tool}`]!.run(input as never, call(account, emitted))) as Record<string, unknown>
+  const committed = await handlers[tool]!.run({ planId: "minted-by-the-fixture" }, call(account, emitted, planned))
+  const answer = Object.fromEntries(PREVIEW_KEYS.filter((key) => planned[key] !== undefined).map((key) => [key, planned[key]]))
+  return stable({ id: `colab.${tool}`, preview: { answer }, commit: { answer: committed } }) as {
+    id: string
+    preview: { answer: Record<string, unknown> }
+    commit: { answer: unknown }
+  }
+}
+
+/** Preview and commit every non-local action, over the in-memory provider. */
 async function recordedActions(): Promise<unknown[]> {
   const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
   const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
@@ -136,6 +157,43 @@ async function recordedActions(): Promise<unknown[]> {
   await deps.ledger.putRuntime(runtime("oc-record", "work"))
   actions.push(await recordAction(handlers, "colab.delete", "runtime.delete", { runtime: "oc-record" }, "work", emitted))
   return actions
+}
+
+/**
+ * The four direct actions whose effect is not `local`, so the fixture must record each (`run`, `upload`, `pause` and
+ * `cleanup`). `edit`, `download` and `cancel` are local and are proven in the unit suites against the real handlers.
+ */
+async function recordedDirectActions(): Promise<unknown[]> {
+  const directory = mkdtempSync(join(tmpdir(), "colab-record-direct-"))
+  try {
+    const options = {
+      access: "all",
+      accounts: { work: { access: "write" }, ent: { backend: "enterprise", mode: "adc", access: "write", project: "proj", region: "us-central1", outputBucket: "gs://results", serviceAccount: "runner@proj.iam.gserviceaccount.com" } },
+    }
+    const { deps, fakes } = fakeDeps({ options, directory })
+    const vertex = new ScriptedVertex(fakes.clock)
+    const enterprise = { ...deps, vertex, gcs: new ScriptedGcs() }
+    writeFileSync(join(directory, "record.txt"), "a record\n")
+    await enterprise.ledger.putRuntime({ ...runtime("oc-record", "work"), calibration: { hiddenPathsVisible: false, baselineConnections: {}, probeKernel: { id: "k", executionCount: 1, startMs: 1, rttMs: 1 }, snippetVersion: "fake", at: "2026-11-21T08:00:10.000Z" } })
+    vertex.schedules.set("projects/proj/locations/us-central1/schedules/1", {
+      name: "projects/proj/locations/us-central1/schedules/1",
+      displayName: "record nightly",
+      cron: "0 9 * * *",
+      state: "ACTIVE",
+      jobRequest: { parent: "projects/proj/locations/us-central1", notebookExecutionJob: { executionTimeout: "3600s" } },
+    } as never)
+    const profiles = accountsFor(manifest, options)
+    const handlers = createHandlers({ deps: enterprise, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+    const emitted: Emitted[] = []
+    return [
+      await recordDirect(handlers, "cleanup", {}, "work", emitted),
+      await recordDirect(handlers, "pause", { schedule: "1", account: "ent" }, "ent", emitted),
+      await recordDirect(handlers, "run", { runtime: "oc-record", code: "print(1)" }, "work", emitted),
+      await recordDirect(handlers, "upload", { runtime: "oc-record", path: "record.txt" }, "work", emitted),
+    ]
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 }
 
 /** The valid grant and the four refusals #40 names, over one declared action. */
@@ -228,7 +286,9 @@ describe("conformance recording", () => {
     const snapshot = await handlers.runtimes_read!.run({ source: "runtimes" }, call("work", emitted))
     const status = await handlers.status!.run({}, call("default", emitted))
 
-    const cleanup = (await handlers.cleanup!.run({}, call("work", emitted))) as { released: readonly string[] }
+    // `cleanup` is a commit now, so the recorder drives its preview and then its commit.
+    const cleanupPlan = (await handlers.plan_cleanup!.run({}, call("work", emitted))) as Record<string, unknown>
+    const cleanup = (await handlers.cleanup!.run({}, call("work", emitted, cleanupPlan))) as { released: readonly string[] }
     expect(cleanup.released).toEqual(["oc-work"])
     expect(emitted.some((event) => event.name === "changed")).toBe(true)
 
@@ -242,7 +302,7 @@ describe("conformance recording", () => {
     for (const profile of profiles) signals[profile.alias] = await accountSignal(deps, profile)
     expect(signals.work?.state).toBe("ready")
 
-    const actions = await recordedActions()
+    const actions = [...(await recordedActions()), ...(await recordedDirectActions())]
     const fixture = {
       $comment: "Recorded from the plugin's own handlers over the in-memory provider: two synthetic accounts, both sources, a write that emits changed, the strict status, and every non-local action's preview and commit under a valid grant and the four refusals #40 names. No Google account, no real owner and no live provider are involved, so the live T1 account cases are not run; the aliases, required, unknown and cursor cases are the recorded ones.",
       plugin: pkg.name,
@@ -284,6 +344,13 @@ describe("conformance recording", () => {
           cleanup: {},
           plan_write: { action: "runtime.create", params: { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } } },
           plan_delete: { action: "runtime.delete", params: { runtime: "oc-test" } },
+          plan_edit: { path: "analysis.ipynb", ops: [{ op: "clearOutputs" }] },
+          plan_run: { runtime: "oc-test", code: "print(1)" },
+          plan_cancel: { runId: "run-test" },
+          plan_upload: { runtime: "oc-test", path: "data.csv" },
+          plan_download: { runtime: "oc-test", path: "/content/data.csv" },
+          plan_pause: { schedule: "projects/p/locations/l/schedules/1" },
+          plan_cleanup: {},
         },
       },
     }

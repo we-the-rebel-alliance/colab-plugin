@@ -149,14 +149,21 @@ MIT. See [LICENSE](LICENSE).
 | `mcp:list_notebook_execution_schedules` | read | optional | — |
 | `mcp:notebook_execution_get_job` | read | optional | — |
 | `mcp:notebook_execution_list_jobs` | read | optional | — |
+| `plan_edit` | read | optional | `notebook.local.edit` |
 | `edit` | write | optional | `notebook.local.edit` |
+| `plan_run` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
 | `run` | write | optional | `jupyter.kernels.execute`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
+| `plan_cancel` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookExecutionJobs.operations.list`, `colab.ledger.list` |
 | `cancel` | write | optional | `jupyter.kernels.interrupt`, `aiplatform.projects.locations.notebookExecutionJobs.operations.cancel`, `aiplatform.projects.locations.notebookExecutionJobs.operations.list` |
+| `plan_upload` | read | optional | `colaboratory.runtimes.get`, `jupyter.contents.list` |
 | `upload` | write | optional | `jupyter.contents.save` |
+| `plan_download` | read | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
 | `download` | export | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
+| `plan_pause` | read | optional | `aiplatform.projects.locations.schedules.get` |
 | `pause` | write | optional | `aiplatform.projects.locations.schedules.pause`, `aiplatform.projects.locations.schedules.get` |
 | `write` | write | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
 | `delete` | delete | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
+| `plan_cleanup` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
 | `cleanup` | write | optional | `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.delete`, `jupyter.contents.list`, `colaboratory.runtimes.get` |
 
 ### Sources
@@ -172,6 +179,13 @@ MIT. See [LICENSE](LICENSE).
 |---|---|---|---|
 | `colab.write` | spend | `plan_write` | `write` |
 | `colab.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.edit` | local | `plan_edit` | `edit` |
+| `colab.run` | spend | `plan_run` | `run` |
+| `colab.cancel` | local | `plan_cancel` | `cancel` |
+| `colab.upload` | notify | `plan_upload` | `upload` |
+| `colab.download` | local | `plan_download` | `download` |
+| `colab.pause` | spend | `plan_pause` | `pause` |
+| `colab.cleanup` | irreversible | `plan_cleanup` | `cleanup` |
 
 ### Bus events
 

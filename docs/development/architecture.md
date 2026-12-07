@@ -1,9 +1,10 @@
 # Architecture
 
 The plugin is one `Plugin.define` in `src/index.ts`. It calls `assertHost`, loads the options, builds the provider,
-registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 32 methods
+registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 39 methods
 through the agent tool, Code Mode and RPC, generates the access rules, and owns input checks, account resolution, plan ids,
-permissions and the bus.
+permissions and the bus. `src/grant.ts` wires the action-grant verifier from the host's published Ed25519 key and
+`ctx.storage`, so a commit over RPC can be confirmed by a host-signed grant.
 
 ## Layers
 
@@ -31,5 +32,5 @@ permissions and the bus.
 ## OpenCode APIs
 
 Only the public `@opencode/plugin` 2.4.1 context: `app`, `location`, `options`, `integration`, `agent`, `tool`, `rpc`,
-`permission`, `command`, `session` and `skill`. The bundle leaves `@opencode/plugin` external and inlines everything
-else.
+`permission`, `command`, `session`, `skill` and `storage`. `storage` holds each spent grant's receipt under `grant:jti:`,
+so a grant is spent once and durably; the bundle leaves `@opencode/plugin` external and inlines everything else.

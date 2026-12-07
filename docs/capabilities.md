@@ -1,6 +1,6 @@
 # Capabilities
 
-The plugin has two sources, two actions, one bus event and 32 methods. Every method is reachable as an agent tool,
+The plugin has two sources, nine actions, one bus event and 39 methods. Every method is reachable as an agent tool,
 in Code Mode and over RPC under the id `colab`.
 
 <!-- generated:capabilities -->
@@ -31,14 +31,21 @@ in Code Mode and over RPC under the id `colab`.
 | `mcp:list_notebook_execution_schedules` | read | optional | — |
 | `mcp:notebook_execution_get_job` | read | optional | — |
 | `mcp:notebook_execution_list_jobs` | read | optional | — |
+| `plan_edit` | read | optional | `notebook.local.edit` |
 | `edit` | write | optional | `notebook.local.edit` |
+| `plan_run` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
 | `run` | write | optional | `jupyter.kernels.execute`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
+| `plan_cancel` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookExecutionJobs.operations.list`, `colab.ledger.list` |
 | `cancel` | write | optional | `jupyter.kernels.interrupt`, `aiplatform.projects.locations.notebookExecutionJobs.operations.cancel`, `aiplatform.projects.locations.notebookExecutionJobs.operations.list` |
+| `plan_upload` | read | optional | `colaboratory.runtimes.get`, `jupyter.contents.list` |
 | `upload` | write | optional | `jupyter.contents.save` |
+| `plan_download` | read | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
 | `download` | export | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
+| `plan_pause` | read | optional | `aiplatform.projects.locations.schedules.get` |
 | `pause` | write | optional | `aiplatform.projects.locations.schedules.pause`, `aiplatform.projects.locations.schedules.get` |
 | `write` | write | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
 | `delete` | delete | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
+| `plan_cleanup` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
 | `cleanup` | write | optional | `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.delete`, `jupyter.contents.list`, `colaboratory.runtimes.get` |
 
 ### Sources
@@ -54,6 +61,13 @@ in Code Mode and over RPC under the id `colab`.
 |---|---|---|---|
 | `colab.write` | spend | `plan_write` | `write` |
 | `colab.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.edit` | local | `plan_edit` | `edit` |
+| `colab.run` | spend | `plan_run` | `run` |
+| `colab.cancel` | local | `plan_cancel` | `cancel` |
+| `colab.upload` | notify | `plan_upload` | `upload` |
+| `colab.download` | local | `plan_download` | `download` |
+| `colab.pause` | spend | `plan_pause` | `pause` |
+| `colab.cleanup` | irreversible | `plan_cleanup` | `cleanup` |
 
 ### Bus events
 
@@ -72,9 +86,11 @@ in Code Mode and over RPC under the id `colab`.
 - **Reads.** `status` is the contract's short answer; `usage` is the rich product status (`/colab` reads it); `probe`
   names the owner; `specs`, `runtimes`, `find`, `notebook`, `files`, `execution`, `jobs` and `schedules` read the
   provider; `events_list` and `runtimes_read` answer the sources.
-- **Plans.** `plan_write` and `plan_delete` preview a change and answer `{ method, output, changes, trust }`; the
-  register mints the `planId`. They write nothing.
-- **Commits.** `write` and `delete` take only `{ planId }`, read the stored plan and re-check what the preview showed.
+- **Plans.** `plan_write` and `plan_delete` preview a runtime, job, schedule or Drive change, and the seven
+  `plan_<tool>` methods preview `edit`, `run`, `cancel`, `upload`, `download`, `pause` and `cleanup`. Each answers
+  `{ method, output, changes, trust }`; the register mints the `planId`. They write nothing.
+- **Commits.** `write` and `delete`, and each tool that previews its own change, take only `{ planId }`, read the stored
+  plan and re-check what the preview showed.
 - **Changes.** `edit` edits a local notebook atomically; `run` executes code or cells on a runtime the plugin created;
   `cancel` interrupts a run or cancels a job; `upload` and `download` move files; `pause` pauses an Enterprise schedule;
   `cleanup` releases the idle runtimes of the plugin's own.
@@ -82,12 +98,14 @@ in Code Mode and over RPC under the id `colab`.
 
 ## The actions
 
-The two actions bind one-to-one with the plugin's commit methods: `colab.write` is previewed by `plan_write` and
-committed by `write`, and `colab.delete` is previewed by `plan_delete` and committed by `delete`. Each input is a
-discriminated one-of over its plan actions, so a host can render the action's name and its titled parameters, bind the
-person's consent to the exact input and commit the plan under a host-signed grant. A write spends money when it creates
-a runtime or a schedule, and a delete is irreversible. The seven direct change tools (`edit`, `run`, `cancel`, `upload`,
-`pause`, `cleanup`, `download`) have no preview method and stay write methods.
+There are nine actions, each bound one-to-one with its commit method, so `register` maps every commit to the grant's
+action without guessing. `colab.write` and `colab.delete` are previewed by `plan_write` and `plan_delete` and committed
+by `write` and `delete`; each input is a discriminated one-of over its plan actions. `colab.edit`, `colab.run`,
+`colab.cancel`, `colab.upload`, `colab.download`, `colab.pause` and `colab.cleanup` are the seven direct change tools,
+each previewed by its own `plan_<tool>` and committed by the tool itself. Every input carries a title on every property,
+so a host can render the preview, bind the person's consent to the exact input and commit the plan under a host-signed
+action grant. A create, a run or a schedule spends money; an upload notifies; a release, a cleanup or a Drive trash is
+irreversible.
 
 ## The bus
 

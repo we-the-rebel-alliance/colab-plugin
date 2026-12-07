@@ -59,7 +59,7 @@ function isolated(base: string): NodeJS.ProcessEnv {
 
 const PACKAGE = "@we-the-rebel-alliance/colab-plugin"
 
-/** The 24 effective tool ids of the v0.0.0 surface. */
+/** The 29 effective tool ids of the v0.0.0 surface. */
 const TOOL_IDS = [
   "colab_status",
   "colab_probe",
@@ -76,8 +76,15 @@ const TOOL_IDS = [
   "colab_runtimes_read",
   "colab_plan_write",
   "colab_plan_delete",
+  "colab_plan_edit",
   "colab_edit",
+  "colab_plan_run",
   "colab_run",
+  "colab_plan_cancel",
+  "colab_plan_upload",
+  "colab_plan_download",
+  "colab_plan_pause",
+  "colab_plan_cleanup",
   "colab_cancel",
   "colab_upload",
   "colab_download",
@@ -177,7 +184,7 @@ describe("the packed tarball", () => {
     expect([...pkg.files].sort()).toEqual(["LICENSE", "NOTICE", "README.md", "assets", "dist", "skills"].sort())
     expect(pkg.dependencies).toBeUndefined()
     expect(pkg.peerDependencies).toBeUndefined()
-    expect(Object.keys(pkg.capabilities.methods)).toHaveLength(32)
+    expect(Object.keys(pkg.capabilities.methods)).toHaveLength(39)
     expect(Object.keys(pkg.capabilities.methods).filter((method) => method.startsWith("mcp:"))).toHaveLength(8)
 
     // The temp checkout is an install fixture: the host module must resolve from its cache, and a git dependency's

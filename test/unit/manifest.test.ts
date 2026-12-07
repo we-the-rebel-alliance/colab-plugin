@@ -49,14 +49,26 @@ function comparable(value: unknown): unknown {
 }
 
 describe("the manifest", () => {
-  test("validates and names one package and 32 methods, 8 of them pass-through", () => {
+  test("validates and names one package and 39 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
     expect(version).toBe("0.0.0")
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
-    expect(Object.keys(manifest.methods)).toHaveLength(32)
+    expect(Object.keys(manifest.methods)).toHaveLength(39)
+    // Every change is previewed and then committed: the two plan/commit pairs and the seven direct tools' own.
+    expect(Object.keys(manifest.methods).filter((name) => name.startsWith("plan_")).sort()).toEqual([
+      "plan_cancel",
+      "plan_cleanup",
+      "plan_delete",
+      "plan_download",
+      "plan_edit",
+      "plan_pause",
+      "plan_run",
+      "plan_upload",
+      "plan_write",
+    ])
     const passthrough = Object.entries(manifest.methods).filter(([name]) => name.startsWith("mcp:"))
     expect(passthrough).toHaveLength(8)
     expect(passthrough.every(([, method]) => method.class === "read")).toBe(true)
@@ -71,7 +83,17 @@ describe("the manifest", () => {
       "mcp:notebook_execution_list_jobs",
     ])
     expect(manifest.sources.map((source) => source.id)).toEqual(["colab.runs", "colab.runtimes"])
-    expect(manifest.actions.map((action) => action.id)).toEqual(["colab.write", "colab.delete"])
+    expect(manifest.actions.map((action) => action.id)).toEqual([
+      "colab.write",
+      "colab.delete",
+      "colab.edit",
+      "colab.run",
+      "colab.cancel",
+      "colab.upload",
+      "colab.download",
+      "colab.pause",
+      "colab.cleanup",
+    ])
     expect(manifest.events).toEqual({ changed: {} })
     expect(manifest.plugin.summary).not.toMatch(/colab_[a-z]/)
   })
@@ -95,6 +117,23 @@ describe("the manifest", () => {
         category,
         covered: PLAN_ACTION_NAMES.filter((name) => PLAN_ACTIONS[name].category === category),
       })
+    }
+  })
+
+  test("every declared action previews and commits through its own pair, one-to-one", () => {
+    const commits = new Map<string, number>()
+    for (const action of manifest.actions) {
+      expect({ action: action.id, preview: manifest.methods[action.preview]?.plans === true }).toEqual({ action: action.id, preview: true })
+      expect({ action: action.id, commit: action.commit === action.preview }).toEqual({ action: action.id, commit: false })
+      expect({ action: action.id, committing: manifest.methods[action.commit]?.commits }).toEqual({ action: action.id, committing: action.preview })
+      commits.set(action.commit, (commits.get(action.commit) ?? 0) + 1)
+    }
+    // A commit method names at most one action, so `register` maps each commit to the grant's action without guessing.
+    for (const [method, count] of commits) expect({ method, count }).toEqual({ method, count: 1 })
+    // Every non-read method either commits a plan or is `mcp:`; none is a direct write with no preview.
+    for (const [name, method] of Object.entries(manifest.methods)) {
+      if (method.class === "read" || name.startsWith("mcp:")) continue
+      expect({ name, commits: method.commits !== undefined }).toEqual({ name, commits: true })
     }
   })
 

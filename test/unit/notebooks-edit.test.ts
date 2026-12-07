@@ -119,11 +119,11 @@ describe("colab_edit", () => {
     expect(await runTool("edit", { path: "doc.ipynb", ops: [{ op: "replace", cell: 0, source: "b" }] }, call(), runner)).toMatchObject({ state: "refused", error: "INPUT_INVALID" })
   })
 
-  it("answers NOTEBOOK_CHANGED and writes nothing when ifHash is not the file's hash", async () => {
+  it("refuses a plan whose ifHash is not the file's hash, and writes nothing", async () => {
     write("doc.ipynb", fixture([codeCell("a")]))
     const before = read("doc.ipynb")
     const wrong = `sha256:${"0".repeat(64)}`
-    expect(await runTool("edit", { path: "doc.ipynb", ifHash: wrong, ops: [{ op: "replace", cell: 0, source: "b" }] }, call(), runner)).toMatchObject({ state: "refused", error: "INPUT_INVALID" })
+    expect(await runTool("edit", { path: "doc.ipynb", ifHash: wrong, ops: [{ op: "replace", cell: 0, source: "b" }] }, call(), runner)).toMatchObject({ state: "refused", error: "PLAN_INVALID" })
     expect(read("doc.ipynb")).toEqual(before)
   })
 

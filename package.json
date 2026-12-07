@@ -654,11 +654,32 @@
         "class": "read",
         "accounts": "optional"
       },
+      "plan_edit": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "notebook.local.edit"
+        ]
+      },
       "edit": {
         "class": "write",
         "accounts": "optional",
         "operations": [
           "notebook.local.edit"
+        ],
+        "commits": "plan_edit"
+      },
+      "plan_run": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "colaboratory.runtimes.list",
+          "colaboratory.runtimes.get",
+          "jupyter.kernels.list",
+          "jupyter.sessions.list",
+          "jupyter.contents.list"
         ]
       },
       "run": {
@@ -670,6 +691,17 @@
           "jupyter.kernels.list",
           "jupyter.sessions.list",
           "jupyter.contents.list"
+        ],
+        "commits": "plan_run"
+      },
+      "plan_cancel": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "aiplatform.projects.locations.notebookExecutionJobs.get",
+          "aiplatform.projects.locations.notebookExecutionJobs.operations.list",
+          "colab.ledger.list"
         ]
       },
       "cancel": {
@@ -679,6 +711,16 @@
           "jupyter.kernels.interrupt",
           "aiplatform.projects.locations.notebookExecutionJobs.operations.cancel",
           "aiplatform.projects.locations.notebookExecutionJobs.operations.list"
+        ],
+        "commits": "plan_cancel"
+      },
+      "plan_upload": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "colaboratory.runtimes.get",
+          "jupyter.contents.list"
         ]
       },
       "upload": {
@@ -686,6 +728,17 @@
         "accounts": "optional",
         "operations": [
           "jupyter.contents.save"
+        ],
+        "commits": "plan_upload"
+      },
+      "plan_download": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "jupyter.contents.get",
+          "drive.files.get",
+          "storage.objects.get"
         ]
       },
       "download": {
@@ -695,6 +748,15 @@
           "jupyter.contents.get",
           "drive.files.get",
           "storage.objects.get"
+        ],
+        "commits": "plan_download"
+      },
+      "plan_pause": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "aiplatform.projects.locations.schedules.get"
         ]
       },
       "pause": {
@@ -703,7 +765,8 @@
         "operations": [
           "aiplatform.projects.locations.schedules.pause",
           "aiplatform.projects.locations.schedules.get"
-        ]
+        ],
+        "commits": "plan_pause"
       },
       "write": {
         "class": "write",
@@ -745,6 +808,16 @@
         ],
         "commits": "plan_delete"
       },
+      "plan_cleanup": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "colaboratory.runtimes.list",
+          "aiplatform.projects.locations.notebookRuntimes.list",
+          "colab.ledger.list"
+        ]
+      },
       "cleanup": {
         "class": "write",
         "accounts": "optional",
@@ -753,7 +826,8 @@
           "aiplatform.projects.locations.notebookRuntimes.delete",
           "jupyter.contents.list",
           "colaboratory.runtimes.get"
-        ]
+        ],
+        "commits": "plan_cleanup"
       }
     },
     "sources": [
@@ -1510,6 +1584,720 @@
               "additionalProperties": false
             }
           ]
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.edit",
+        "effect": "local",
+        "preview": "plan_edit",
+        "commit": "edit",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "ifHash": {
+              "title": "If Hash",
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "ops": {
+              "title": "Ops",
+              "minItems": 1,
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "create"
+                      },
+                      "cells": {
+                        "title": "Cells",
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "title": "Type",
+                              "type": "string",
+                              "enum": [
+                                "code",
+                                "markdown",
+                                "raw"
+                              ]
+                            },
+                            "source": {
+                              "title": "Source",
+                              "type": "string",
+                              "maxLength": 200000
+                            },
+                            "metadata": {
+                              "title": "Metadata",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "kernel": {
+                        "title": "Kernel",
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "insert"
+                      },
+                      "at": {
+                        "title": "At",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "after": {
+                                "title": "After",
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "after"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "before": {
+                                "title": "Before",
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "before"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "title": "Type",
+                            "type": "string",
+                            "enum": [
+                              "code",
+                              "markdown",
+                              "raw"
+                            ]
+                          },
+                          "source": {
+                            "title": "Source",
+                            "type": "string",
+                            "maxLength": 200000
+                          },
+                          "metadata": {
+                            "title": "Metadata",
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "source"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "at",
+                      "cell"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "replace"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      },
+                      "source": {
+                        "title": "Source",
+                        "type": "string",
+                        "maxLength": 200000
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "cell",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "delete"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "cell"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "move"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      },
+                      "to": {
+                        "title": "To",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "cell",
+                      "to"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "clearOutputs"
+                      },
+                      "cells": {
+                        "title": "Cells",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "all"
+                          },
+                          {
+                            "minItems": 1,
+                            "maxItems": 500,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "title": "From",
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              },
+                              "to": {
+                                "title": "To",
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "setMetadata"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      },
+                      "metadata": {
+                        "title": "Metadata",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "metadata"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "path",
+            "ops"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.run",
+        "effect": "spend",
+        "preview": "plan_run",
+        "commit": "run",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "title": "Runtime",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "notebook": {
+              "title": "Notebook",
+              "type": "object",
+              "properties": {
+                "path": {
+                  "title": "Path",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "cells": {
+              "title": "Cells",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "all"
+                },
+                {
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "title": "From",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      ]
+                    },
+                    "to": {
+                      "title": "To",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "code": {
+              "title": "Code",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200000
+            },
+            "session": {
+              "title": "Session",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9-]+$"
+            },
+            "wait": {
+              "title": "Wait",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600
+            },
+            "writeBack": {
+              "title": "Write Back",
+              "type": "boolean"
+            },
+            "timeoutSec": {
+              "title": "Timeout Sec",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "continueOnError": {
+              "title": "Continue On Error",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "runtime"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.cancel",
+        "effect": "local",
+        "preview": "plan_cancel",
+        "commit": "cancel",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runId": {
+              "title": "Run Id",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "job": {
+              "title": "Job",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "restart": {
+              "title": "Restart",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.upload",
+        "effect": "notify",
+        "preview": "plan_upload",
+        "commit": "upload",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "title": "Runtime",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "to": {
+              "title": "To",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^\\/"
+            }
+          },
+          "required": [
+            "runtime",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.download",
+        "effect": "local",
+        "preview": "plan_download",
+        "commit": "download",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "title": "Runtime",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^\\/"
+            },
+            "drive": {
+              "title": "Drive",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "gcs": {
+              "title": "Gcs",
+              "type": "string",
+              "pattern": "^gs:\\/\\/[^/]+(?:\\/.*)?$"
+            },
+            "to": {
+              "title": "To",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "overwrite": {
+              "title": "Overwrite",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.pause",
+        "effect": "spend",
+        "preview": "plan_pause",
+        "commit": "pause",
+        "input": {
+          "type": "object",
+          "properties": {
+            "schedule": {
+              "title": "Schedule",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "schedule"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.cleanup",
+        "effect": "irreversible",
+        "preview": "plan_cleanup",
+        "commit": "cleanup",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
         },
         "output": {
           "type": "object",

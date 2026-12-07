@@ -141,11 +141,16 @@ describe("the repository style", () => {
     // A called workflow's checks report as `plugin / check`, never as `ci`, so `ci` is a top-level job here.
     const ci = workflow.jobs.ci
     expect({ uses: ci?.uses, runsOn: ci?.["runs-on"] }).toEqual({ uses: undefined, runsOn: "boxd-public" })
-    expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack", "brand"]))
+    expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack", "brand", "docs"]))
     const brand = workflow.jobs.brand
     expect(brand?.["runs-on"]).toBe("boxd-public")
     expect(brand?.steps?.some((step) => step.run === "node scripts/check-brand.mjs --self-test")).toBe(true)
     expect(brand?.steps?.some((step) => step.run === "node scripts/check-brand.mjs")).toBe(true)
+    // The docs job builds the site here, because the reusable's own job does not prove the built site's faces.
+    const docs = workflow.jobs.docs
+    expect(docs?.["runs-on"]).toBe("boxd-public")
+    expect(docs?.steps?.some((step) => step.run === "mkdocs build --strict")).toBe(true)
+    expect(docs?.steps?.some((step) => step.run?.includes("site/fonts/openmono/"))).toBe(true)
     // GitHub counts a skipped required check as passed, so the gate runs even when a job fails and fails itself: run
     // its own script, and any result that is not a success must exit non-zero.
     expect(ci?.if).toBe("always()")
@@ -159,18 +164,26 @@ describe("the repository style", () => {
     expect(workflow.jobs.pack?.steps?.some((step) => step.run === "npm run test:pack")).toBe(true)
   })
 
-  test("the Pages site is built and deployed by the org's reusable docs-publish workflow", () => {
+  test("the Pages site builds here, proves its faces, and deploys only from master", () => {
     const workflow = parse(read(".github/workflows/docs.yml")) as { jobs: Record<string, Job> }
-    const pages = workflow.jobs.pages
-    expect({ uses: pages?.uses }).toEqual({ uses: reusable("reusable-docs-publish.yml") })
-    expect(pages?.with).toEqual({ runner: "boxd-public" })
-    // The called workflow checks the repository out, so the token carries `contents: read` beside the Pages scopes.
-    expect(pages?.permissions).toEqual({ contents: "read", pages: "write", "id-token": "write" })
-    // The deploy condition lives in the called workflow, so this repository runs no deploy of its own.
-    const deploys = Object.values(workflow.jobs).filter((job) =>
-      job.steps?.some((step) => step.uses?.startsWith("actions/deploy-pages@")),
-    )
-    expect(deploys).toEqual([])
+    const build = workflow.jobs.build
+    expect(build?.["runs-on"]).toBe("boxd-public")
+    expect(build?.steps?.some((step) => step.run === "mkdocs build --strict")).toBe(true)
+    expect(build?.steps?.some((step) => step.run?.includes("site/fonts/openmono/"))).toBe(true)
+    // Every action is pinned to a full commit, and the Pages steps are the build's own.
+    for (const step of build?.steps ?? []) {
+      if (step.uses !== undefined) expect({ uses: step.uses, pinned: /@[0-9a-f]{40}(?: #|$)/.test(step.uses) }).toEqual({ uses: step.uses, pinned: true })
+    }
+    expect(build?.steps?.some((step) => step.uses?.startsWith("actions/configure-pages@"))).toBe(true)
+    expect(build?.steps?.some((step) => step.uses?.startsWith("actions/upload-pages-artifact@"))).toBe(true)
+    // The deploy job needs the build, carries the guard, and runs on the org's runner.
+    const deploy = workflow.jobs.deploy
+    expect(deploy?.needs).toBe("build")
+    expect(deploy?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    expect(deploy?.["runs-on"]).toBe("boxd-public")
+    expect(deploy?.permissions).toEqual({ pages: "write", "id-token": "write" })
+    const deployStep = deploy?.steps?.find((step) => step.uses?.startsWith("actions/deploy-pages@"))
+    expect({ pinned: /@[0-9a-f]{40}(?: #|$)/.test(deployStep?.uses ?? "") }).toEqual({ pinned: true })
   })
 
   test("the Release is made by the org's reusable plugin release workflow, whose sums are bare", () => {
@@ -263,8 +276,9 @@ describe("the repository style", () => {
     expect(existsSync(join(ROOT, ".plugin-kit/forbidden-allow"))).toBe(false)
     const names = [["jel", "ly"].join(""), ["to", "qan"].join("")]
     const compact = ["ru", "ne"].join("")
+    // The product names, in any case and at any position; only the compact name keeps a word edge before it.
     const patterns = [
-      new RegExp(`(?<![A-Za-z0-9])(?:${names.join("|")})[-_A-Za-z0-9.+]*`, "gi"),
+      new RegExp(`(?:${names.join("|")})[-_A-Za-z0-9.+]*`, "gi"),
       new RegExp(`(?<![A-Za-z0-9])${compact}[-_a-z0-9.+]*`, "g"),
     ]
     const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })

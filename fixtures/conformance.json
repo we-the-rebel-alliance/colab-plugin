@@ -387,6 +387,174 @@
           "trust": "untrusted"
         }
       }
+    },
+    {
+      "id": "colab.cleanup",
+      "preview": {
+        "answer": {
+          "output": {
+            "release": [
+              "oc-record"
+            ],
+            "blocked": [],
+            "trust": "untrusted"
+          },
+          "changes": [
+            "Release 1 idle runtime: oc-record."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "report": "Colab cleanup (all)\nRuntimes of ours that cost money: 1\nFiles outside keep and memory are lost at release; save to /content/outputs first.\n- oc-record: T4 GPU · 0.0 runtime-hours today · no run for 0 min\nEnterprise runtimes: see colab_runtimes and a runtime.stop plan.\nEach release is a change: allowed at all, asked under ask-changes, refused under read-only.",
+          "released": [
+            "oc-record"
+          ],
+          "blocked": [],
+          "failed": [],
+          "output": {
+            "report": "Colab cleanup (all)\nRuntimes of ours that cost money: 1\nFiles outside keep and memory are lost at release; save to /content/outputs first.\n- oc-record: T4 GPU · 0.0 runtime-hours today · no run for 0 min\nEnterprise runtimes: see colab_runtimes and a runtime.stop plan.\nEach release is a change: allowed at all, asked under ask-changes, refused under read-only.",
+            "released": [
+              "oc-record"
+            ],
+            "blocked": [],
+            "failed": []
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "colab.pause",
+      "preview": {
+        "answer": {
+          "output": {
+            "schedule": "projects/proj/locations/us-central1/schedules/1",
+            "state": "ACTIVE",
+            "trust": "untrusted"
+          },
+          "changes": [
+            "Pause Enterprise schedule projects/proj/locations/us-central1/schedules/1; no run is lost."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "state": "ok",
+          "schedule": "1",
+          "scheduleState": "PAUSED",
+          "output": {
+            "state": "ok",
+            "schedule": "1",
+            "scheduleState": "PAUSED"
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "colab.run",
+      "preview": {
+        "answer": {
+          "output": {
+            "runtime": "oc-record",
+            "spec": "T4",
+            "what": "code",
+            "cells": 1,
+            "timeoutSec": null,
+            "trust": "untrusted"
+          },
+          "changes": [
+            "Run code on runtime oc-record."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "state": "ok",
+          "runId": "01m96xkt3x7yqrhdjyft6py7p4",
+          "runtime": "oc-record",
+          "cells": [
+            {
+              "id": "code",
+              "state": "ok",
+              "executionCount": null,
+              "ms": 0,
+              "stdout": "ok\n",
+              "stderr": "",
+              "rich": []
+            }
+          ],
+          "files": [
+            ".colab/runs/01m96xkt3x7yqrhdjyft6py7p4/outputs.jsonl"
+          ],
+          "output": {
+            "state": "ok",
+            "runId": "01m96xkt3x7yqrhdjyft6py7p4",
+            "runtime": "oc-record",
+            "cells": [
+              {
+                "id": "code",
+                "state": "ok",
+                "executionCount": null,
+                "ms": 0,
+                "stdout": "ok\n",
+                "stderr": "",
+                "rich": []
+              }
+            ],
+            "files": [
+              ".colab/runs/01m96xkt3x7yqrhdjyft6py7p4/outputs.jsonl"
+            ]
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "colab.upload",
+      "preview": {
+        "answer": {
+          "output": {
+            "runtime": "oc-record",
+            "from": "record.txt",
+            "to": "/content/record.txt",
+            "files": [
+              {
+                "path": "record.txt",
+                "bytes": 9
+              }
+            ],
+            "moreFiles": 0,
+            "bytes": 9,
+            "trust": "untrusted"
+          },
+          "changes": [
+            "Upload 1 file (9 bytes) from record.txt to /content/record.txt on runtime oc-record."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "state": "ok",
+          "runtime": "oc-record",
+          "to": "/content/record.txt",
+          "bytes": 9,
+          "sha256": "22d60c4836386d11fca52af46e9a7fe2e50f656c2d68450c59370b35ea26f730",
+          "output": {
+            "state": "ok",
+            "runtime": "oc-record",
+            "to": "/content/record.txt",
+            "bytes": 9,
+            "sha256": "22d60c4836386d11fca52af46e9a7fe2e50f656c2d68450c59370b35ea26f730"
+          },
+          "trust": "untrusted"
+        }
+      }
     }
   ],
   "grants": {
@@ -601,7 +769,34 @@
         "params": {
           "runtime": "oc-test"
         }
-      }
+      },
+      "plan_edit": {
+        "path": "analysis.ipynb",
+        "ops": [
+          {
+            "op": "clearOutputs"
+          }
+        ]
+      },
+      "plan_run": {
+        "runtime": "oc-test",
+        "code": "print(1)"
+      },
+      "plan_cancel": {
+        "runId": "run-test"
+      },
+      "plan_upload": {
+        "runtime": "oc-test",
+        "path": "data.csv"
+      },
+      "plan_download": {
+        "runtime": "oc-test",
+        "path": "/content/data.csv"
+      },
+      "plan_pause": {
+        "schedule": "projects/p/locations/l/schedules/1"
+      },
+      "plan_cleanup": {}
     }
   }
 }

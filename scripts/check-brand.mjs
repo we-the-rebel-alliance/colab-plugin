@@ -3,10 +3,10 @@
  * The repository's brand guard: no tracked path or text file names a product of ours.
  *
  * The checked names are assembled from fragments, so this file carries none of them and needs no exception. The
- * product names are checked in any case, and a name needs a word edge before it, where an edge is the start of a line
- * or a byte that is not a letter or a digit, so an ordinary English word such as `prune` passes while a name and its
- * hyphenated or underscored spellings fail. The compact client's four-letter name is checked in lower case only, so a
- * type such as `RunEvent` keeps its capital. Paths are read as well as contents.
+ * product names are checked in any case and at any position, so a compound identifier the fragments below call
+ * `hey` plus the first name fails as plainly as a bare name does. The compact client's four-letter name keeps a word
+ * edge before it and is checked in lower case only, so an ordinary English word such as `prune` and a type such as
+ * `RunEvent` pass. Paths are read as well as contents.
  * Built output, dependencies and font binaries are not read: the contract's own sign-in page in `dist/` names its
  * default brand, and that leaves only when the contract stops exporting it.
  *
@@ -23,7 +23,9 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url))
 const PRODUCTS = [["jel", "ly"].join(""), ["to", "qan"].join("")]
 const COMPACT = ["ru", "ne"].join("")
 const PATTERNS = [
-  new RegExp(`(?<![A-Za-z0-9])(?:${PRODUCTS.join("|")})[-_A-Za-z0-9.+]*`, "gi"),
+  // The product names, in any case and at any position, so a compound identifier cannot hide one.
+  new RegExp(`(?:${PRODUCTS.join("|")})[-_A-Za-z0-9.+]*`, "gi"),
+  // The compact name only at a word edge, so `prune` and `RunEvent` stay ordinary words.
   new RegExp(`(?<![A-Za-z0-9])${COMPACT}[-_a-z0-9.+]*`, "g"),
 ]
 const SKIP_DIRECTORIES = ["dist/", "node_modules/", ".git/", "site/", "coverage/"]
@@ -74,30 +76,27 @@ function findings() {
 
 if (process.argv.includes("--self-test")) {
   const directory = mkdtempSync(join(tmpdir(), "colab-brand-"))
+  const fail = (message) => {
+    console.error(`brand self-test: ${message}`)
+    process.exit(1)
+  }
   try {
     const namedPath = [PRODUCTS[1].toUpperCase(), "-file.txt"].join("")
+    // A compound identifier: a product name with no edge in front of it.
+    const compound = ["hey", PRODUCTS[0], "Value", "\n"].join("")
+    const compactFile = ["the ", COMPACT, " client\n"].join("")
     mkdirSync(join(directory, "nested"))
     writeFileSync(join(directory, "nested", "contents.txt"), ["the ", PRODUCTS[0].toUpperCase(), " product\n"].join(""))
     writeFileSync(join(directory, namedPath), "ordinary\n")
-    writeFileSync(join(directory, "quiet.txt"), ["prune", "the", "run", "events", "\n"].join(" "))
-    const found = findingsAt(directory, ["nested/contents.txt", namedPath, "quiet.txt"])
-    if (!found.some((entry) => entry.includes(PRODUCTS[0].toUpperCase()))) {
-      console.error("brand self-test: an uppercase product name in a file was not found")
-      process.exit(1)
-    }
-    if (!found.some((entry) => entry.includes(PRODUCTS[1].toUpperCase()) && entry.includes("path:"))) {
-      console.error("brand self-test: a product name in a path was not found")
-      process.exit(1)
-    }
-    if (found.some((entry) => entry.startsWith("quiet.txt"))) {
-      console.error("brand self-test: an ordinary word was read as a name")
-      process.exit(1)
-    }
-    const compact = ["the ", COMPACT, " client"].join("")
-    if (occurrences(compact).length !== 1) {
-      console.error("brand self-test: a planted compact name was not found")
-      process.exit(1)
-    }
+    writeFileSync(join(directory, "compound.txt"), compound)
+    writeFileSync(join(directory, "compact.txt"), compactFile)
+    writeFileSync(join(directory, "quiet.txt"), ["prune", "the", "run", "events", "RunEvent", "\n"].join(" "))
+    const found = findingsAt(directory, ["nested/contents.txt", namedPath, "compound.txt", "compact.txt", "quiet.txt"])
+    if (!found.some((entry) => entry.includes(PRODUCTS[0].toUpperCase()))) fail("an uppercase product name in a file was not found")
+    if (!found.some((entry) => entry.includes(PRODUCTS[1].toUpperCase()) && entry.includes("path:"))) fail("a product name in a path was not found")
+    if (!found.some((entry) => entry.startsWith("compound.txt"))) fail("a compound product name was not found")
+    if (!found.some((entry) => entry.startsWith("compact.txt"))) fail("a compact name in a file was not found")
+    if (found.some((entry) => entry.startsWith("quiet.txt"))) fail(`an ordinary word or type was read as a name: ${found.filter((entry) => entry.startsWith("quiet.txt")).join(", ")}`)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
