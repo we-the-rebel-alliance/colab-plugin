@@ -232,7 +232,7 @@ describe("the packed tarball", () => {
       rpc: { id: string; methods: string[] }
     }
     expect(output.ok).toBe(true)
-    expect(output.output).toMatchObject({ name: "colab", version: "0.0.0", state: "needs_sign_in" })
+    expect(output.output).toMatchObject({ name: "colab", version: "0.0.3", state: "needs_sign_in" })
     expect([...output.tools].sort()).toEqual([...TOOL_IDS].sort())
     // Parity: every tool the pre-4a surface exposed survives, except the one the contract split into two plans.
     for (const id of OLD_TOOL_IDS.filter((tool) => tool !== "colab_plan")) expect(output.tools).toContain(id)
