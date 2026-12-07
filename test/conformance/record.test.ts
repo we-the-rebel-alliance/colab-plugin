@@ -89,6 +89,8 @@ const PREVIEW_KEYS = ["output", "reaches", "changes", "cost", "trust"] as const
 function stable(value: unknown): unknown {
   if (typeof value === "string") {
     return value
+      // The ULIDs a run, a job or a runtime mints: a fixture names a stable one instead.
+      .replace(/01m[0-9a-z]{23}/g, "01mrecord00000000000000000")
       .replace(/oc-job-[0-9a-z]{26}/g, "oc-job-record")
       .replace(/oc-[0-9a-z]{26}/g, "oc-record")
       .replace(/\[oc-[0-9a-z]{8}\]/g, "[oc-fixture]")
@@ -96,7 +98,17 @@ function stable(value: unknown): unknown {
   }
   if (Array.isArray(value)) return value.map((item) => stable(item))
   if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === "scheduleToken" && typeof item === "string" ? "fixture" : stable(item)]))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        key === "scheduleToken" && typeof item === "string"
+          ? "fixture"
+          : // A cell's elapsed milliseconds are wall-clock timing, not content: the fixture records zero.
+            key === "ms" && typeof item === "number"
+            ? 0
+            : stable(item),
+      ]),
+    )
   }
   return value
 }
