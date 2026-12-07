@@ -49,8 +49,8 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
   `>=2.4.1 <2.5.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.0.0`, commit
-  `f7f0e011f6c036766e721ead9d4d902587e04c44`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.1.1`, commit
+  `a6d5e94509995a05c24724564a5beebfc176fad0`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -74,7 +74,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.1`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.2
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0
 opencode
 ```
 
@@ -149,14 +149,21 @@ MIT. See [LICENSE](LICENSE).
 | `mcp:list_notebook_execution_schedules` | read | optional | — |
 | `mcp:notebook_execution_get_job` | read | optional | — |
 | `mcp:notebook_execution_list_jobs` | read | optional | — |
+| `plan_edit` | read | optional | `notebook.local.edit` |
 | `edit` | write | optional | `notebook.local.edit` |
+| `plan_run` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
 | `run` | write | optional | `jupyter.kernels.execute`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
+| `plan_cancel` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookExecutionJobs.operations.list`, `colab.ledger.list` |
 | `cancel` | write | optional | `jupyter.kernels.interrupt`, `aiplatform.projects.locations.notebookExecutionJobs.operations.cancel`, `aiplatform.projects.locations.notebookExecutionJobs.operations.list` |
+| `plan_upload` | read | optional | `colaboratory.runtimes.get`, `jupyter.contents.list` |
 | `upload` | write | optional | `jupyter.contents.save` |
+| `plan_download` | read | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
 | `download` | export | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
+| `plan_pause` | read | optional | `aiplatform.projects.locations.schedules.get` |
 | `pause` | write | optional | `aiplatform.projects.locations.schedules.pause`, `aiplatform.projects.locations.schedules.get` |
 | `write` | write | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
 | `delete` | delete | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
+| `plan_cleanup` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
 | `cleanup` | write | optional | `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.delete`, `jupyter.contents.list`, `colaboratory.runtimes.get` |
 
 ### Sources
@@ -168,7 +175,17 @@ MIT. See [LICENSE](LICENSE).
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `colab.write` | spend | `plan_write` | `write` |
+| `colab.delete` | irreversible | `plan_delete` | `delete` |
+| `colab.edit` | local | `plan_edit` | `edit` |
+| `colab.run` | spend | `plan_run` | `run` |
+| `colab.cancel` | local | `plan_cancel` | `cancel` |
+| `colab.upload` | notify | `plan_upload` | `upload` |
+| `colab.download` | local | `plan_download` | `download` |
+| `colab.pause` | spend | `plan_pause` | `pause` |
+| `colab.cleanup` | irreversible | `plan_cleanup` | `cleanup` |
 
 ### Bus events
 

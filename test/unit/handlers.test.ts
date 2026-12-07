@@ -15,7 +15,7 @@ import { recordingAccountEvents, silentAccountEvents } from "../support/account-
 const directory = mkdtempSync(join(tmpdir(), "colab-handlers-"))
 afterAll(() => rmSync(directory, { recursive: true, force: true }))
 
-const call = (account: string, events: { name: string; data: unknown }[] = []): MethodCall =>
+const call = (account: string, events: { name: string; data: unknown }[] = [], plan?: unknown): MethodCall =>
   ({
     sessionID: "ses_handlers",
     agent: "build",
@@ -33,6 +33,7 @@ const call = (account: string, events: { name: string; data: unknown }[] = []): 
     access: { rules: [] },
     unguardedAgents: async () => ({ ok: true, agents: [] }),
     door: "rpc",
+    ...(plan === undefined ? {} : { plan }),
   }) as unknown as MethodCall
 
 const table = (accountEvents: AccountTelemetry = silentAccountEvents) => {
@@ -46,7 +47,8 @@ const table = (accountEvents: AccountTelemetry = silentAccountEvents) => {
 describe("local notebook handlers", () => {
   test("edit creates a notebook, notebook reads it and find lists it", async () => {
     const { handlers } = table()
-    const edited = (await handlers.edit!.run({ path: "note.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))) as Record<string, unknown>
+    const planned = (await handlers.plan_edit!.run({ path: "note.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))) as Record<string, unknown>
+    const edited = (await handlers.edit!.run({}, call("work", [], planned))) as Record<string, unknown>
     expect(edited).toMatchObject({ state: "ok", path: expect.stringContaining("note.ipynb"), cells: 0 })
     const read = (await handlers.notebook!.run({ notebook: { path: "note.ipynb" } }, call("work"))) as Record<string, unknown>
     expect(read).toMatchObject({ state: "ok", nbformat: "4.5", cells: [] })
@@ -58,7 +60,10 @@ describe("local notebook handlers", () => {
     const raw = { access: "all", accounts: { work: { access: "read" } } }
     const { deps } = fakeDeps({ options: raw, directory })
     const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
-    await expect(handlers.edit!.run({ path: "blocked.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))).rejects.toMatchObject({ refusal: { code: "PERMISSION_DENIED" } })
+    // The preview itself makes no change, and a read account makes no change at all, so it is refused there.
+    await expect(handlers.plan_edit!.run({ path: "blocked.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))).rejects.toMatchObject({
+      refusal: { code: "PERMISSION_DENIED" },
+    })
   })
 })
 
@@ -67,7 +72,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.2", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.0", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
@@ -103,7 +108,8 @@ describe("changed after every change (contract §4.7)", () => {
   test("edit nudges the notebook area with the account and the action", async () => {
     const { handlers } = table()
     const events: { name: string; data: unknown }[] = []
-    const edited = (await handlers.edit!.run({ path: "bus.ipynb", ops: [{ op: "create", cells: [] }] }, call("work", events))) as Record<string, unknown>
+    const planned = (await handlers.plan_edit!.run({ path: "bus.ipynb", ops: [{ op: "create", cells: [] }] }, call("work", events))) as Record<string, unknown>
+    const edited = (await handlers.edit!.run({}, call("work", events, planned))) as Record<string, unknown>
     expect(edited).toMatchObject({ state: "ok" })
     expect(events).toEqual([{ name: "changed", data: { capability: "colab.notebooks", account: "work", reason: "edit" } }])
   })
@@ -111,7 +117,8 @@ describe("changed after every change (contract §4.7)", () => {
   test("cleanup nudges the runtime area even when it releases nothing", async () => {
     const { handlers } = table()
     const events: { name: string; data: unknown }[] = []
-    await handlers.cleanup!.run({}, call("work", events))
+    const planned = (await handlers.plan_cleanup!.run({}, call("work", events))) as Record<string, unknown>
+    await handlers.cleanup!.run({}, call("work", events, planned))
     expect(events).toEqual([{ name: "changed", data: { capability: "colab.runtimes", account: "work", reason: "cleanup" } }])
   })
 

@@ -8,8 +8,9 @@ import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/a
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { accountsFor, registerColabAccounts } from "./accounts.js"
 import { registerCommands } from "./commands.js"
+import { grantWiring } from "./grant.js"
 import { createHandlers } from "./handlers/index.js"
-import { manifest, version } from "./manifest.js"
+import { manifest, pkg, version } from "./manifest.js"
 import { loadOptions } from "./options.js"
 import { createProvider } from "./provider/index.js"
 import { startAutomation } from "./provider/cost/index.js"
@@ -45,9 +46,12 @@ export default Plugin.define({
     const profiles = accountsFor(manifest, rawOptions)
     const accountEvents = createAccountTelemetry(manifest, { version })
     const handlers = createHandlers({ deps, manifest, version, hostVersion: ctx.app.version, profiles, problems, accountEvents })
+    // Contract §8: a host-signed grant is a confirmation for a commit over RPC. The wiring is absent when the host
+    // published no action key, so a permission ask still works and a grant-bearing call is refused.
+    const grant = grantWiring(ctx, pkg.name)
     let registration: Awaited<ReturnType<typeof register>>
     try {
-      registration = await register(ctx, manifest, handlers)
+      registration = await register(ctx, manifest, handlers, grant === undefined ? undefined : { grant })
     } catch (error) {
       await accounts.detach()
       throw error

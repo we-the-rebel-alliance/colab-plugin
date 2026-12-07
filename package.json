@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/colab-plugin",
-  "version": "0.0.2",
+  "version": "0.0.0",
   "private": true,
   "description": "OpenCode plugin for Google Colab: local notebooks, runtimes, execution and Colab Enterprise jobs and schedules",
   "keywords": [
@@ -654,11 +654,32 @@
         "class": "read",
         "accounts": "optional"
       },
+      "plan_edit": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "notebook.local.edit"
+        ]
+      },
       "edit": {
         "class": "write",
         "accounts": "optional",
         "operations": [
           "notebook.local.edit"
+        ],
+        "commits": "plan_edit"
+      },
+      "plan_run": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "colaboratory.runtimes.list",
+          "colaboratory.runtimes.get",
+          "jupyter.kernels.list",
+          "jupyter.sessions.list",
+          "jupyter.contents.list"
         ]
       },
       "run": {
@@ -670,6 +691,17 @@
           "jupyter.kernels.list",
           "jupyter.sessions.list",
           "jupyter.contents.list"
+        ],
+        "commits": "plan_run"
+      },
+      "plan_cancel": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "aiplatform.projects.locations.notebookExecutionJobs.get",
+          "aiplatform.projects.locations.notebookExecutionJobs.operations.list",
+          "colab.ledger.list"
         ]
       },
       "cancel": {
@@ -679,6 +711,16 @@
           "jupyter.kernels.interrupt",
           "aiplatform.projects.locations.notebookExecutionJobs.operations.cancel",
           "aiplatform.projects.locations.notebookExecutionJobs.operations.list"
+        ],
+        "commits": "plan_cancel"
+      },
+      "plan_upload": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "colaboratory.runtimes.get",
+          "jupyter.contents.list"
         ]
       },
       "upload": {
@@ -686,6 +728,17 @@
         "accounts": "optional",
         "operations": [
           "jupyter.contents.save"
+        ],
+        "commits": "plan_upload"
+      },
+      "plan_download": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "jupyter.contents.get",
+          "drive.files.get",
+          "storage.objects.get"
         ]
       },
       "download": {
@@ -695,6 +748,15 @@
           "jupyter.contents.get",
           "drive.files.get",
           "storage.objects.get"
+        ],
+        "commits": "plan_download"
+      },
+      "plan_pause": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "aiplatform.projects.locations.schedules.get"
         ]
       },
       "pause": {
@@ -703,7 +765,8 @@
         "operations": [
           "aiplatform.projects.locations.schedules.pause",
           "aiplatform.projects.locations.schedules.get"
-        ]
+        ],
+        "commits": "plan_pause"
       },
       "write": {
         "class": "write",
@@ -745,6 +808,16 @@
         ],
         "commits": "plan_delete"
       },
+      "plan_cleanup": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "colaboratory.runtimes.list",
+          "aiplatform.projects.locations.notebookRuntimes.list",
+          "colab.ledger.list"
+        ]
+      },
       "cleanup": {
         "class": "write",
         "accounts": "optional",
@@ -753,7 +826,8 @@
           "aiplatform.projects.locations.notebookRuntimes.delete",
           "jupyter.contents.list",
           "colaboratory.runtimes.get"
-        ]
+        ],
+        "commits": "plan_cleanup"
       }
     },
     "sources": [
@@ -803,7 +877,1434 @@
         "maxBytes": 65536
       }
     ],
-    "actions": [],
+    "actions": [
+      {
+        "id": "colab.write",
+        "effect": "spend",
+        "preview": "plan_write",
+        "commit": "write",
+        "input": {
+          "type": "object",
+          "oneOf": [
+            {
+              "type": "object",
+              "title": "Runtime Create",
+              "properties": {
+                "action": {
+                  "const": "runtime.create",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "spec": {
+                      "type": "object",
+                      "title": "Runtime spec",
+                      "description": "The Colab runtime shape, variant and accelerator.",
+                      "properties": {
+                        "variant": {
+                          "type": "string",
+                          "title": "Variant",
+                          "enum": [
+                            "VARIANT_CPU",
+                            "VARIANT_GPU",
+                            "VARIANT_TPU"
+                          ],
+                          "description": "The runtime's hardware family."
+                        },
+                        "shape": {
+                          "type": "string",
+                          "title": "Shape",
+                          "enum": [
+                            "SHAPE_STANDARD",
+                            "SHAPE_HIGHMEM"
+                          ],
+                          "description": "The runtime's memory shape."
+                        },
+                        "accelerator": {
+                          "type": "string",
+                          "title": "Accelerator",
+                          "minLength": 1,
+                          "maxLength": 32,
+                          "description": "The accelerator type, such as NONE, T4 or L4."
+                        }
+                      },
+                      "required": [
+                        "variant",
+                        "shape",
+                        "accelerator"
+                      ]
+                    },
+                    "keep": {
+                      "type": "array",
+                      "title": "Keep patterns",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 20,
+                      "description": "Runtime glob patterns kept when the runtime is released."
+                    }
+                  },
+                  "required": [
+                    "spec"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Runtime Stop",
+              "properties": {
+                "action": {
+                  "const": "runtime.stop",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "runtime": {
+                      "type": "string",
+                      "title": "Runtime",
+                      "description": "The runtime to stop.",
+                      "minLength": 1,
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "runtime"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Job Create",
+              "properties": {
+                "action": {
+                  "const": "job.create",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "notebook": {
+                      "title": "Notebook",
+                      "description": "The notebook to run: a workspace path or a Cloud Storage object.",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "title": "Workspace notebook",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "title": "Path",
+                              "minLength": 1,
+                              "maxLength": 4096,
+                              "description": "The notebook's path in the project."
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "title": "Cloud Storage notebook",
+                          "properties": {
+                            "gcs": {
+                              "type": "string",
+                              "title": "Cloud Storage URI",
+                              "pattern": "^gs:\\/\\/[^/]+(?:\\/.*)?$",
+                              "description": "The notebook's gs:// URI."
+                            }
+                          },
+                          "required": [
+                            "gcs"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "title": "Display name",
+                      "maxLength": 128,
+                      "description": "The job's display name."
+                    },
+                    "template": {
+                      "type": "string",
+                      "title": "Template",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "description": "An existing Enterprise runtime template."
+                    },
+                    "machine": {
+                      "type": "string",
+                      "title": "Machine",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "description": "The Vertex AI machine type."
+                    },
+                    "accelerator": {
+                      "type": "string",
+                      "title": "Accelerator",
+                      "minLength": 1,
+                      "maxLength": 32,
+                      "description": "The accelerator type."
+                    },
+                    "timeoutMinutes": {
+                      "type": "integer",
+                      "title": "Timeout minutes",
+                      "minimum": 1,
+                      "maximum": 1440,
+                      "description": "The job's timeout in minutes."
+                    },
+                    "maxUsd": {
+                      "type": "number",
+                      "title": "Maximum USD",
+                      "exclusiveMinimum": 0,
+                      "description": "The job's cost ceiling in USD."
+                    }
+                  },
+                  "required": [
+                    "notebook"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Schedule Create",
+              "properties": {
+                "action": {
+                  "const": "schedule.create",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "notebook": {
+                      "title": "Notebook",
+                      "description": "The notebook to run: a workspace path or a Cloud Storage object.",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "title": "Workspace notebook",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "title": "Path",
+                              "minLength": 1,
+                              "maxLength": 4096,
+                              "description": "The notebook's path in the project."
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "title": "Cloud Storage notebook",
+                          "properties": {
+                            "gcs": {
+                              "type": "string",
+                              "title": "Cloud Storage URI",
+                              "pattern": "^gs:\\/\\/[^/]+(?:\\/.*)?$",
+                              "description": "The notebook's gs:// URI."
+                            }
+                          },
+                          "required": [
+                            "gcs"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "title": "Display name",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "description": "The schedule's display name."
+                    },
+                    "cron": {
+                      "type": "string",
+                      "title": "Cron",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "description": "The schedule's cron expression."
+                    },
+                    "timeZone": {
+                      "type": "string",
+                      "title": "Time zone",
+                      "maxLength": 64,
+                      "description": "The cron expression's time zone."
+                    },
+                    "maxRunCount": {
+                      "type": "integer",
+                      "title": "Maximum runs",
+                      "minimum": 1,
+                      "description": "How many runs the schedule may make.",
+                      "maximum": 9007199254740991
+                    },
+                    "endTime": {
+                      "type": "string",
+                      "title": "End time",
+                      "description": "When the schedule stops."
+                    },
+                    "template": {
+                      "type": "string",
+                      "title": "Template",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "description": "An existing Enterprise runtime template."
+                    },
+                    "machine": {
+                      "type": "string",
+                      "title": "Machine",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "description": "The Vertex AI machine type."
+                    },
+                    "accelerator": {
+                      "type": "string",
+                      "title": "Accelerator",
+                      "minLength": 1,
+                      "maxLength": 32,
+                      "description": "The accelerator type."
+                    },
+                    "timeoutMinutes": {
+                      "type": "integer",
+                      "title": "Timeout minutes",
+                      "minimum": 1,
+                      "maximum": 1440,
+                      "description": "The job's timeout in minutes."
+                    },
+                    "maxUsd": {
+                      "type": "number",
+                      "title": "Maximum USD",
+                      "exclusiveMinimum": 0,
+                      "description": "The job's cost ceiling in USD."
+                    }
+                  },
+                  "required": [
+                    "notebook",
+                    "displayName",
+                    "cron"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Schedule Update",
+              "properties": {
+                "action": {
+                  "const": "schedule.update",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "schedule": {
+                      "type": "string",
+                      "title": "Schedule",
+                      "description": "The schedule to update.",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "cron": {
+                      "type": "string",
+                      "title": "Cron",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "description": "The schedule's new cron expression."
+                    },
+                    "timeZone": {
+                      "type": "string",
+                      "title": "Time zone",
+                      "maxLength": 64,
+                      "description": "The cron expression's time zone."
+                    },
+                    "maxRunCount": {
+                      "type": "integer",
+                      "title": "Maximum runs",
+                      "minimum": 1,
+                      "description": "How many runs the schedule may make.",
+                      "maximum": 9007199254740991
+                    },
+                    "endTime": {
+                      "type": "string",
+                      "title": "End time",
+                      "description": "When the schedule stops."
+                    }
+                  },
+                  "required": [
+                    "schedule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Schedule Resume",
+              "properties": {
+                "action": {
+                  "const": "schedule.resume",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "schedule": {
+                      "type": "string",
+                      "title": "Schedule",
+                      "description": "The schedule to resume.",
+                      "minLength": 1,
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "schedule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Drive Create",
+              "properties": {
+                "action": {
+                  "const": "drive.create",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "title": "Path",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "description": "The local notebook to push."
+                    },
+                    "name": {
+                      "type": "string",
+                      "title": "Name",
+                      "maxLength": 256,
+                      "description": "The Drive file's name."
+                    },
+                    "folder": {
+                      "type": "string",
+                      "title": "Folder",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "description": "The Drive folder's id."
+                    },
+                    "outputs": {
+                      "type": "string",
+                      "title": "Outputs",
+                      "enum": [
+                        "strip",
+                        "keep"
+                      ],
+                      "description": "Whether to strip or keep the notebook's outputs."
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Drive Update",
+              "properties": {
+                "action": {
+                  "const": "drive.update",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "title": "Path",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "description": "The local notebook to push."
+                    },
+                    "outputs": {
+                      "type": "string",
+                      "title": "Outputs",
+                      "enum": [
+                        "strip",
+                        "keep"
+                      ],
+                      "description": "Whether to strip or keep the notebook's outputs."
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.delete",
+        "effect": "irreversible",
+        "preview": "plan_delete",
+        "commit": "delete",
+        "input": {
+          "type": "object",
+          "oneOf": [
+            {
+              "type": "object",
+              "title": "Runtime Delete",
+              "properties": {
+                "action": {
+                  "const": "runtime.delete",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "runtime": {
+                      "type": "string",
+                      "title": "Runtime",
+                      "description": "The runtime to release.",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "force": {
+                      "type": "boolean",
+                      "title": "Force",
+                      "description": "Release the runtime even when a run is recorded on it."
+                    }
+                  },
+                  "required": [
+                    "runtime"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Job Delete",
+              "properties": {
+                "action": {
+                  "const": "job.delete",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "job": {
+                      "type": "string",
+                      "title": "Job",
+                      "description": "The Enterprise execution job to delete.",
+                      "minLength": 1,
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Schedule Delete",
+              "properties": {
+                "action": {
+                  "const": "schedule.delete",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "schedule": {
+                      "type": "string",
+                      "title": "Schedule",
+                      "description": "The schedule to delete.",
+                      "minLength": 1,
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "schedule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "title": "Drive Trash",
+              "properties": {
+                "action": {
+                  "const": "drive.trash",
+                  "title": "Action",
+                  "description": "The plan action this preview and commit carry."
+                },
+                "params": {
+                  "type": "object",
+                  "title": "Parameters",
+                  "description": "The action's own parameters, exactly as the preview shows them.",
+                  "properties": {
+                    "drive": {
+                      "type": "string",
+                      "title": "Drive file",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "description": "The Drive file to move to the trash."
+                    }
+                  },
+                  "required": [
+                    "drive"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "action",
+                "params"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.edit",
+        "effect": "local",
+        "preview": "plan_edit",
+        "commit": "edit",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "ifHash": {
+              "title": "If Hash",
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "ops": {
+              "title": "Ops",
+              "minItems": 1,
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "create"
+                      },
+                      "cells": {
+                        "title": "Cells",
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "title": "Type",
+                              "type": "string",
+                              "enum": [
+                                "code",
+                                "markdown",
+                                "raw"
+                              ]
+                            },
+                            "source": {
+                              "title": "Source",
+                              "type": "string",
+                              "maxLength": 200000
+                            },
+                            "metadata": {
+                              "title": "Metadata",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "kernel": {
+                        "title": "Kernel",
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "insert"
+                      },
+                      "at": {
+                        "title": "At",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "after": {
+                                "title": "After",
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "after"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "before": {
+                                "title": "Before",
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "before"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "title": "Type",
+                            "type": "string",
+                            "enum": [
+                              "code",
+                              "markdown",
+                              "raw"
+                            ]
+                          },
+                          "source": {
+                            "title": "Source",
+                            "type": "string",
+                            "maxLength": 200000
+                          },
+                          "metadata": {
+                            "title": "Metadata",
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "source"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "at",
+                      "cell"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "replace"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      },
+                      "source": {
+                        "title": "Source",
+                        "type": "string",
+                        "maxLength": 200000
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "cell",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "delete"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "cell"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "move"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      },
+                      "to": {
+                        "title": "To",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "cell",
+                      "to"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "clearOutputs"
+                      },
+                      "cells": {
+                        "title": "Cells",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "all"
+                          },
+                          {
+                            "minItems": 1,
+                            "maxItems": 500,
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "title": "From",
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              },
+                              "to": {
+                                "title": "To",
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "title": "Op",
+                        "type": "string",
+                        "const": "setMetadata"
+                      },
+                      "cell": {
+                        "title": "Cell",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        ]
+                      },
+                      "metadata": {
+                        "title": "Metadata",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "metadata"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "path",
+            "ops"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.run",
+        "effect": "spend",
+        "preview": "plan_run",
+        "commit": "run",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "title": "Runtime",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "notebook": {
+              "title": "Notebook",
+              "type": "object",
+              "properties": {
+                "path": {
+                  "title": "Path",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "cells": {
+              "title": "Cells",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "all"
+                },
+                {
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "title": "From",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      ]
+                    },
+                    "to": {
+                      "title": "To",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "code": {
+              "title": "Code",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200000
+            },
+            "session": {
+              "title": "Session",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9-]+$"
+            },
+            "wait": {
+              "title": "Wait",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600
+            },
+            "writeBack": {
+              "title": "Write Back",
+              "type": "boolean"
+            },
+            "timeoutSec": {
+              "title": "Timeout Sec",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "continueOnError": {
+              "title": "Continue On Error",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "runtime"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.cancel",
+        "effect": "local",
+        "preview": "plan_cancel",
+        "commit": "cancel",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runId": {
+              "title": "Run Id",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "job": {
+              "title": "Job",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "restart": {
+              "title": "Restart",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.upload",
+        "effect": "notify",
+        "preview": "plan_upload",
+        "commit": "upload",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "title": "Runtime",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "to": {
+              "title": "To",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^\\/"
+            }
+          },
+          "required": [
+            "runtime",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.download",
+        "effect": "local",
+        "preview": "plan_download",
+        "commit": "download",
+        "input": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "title": "Runtime",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^\\/"
+            },
+            "drive": {
+              "title": "Drive",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "gcs": {
+              "title": "Gcs",
+              "type": "string",
+              "pattern": "^gs:\\/\\/[^/]+(?:\\/.*)?$"
+            },
+            "to": {
+              "title": "To",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "overwrite": {
+              "title": "Overwrite",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.pause",
+        "effect": "spend",
+        "preview": "plan_pause",
+        "commit": "pause",
+        "input": {
+          "type": "object",
+          "properties": {
+            "schedule": {
+              "title": "Schedule",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "schedule"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "colab.cleanup",
+        "effect": "irreversible",
+        "preview": "plan_cleanup",
+        "commit": "cleanup",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    ],
     "events": {
       "changed": {}
     }

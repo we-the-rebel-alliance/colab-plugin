@@ -1,0 +1,8 @@
+# actionlint's runner labels: the organisation's scale sets. actionlint fails a workflow whose `runs-on` names a label
+# it does not know, so every label a workflow here may ask for is listed.
+self-hosted-runner:
+  labels:
+    - boxd
+    - boxd-public
+    - boxd-windows
+    - boxd-deploy

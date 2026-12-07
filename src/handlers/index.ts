@@ -8,7 +8,7 @@ import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/regist
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
 import type { ResolvedAccount } from "../options.js"
-import { cleanupHandler } from "./cleanup.js"
+import { DIRECT_TOOLS, directCommitHandler, directPlanHandler } from "./direct.js"
 import { providerHandlers } from "./provider.js"
 import { deleteHandler, planDeleteHandler, planWriteHandler, writeHandler } from "./plan.js"
 import { probeHandler } from "./probe.js"
@@ -26,6 +26,7 @@ export interface HandlerParts {
 }
 
 export function createHandlers(parts: HandlerParts): HandlerTable {
+  const direct = Object.fromEntries(DIRECT_TOOLS.map((tool) => [`plan_${tool}`, directPlanHandler(tool, parts.deps)]))
   return {
     status: statusHandler(parts),
     probe: probeHandler(parts.deps),
@@ -36,6 +37,13 @@ export function createHandlers(parts: HandlerParts): HandlerTable {
     plan_delete: planDeleteHandler(parts.deps),
     write: writeHandler(parts.deps),
     delete: deleteHandler(parts.deps),
-    cleanup: cleanupHandler(parts.deps),
+    ...direct,
+    edit: directCommitHandler("edit", parts.deps),
+    run: directCommitHandler("run", parts.deps),
+    cancel: directCommitHandler("cancel", parts.deps),
+    upload: directCommitHandler("upload", parts.deps),
+    download: directCommitHandler("download", parts.deps),
+    pause: directCommitHandler("pause", parts.deps),
+    cleanup: directCommitHandler("cleanup", parts.deps),
   }
 }

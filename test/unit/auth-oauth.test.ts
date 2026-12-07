@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import { describe, expect, it } from "vitest"
-import { TOQAN_BRAND } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { ColabError } from "../../src/domain/errors.js"
 import { authorizeGoogle, identityFromIdToken, isAllowedEndpoint, assertEndpoint, refreshGoogle, tokenFailure } from "../../src/provider/auth/google.js"
 import { resolveRedirect } from "../../src/provider/auth/redirect.js"
@@ -88,15 +87,17 @@ describe("the Google sign-in flow (design §4)", () => {
     const waitingPage = await waiting.text()
     expect(waiting.status).toBe(400)
     expect(waitingPage).toContain("Waiting for Google sign-in")
-    expect(waitingPage).toContain(TOQAN_BRAND.name)
-    expect(waitingPage).not.toContain("jelly")
+    expect(waitingPage.match(/class="mark mark-/g)).toHaveLength(2)
+    expect(waitingPage).not.toContain("<script")
+    expect(waitingPage).not.toMatch(/(?:src|href)=["']https?:/i)
 
     const answer = await fetch(`${redirectUri}/?state=${encodeURIComponent(state)}&code=4%2Fbrand-page`)
     const page = await answer.text()
     expect(answer.status).toBe(200)
     expect(page).toContain("Colab connected")
-    expect(page).toContain(TOQAN_BRAND.name)
-    expect(page).not.toContain("jelly")
+    expect(page.match(/class="mark mark-/g)).toHaveLength(2)
+    expect(page).not.toContain("<script")
+    expect(page).not.toMatch(/(?:src|href)=["']https?:/i)
     await flow.callback
   })
 

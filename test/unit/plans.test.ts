@@ -59,7 +59,8 @@ describe("plan and commit", () => {
     const plan = (await planWriteHandler(deps).run({ action: "runtime.create", params: { spec: CPU } }, call("work").call)) as Record<string, unknown>
     const committed = call("work", plan)
     const answer = (await writeHandler(deps).run({ planId: "minted-by-the-register" }, committed.call)) as Record<string, unknown>
-    expect(answer).toMatchObject({ state: "ok", action: "runtime.create" })
+    expect(answer).toMatchObject({ state: "ok", action: "runtime.create", output: expect.any(Object), trust: "untrusted" })
+    expect(answer["output"]).toEqual(answer["result"])
     expect(fakes.ledger.runtimes.size).toBe(1)
     expect(committed.events).toEqual([{ name: "changed", data: { capability: "colab.runtimes", account: "work", reason: "runtime.create" } }])
   })

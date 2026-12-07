@@ -84,7 +84,7 @@ export function selectCells(cells: readonly SourceCell[], selector: Input["cells
 }
 
 /** Code the tool was given, as the one cell a run has; its id is `code`, and it never writes back. */
-const codeCells = (code: string): { cell: SourceCell; index: number }[] => [{ cell: { id: "code", type: "code", source: code }, index: 0 }]
+export const codeCells = (code: string): { cell: SourceCell; index: number }[] => [{ cell: { id: "code", type: "code", source: code }, index: 0 }]
 
 /** Shell, package-install and network lines: what the person's ask shows before code runs (design §7.3). */
 export function flagged(line: string): readonly ("shell" | "install" | "network")[] {

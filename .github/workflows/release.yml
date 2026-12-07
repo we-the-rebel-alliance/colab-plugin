@@ -6,8 +6,9 @@ name: Release
 # that tag installs, with no build.
 #
 # The called workflow checks that the tag is on the default branch and names the package's version, writes the
-# conformance report and the packed tarball from the committed dist/, writes bare-filename SHA256SUMS, checks the files
-# against it, and creates a non-draft Release. Only the owner decides a release; an agent never pushes a tag on its own.
+# conformance report and the packed tarball from the committed dist/, writes bare-filename checksums, checks the files
+# against them, and creates a non-draft Release. Only the owner decides a release; an agent never pushes a tag on its
+# own.
 #
 # The calling job must grant `contents: write`, or the called job's token cannot create the Release.
 

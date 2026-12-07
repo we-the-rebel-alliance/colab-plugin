@@ -38,9 +38,8 @@ theme:
     - content.tabs.link
   icon:
     repo: fontawesome/brands/github
-  font:
-    text: Inter
-    code: JetBrains Mono
+  # The site reads its own faces from docs/fonts/, never a font host (decision 0040).
+  font: false
 
 plugins:
   - search

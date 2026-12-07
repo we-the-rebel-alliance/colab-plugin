@@ -1,9 +1,10 @@
 ---
 name: colab-notebooks
-description: Edit local nbformat 4 notebooks atomically with cell selectors, exact hashes and plan-free local writes; read cells, outputs and hashes first.
+description: Edit local nbformat 4 notebooks atomically with cell selectors and exact hashes; read cells, outputs and hashes first, then plan and commit the edit.
 ---
 
-Use `tools.colab.notebook` to read a notebook's cells, outputs, kernel and hash, then `tools.colab.edit` to change it.
+Use `tools.colab.notebook` to read a notebook's cells, outputs, kernel and hash, then `tools.colab.plan_edit` to preview
+the change; it answers a `planId`, and `tools.colab.edit` commits only that id.
 One edit may apply `create`, `insert`, `replace`, `delete`, `move`, `clearOutputs` and `setMetadata`, in order.
 `create` must come first and only for an absent file. Every other edit needs `ifHash` from the latest read; a changed
 file is refused and nothing is written.

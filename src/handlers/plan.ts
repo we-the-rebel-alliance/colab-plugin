@@ -159,7 +159,8 @@ function commitMethod(category: PlanCategory, deps: Deps): MethodHandler {
         const result = await handler.commit({ payload: planned.payload, fingerprint: planned.fingerprint }, providerContext(deps, account, call))
         // Contract §4.7: every commit nudges the area its action changed.
         await emitChanged(call, account.alias, planned.action)
-        return { state: "ok", action: planned.action, result }
+        // Contract §8: an action's commit answers the action output, beside the tool's own state and result.
+        return { state: "ok", action: planned.action, result, output: result, trust: "untrusted" as const }
       })
     },
   }
