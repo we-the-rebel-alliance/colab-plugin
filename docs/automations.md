@@ -7,7 +7,7 @@ zero unless the cursor is lost; a page's `failed[]` holds the cursor back.
 <!-- generated:automations -->
 | Source | Method | Provider floor | Suggested | Signals |
 |---|---|---|---|---|
-| `colab.runs` | `tools.colab.events_list` | — | — | `bus` |
+| `colab.runs` | `tools.colab.events_list` | none | none | `bus` |
 <!-- /generated:automations -->
 
 Suggested cadence: every 15 minutes. A run that ends between reads is listed by the next page; the bus event makes the

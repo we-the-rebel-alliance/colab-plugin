@@ -13,6 +13,25 @@ const read = (file: string) => readFileSync(join(ROOT, file), "utf8")
 
 const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
+const CONTRACT_PACKAGE = "@we-the-rebel-alliance/plugin-contract"
+const CONTRACT_REPOSITORY = "https://github.com/we-the-rebel-alliance/plugin-contract.git"
+
+interface ContractPin {
+  readonly spec: string
+  readonly tag: string
+  readonly commit: string
+}
+
+/** The tag `package.json` names and the commit the lockfile resolved it at. */
+function contractPin(): ContractPin {
+  const manifest = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> }
+  const spec = manifest.devDependencies?.[CONTRACT_PACKAGE] ?? ""
+  expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+$/)
+  const lock = JSON.parse(read("package-lock.json")) as { packages?: Record<string, { resolved?: string } | undefined> }
+  const resolved = lock.packages?.[`node_modules/${CONTRACT_PACKAGE}`]?.resolved ?? ""
+  expect(resolved).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#[0-9a-f]{40}$/)
+  return { spec, tag: spec.split("#")[1]!, commit: resolved.split("#")[1]! }
+}
 
 /** The commit of we-the-rebel-alliance/.github that the org standard reviewed; every `uses:` pins it. */
 const PIN = "494b0603415be54b4028b4c33e4f64b1a3d98266"
@@ -90,6 +109,25 @@ describe("the repository style", () => {
       expect({ label, heading: found.includes(label.toLowerCase()) }).toEqual({ label, heading: true })
     }
     expect(read("mkdocs.yml")).toContain("  - Reference:\n      - Contract: reference/contract.md\n")
+  })
+
+  test("the README and the contract page name the tag and commit the pin records", () => {
+    const { tag, commit } = contractPin()
+    for (const page of ["README.md", "docs/reference/contract.md"]) {
+      expect(read(page), page).toContain(`\`${tag}\``)
+      expect(read(page), page).toContain(commit)
+    }
+  })
+
+  test("the lockfile resolves the contract over git+https at the pinned tag", () => {
+    const { spec, tag, commit } = contractPin()
+    const lock = JSON.parse(read("package-lock.json")) as {
+      packages?: Record<string, { version?: string; resolved?: string; devDependencies?: Record<string, string> } | undefined>
+    }
+    expect(lock.packages?.[""]?.devDependencies?.[CONTRACT_PACKAGE]).toBe(spec)
+    expect(lock.packages?.[`node_modules/${CONTRACT_PACKAGE}`]?.version).toBe(tag.slice(1))
+    expect(lock.packages?.[`node_modules/${CONTRACT_PACKAGE}`]?.resolved).toBe(`git+${CONTRACT_REPOSITORY}#${commit}`)
+    expect(read("package-lock.json")).not.toContain("git+ssh://")
   })
 
   test("the docs site is present, on Material, and pinned", () => {

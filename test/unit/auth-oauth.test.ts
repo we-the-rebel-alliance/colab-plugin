@@ -77,7 +77,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(credential.refresh).toBe("1//new-refresh")
   })
 
-  it("§15.1 auth — every callback answer is the one sign-in page in the deployment's brand", async () => {
+  it("§15.1 auth: every callback answer is the one neutral sign-in page", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ refresh: "1//brand-page" }))
     const flow = await authorization(http)
@@ -87,7 +87,7 @@ describe("the Google sign-in flow (design §4)", () => {
     const waitingPage = await waiting.text()
     expect(waiting.status).toBe(400)
     expect(waitingPage).toContain("Waiting for Google sign-in")
-    expect(waitingPage.match(/class="mark mark-/g)).toHaveLength(2)
+    expect(waitingPage).not.toContain('class="mark')
     expect(waitingPage).not.toContain("<script")
     expect(waitingPage).not.toMatch(/(?:src|href)=["']https?:/i)
 
@@ -95,7 +95,7 @@ describe("the Google sign-in flow (design §4)", () => {
     const page = await answer.text()
     expect(answer.status).toBe(200)
     expect(page).toContain("Colab connected")
-    expect(page.match(/class="mark mark-/g)).toHaveLength(2)
+    expect(page).not.toContain('class="mark')
     expect(page).not.toContain("<script")
     expect(page).not.toMatch(/(?:src|href)=["']https?:/i)
     await flow.callback

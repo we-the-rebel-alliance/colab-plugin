@@ -49,8 +49,8 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
   `>=2.4.1 <2.5.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.1.1`, commit
-  `a6d5e94509995a05c24724564a5beebfc176fad0`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.4.1`, commit
+  `ae5b758c92cc6652d8738ce130b766026cfbbabd`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -126,8 +126,8 @@ MIT. See [LICENSE](LICENSE).
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | — |
-| `probe` | read | optional | — |
+| `status` | read | none | none |
+| `probe` | read | optional | none |
 | `usage` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `specs` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
 | `runtimes` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
@@ -141,14 +141,14 @@ MIT. See [LICENSE](LICENSE).
 | `runtimes_read` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
 | `plan_write` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get` |
 | `plan_delete` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get` |
-| `mcp:colab_enterprise_get_notebook_runtime` | read | optional | — |
-| `mcp:colab_enterprise_list_notebook_runtime_templates` | read | optional | — |
-| `mcp:colab_enterprise_list_notebook_runtimes` | read | optional | — |
-| `mcp:get_notebook_execution_schedule` | read | optional | — |
-| `mcp:get_operation` | read | optional | — |
-| `mcp:list_notebook_execution_schedules` | read | optional | — |
-| `mcp:notebook_execution_get_job` | read | optional | — |
-| `mcp:notebook_execution_list_jobs` | read | optional | — |
+| `mcp:colab_enterprise_get_notebook_runtime` | read | optional | none |
+| `mcp:colab_enterprise_list_notebook_runtime_templates` | read | optional | none |
+| `mcp:colab_enterprise_list_notebook_runtimes` | read | optional | none |
+| `mcp:get_notebook_execution_schedule` | read | optional | none |
+| `mcp:get_operation` | read | optional | none |
+| `mcp:list_notebook_execution_schedules` | read | optional | none |
+| `mcp:notebook_execution_get_job` | read | optional | none |
+| `mcp:notebook_execution_list_jobs` | read | optional | none |
 | `plan_edit` | read | optional | `notebook.local.edit` |
 | `edit` | write | optional | `notebook.local.edit` |
 | `plan_run` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
