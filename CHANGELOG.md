@@ -20,9 +20,9 @@ change other than the specific error codes named below.
   `RUNS_ID` and `RUNTIMES_ID`, `reasonOf`, `chunksOf` (with its `createReadStream` import), `seconds` and the unused
   `UNVERIFIED` fake, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`, `FAKE_CREDENTIAL_FILES`,
   `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`). Every unused import, local and parameter that
-  `tsc --noUnusedLocals --noUnusedParameters` reports is gone, including the two `_`-prefixed dead parameters. The one
-  `_`-prefixed parameter that stays is `abandonJobCreate`'s `_account`: it keeps the signature its siblings
-  `openJobCreate` and `confirmJobCreate` share, and its doc comment says so.
+  `tsc --noUnusedLocals --noUnusedParameters` reports is gone, including four `_`-prefixed dead parameters. The `_`
+  parameters that stay are the handler `_input` ones a signature fixes, and `abandonJobCreate`'s `_account`, which
+  keeps its place for sibling signature parity with `openJobCreate` and `confirmJobCreate`.
 - **Stale internal pointers:** every comment that named a `src/` module at its old path (`src/ports.ts`,
   `src/deps.ts`, `src/ledger/store.ts`, `src/runtime/`, `src/enterprise/`, `src/notebooks/*` and the removed
   `src/stub.ts`) now names the real one, and a guard holds it.

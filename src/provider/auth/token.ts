@@ -23,7 +23,7 @@ import { adcIdentity, adcToken, isManagedHost, type AdcEnvironment, type AdcToke
 export interface GoogleAuthEnvironment extends AdcEnvironment {
   readonly options: Options
   readonly clock: Clock
-  /** A test's host; production attaches it in `registerAuth` (`host.ts`). */
+  /** A test's host; production attaches it through `attachAuthHost` (`host.ts`). */
   readonly host?: AuthHost
   /** alias → the integration that holds its sign-in: the Agent Platform server's integration, once the host has made it. */
   readonly integrationIDs?: ReadonlyMap<string, string>

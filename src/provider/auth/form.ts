@@ -3,8 +3,8 @@
  * extended with the account's backend and levels).
  *
  * The form is host-agnostic: the fields are structural twins of OpenCode's `Form.Fields`, so this module never imports
- * the host, and `registerAuth` hands them over. Every level shows the exact scope URLs it requests, before Google's own
- * consent screen; anything but an explicit `write` answer signs in read-only.
+ * the host, and the integration's `authMethodsFor` hands them over. Every level shows the exact scope URLs it requests,
+ * before Google's own consent screen; anything but an explicit `write` answer signs in read-only.
  *
  * Three hidden fields are for a host to fill, never shown:
  * - `clientJson`, Google's downloaded client JSON, which a host may supply as this plugin's client;

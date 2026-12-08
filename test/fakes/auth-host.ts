@@ -51,7 +51,7 @@ export interface RecordedAssert {
   readonly metadata: Readonly<Record<string, unknown>>
 }
 
-/** The plugin context `registerAuth` uses, with what a test needs to inspect: integrations, servers, commands, asserts, messages. */
+/** The plugin context `registerColabAccounts` uses, with what a test needs to inspect: integrations, servers, commands, asserts, messages. */
 export class FakeAuthContext {
   readonly integrations = new Map<string, { name: string; method?: RecordedMethod }>()
   readonly servers = new Map<string, { name: string; integrationID: string; config: Record<string, unknown> }>()

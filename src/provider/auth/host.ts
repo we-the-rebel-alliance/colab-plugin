@@ -1,10 +1,11 @@
 /**
  * The one seam between this package and OpenCode's integration directory.
  *
- * `createDeps` builds the `Auth` port before the plugin's `setup` has a host context, and the host owns the credential
- * store; so the port reaches the host through a bridge keyed by the exact `Options` object both calls were given
- * (`plugin.ts` passes the same object to `createDeps` and `registerAuth`). A second plugin instance in one process gets
- * its own key, and disposing one registration does not detach another.
+ * `createProvider` (`src/provider/index.ts`) builds the `Auth` port before the plugin's `setup` has a host context, and
+ * the host owns the credential store; so the port reaches the host through a bridge keyed by the exact `Options` object
+ * both calls were given (`src/index.ts` passes the same object to `createProvider` and to `registerColabAccounts`,
+ * whose `attachAuthHost` call binds it). A second plugin instance in one process gets its own key, and disposing one
+ * registration does not detach another.
  *
  * The types are structural twins of `@opencode/plugin`'s integration connection API, so this module imports no host
  * package and is testable with a fake.
