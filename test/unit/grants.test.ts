@@ -325,14 +325,13 @@ describe("the action grant over register", () => {
   })
 
   test("the key may be published as a JWK, and a JWK with a private part is refused", async () => {
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+    const { publicKey } = generateKeyPairSync("ed25519")
     const global = globalThis as Record<PropertyKey, unknown>
     const jwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>
     global[Symbol.for("opencode.action-key")] = { kid: KID, jwk }
     expect(grantWiring({}, pkg.name)).toBeDefined()
     global[Symbol.for("opencode.action-key")] = { kid: KID, jwk: { ...jwk, d: "private" } }
     expect(grantWiring({}, pkg.name)).toBeUndefined()
-    const { privateKey: generated } = generateKeyPairSync("ed25519")
     global[Symbol.for("opencode.action-key")] = { kid: KID, publicKey: Buffer.from(publicKey.export({ type: "spki", format: "der" })) }
     expect(grantWiring({}, pkg.name)).toBeDefined()
     delete global[Symbol.for("opencode.action-key")]

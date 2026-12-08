@@ -174,7 +174,7 @@ export async function confirmJobCreate(env: { readonly ledger: Ledger; readonly 
 }
 
 /** A create that definitively did not land: settle its record so it no longer blocks anything. */
-export async function abandonJobCreate(env: { readonly ledger: Ledger; readonly clock: { now(): Date } }, account: string, jobId: string, code: ErrorCode): Promise<void> {
+export async function abandonJobCreate(env: { readonly ledger: Ledger; readonly clock: { now(): Date } }, _account: string, jobId: string, code: ErrorCode): Promise<void> {
   const existing = await env.ledger.getRun(jobId)
   if (!existing) return
   const { errorCode: _drop, endedAt: _old, ...rest } = existing

@@ -5,7 +5,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { cellSource, notebookHash, parseNotebook } from "../../src/provider/notebooks/model.js"
-import { resolveWorkspacePath } from "../../src/provider/notebooks/paths.js"
 import { runTool, type Runner } from "../support/methods.js"
 import { fakeDeps } from "../fakes/index.js"
 

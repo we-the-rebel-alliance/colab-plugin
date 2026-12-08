@@ -19,7 +19,7 @@
  * Every request goes through `googleFetch`, which refuses any URL outside the allow-list below; no message, page or error
  * contains the client secret, an authorization code, a verifier, or a token.
  */
-import { randomBytes, timingSafeEqual } from "node:crypto"
+import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { signInPage } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { ColabError } from "../../domain/errors.js"

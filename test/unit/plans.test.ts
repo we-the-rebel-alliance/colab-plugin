@@ -89,4 +89,15 @@ describe("plan and commit", () => {
       refusal: { code: "PERMISSION_DENIED" },
     })
   })
+
+  test("an action the plugin never plans answers its own code, not a generic bad input", async () => {
+    const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+    // `share` and `iam.set` are the two shapes the refused table names; the refusal names the action and the alternatives.
+    await expect(planWriteHandler(deps).run({ action: "share", params: {} }, call("work").call)).rejects.toMatchObject({
+      refusal: { code: "INPUT_INVALID", message: expect.stringContaining("never plans share") },
+    })
+    await expect(planWriteHandler(deps).run({ action: "iam.set", params: {} }, call("work").call)).rejects.toMatchObject({
+      refusal: { code: "INPUT_INVALID", message: expect.stringContaining("never plans iam.set") },
+    })
+  })
 })

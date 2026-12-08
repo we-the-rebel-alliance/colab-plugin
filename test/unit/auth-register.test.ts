@@ -6,7 +6,6 @@ import { SCOPES } from "../../src/provider/auth/scopes.js"
 import { loadOptions } from "../../src/options.js"
 import { manifest } from "../../src/manifest.js"
 import { registerColabAccounts } from "../../src/accounts.js"
-import { FakeClock } from "../fakes/index.js"
 import { FakeAuthContext, FakeAuthHost } from "../fakes/auth-host.js"
 import { FakeHttp, storedCredential } from "../fakes/auth-http.js"
 import { invented } from "../support/invented.js"
@@ -57,12 +56,12 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("§15.1 auth — authorize refuses with AUTH_CLIENT_REQUIRED before any listener, and an unacknowledged write with INPUT_INVALID", async () => {
+  it("§15.1 auth — authorize refuses with AUTH_CLIENT_REQUIRED before any listener, and an unacknowledged write with AUTH_WRITE_UNCONFIRMED", async () => {
     const { ctx, result } = await registered({})
     try {
       const authorize = ctx.integrations.get("colab")!.method!.authorize
       await expect(authorize({ access: "write", confirmWrite: true })).rejects.toMatchObject({ code: "AUTH_CLIENT_REQUIRED" })
-      await expect(authorize({ access: "write" })).rejects.toMatchObject({ code: "INPUT_INVALID" })
+      await expect(authorize({ access: "write" })).rejects.toMatchObject({ code: "AUTH_WRITE_UNCONFIRMED" })
     } finally {
       await result.detach()
     }

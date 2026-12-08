@@ -50,7 +50,6 @@ The meanings below are the ones the message starts from; a raise site may give a
 | `INPUT_INVALID` | The input does not fit the tool's schema. Nothing ran. |
 | `ACCOUNT_UNKNOWN` | The account alias is not configured. |
 | `ACCOUNT_REQUIRED` | More than one account is configured, none is named default, and the call named none. |
-| `STATUS_UNAVAILABLE` | Colab status is unavailable right now. |
 | `LEDGER_UNAVAILABLE` | The plugin's run ledger could not be read or written, or its lock was not released in time. |
 | `RATE_LIMITED` | Google's quota refused the call after retries; `retryAfterSec` says when to retry. The Colab API quota is per client project, shared by every user of that client. |
 | `UNAVAILABLE` | Google answered 5xx, or the network failed, after retries. |
@@ -131,7 +130,6 @@ The meanings below are the ones the message starts from; a raise site may give a
 | `SCHEDULE_UNBOUNDED` | The schedule has no `maxRunCount` and no `endTime`. |
 | `SCHEDULE_OVERLAP` | The shortest gap between occurrences is under the execution timeout plus the provisioning margin. |
 | `BUDGET_REACHED` | The opt-in budget is spent. |
-| `SHARE_UNSUPPORTED` | Sharing is not part of this plugin. |
+| `SHARE_UNSUPPORTED` | Sharing a Drive file or notebook is not part of this plugin. |
 | `ACTION_UNSUPPORTED` | IAM, templates, setDefault and Enterprise runtime creation are not part of this build. |
-| `PLAN_CALLER_MISMATCH` | A plan is bound to the session, agent and account that created it. |
 | `PLAN_CHANGED` | What the plan previewed changed: eligibility, runtime state, the notebook hash, the Drive revision, or a cost estimate more than 10% higher. |

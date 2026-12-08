@@ -8,14 +8,14 @@
  */
 import { DISPLAY_NAME } from "../../constants.js"
 import { ColabError } from "../../domain/errors.js"
-import type { Auth, Clock } from "../ports.js"
+import type { Auth } from "../ports.js"
 import type { Options, ResolvedAccount } from "../../options.js"
 import { clientFromOption, redirectMismatch, resolveClient, type ClientChoice } from "./client.js"
 import { readSignIn, signInClient } from "./credential.js"
 import { Doctor, type DoctorRuntimeProbe } from "./doctor.js"
 import { integrationIdFor, integrationNames, readAnswer, signInForm, signInRedirect } from "./form.js"
 import { authorizeGoogle, refreshGoogle, type GoogleAuthOptions } from "./google.js"
-import { activeCredential, attachHost, type AuthHost, type HostConnection, type HostCredential } from "./host.js"
+import { activeCredential, attachHost, type AuthHost, type HostCredential } from "./host.js"
 import { accountScopes } from "./scopes.js"
 import { GoogleAuth, type GoogleAuthEnvironment } from "./token.js"
 
@@ -95,7 +95,7 @@ export function authMethodsFor(options: Options, account: ResolvedAccount, integ
       }
       const mismatch = redirectMismatch(client.client, redirect.uri || undefined)
       if (mismatch) {
-        throw new ColabError("INPUT_INVALID", `Google would refuse this sign-in's redirect: ${mismatch}.`, {
+        throw new ColabError("AUTH_REDIRECT_MISMATCH", `Google would refuse this sign-in's redirect: ${mismatch}.`, {
           next: "Use a Desktop app client for a loopback redirect, or a Web application client whose registered redirect URIs include redirectUri exactly.",
         })
       }

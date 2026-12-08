@@ -78,13 +78,11 @@ interface Answer {
   readonly quota: boolean
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)
-
 async function get(url: string, token: string, fetchImpl: typeof globalThis.fetch, signal: AbortSignal | undefined): Promise<Answer> {
   let response: Response
   try {
     response = await googleFetch(url, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, ...(signal ? { signal } : {}) }, fetchImpl)
-  } catch (error) {
+  } catch {
     if (signal?.aborted) throw new ColabError("CANCELLED")
     throw new ColabError("UNAVAILABLE", "Google could not be reached from this machine.")
   }

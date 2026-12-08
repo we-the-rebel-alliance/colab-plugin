@@ -4,12 +4,10 @@
 // through the status RPC the TUI reads.
 import { describe, expect, it } from "vitest"
 import { STOP_WARNING, runStatus } from "../../src/provider/cost/status.js"
-import { OPERATIONS } from "../../src/domain/actions.js"
 import { CONTRACTS } from "../../src/domain/contract.js"
 import { ColabError } from "../../src/domain/errors.js"
-import { runTool } from "../support/methods.js"
 import { providerContext } from "../../src/handlers/context.js"
-import { CLEAN_CALIBRATION, CPU, FakeClock, fakeDeps, RecordingPermission, T4 } from "../fakes/index.js"
+import { CLEAN_CALIBRATION, CPU, fakeDeps, RecordingPermission, T4 } from "../fakes/index.js"
 
 const NOW = new Date("2026-11-17T12:00:00.000Z")
 

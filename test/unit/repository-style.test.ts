@@ -192,15 +192,55 @@ describe("the repository style", () => {
     const manifest = JSON.parse(read("package.json")) as { version: string; capabilities: { plugin: { host: { opencode: string; tested: string[] } } } }
     const tested = manifest.capabilities.plugin.host.tested
     expect(tested.length).toBeGreaterThan(0)
-    // The host range floor is deliberate and stays; what must not drift is a prose mention of a release that is not tested.
-    const releases = new Set<string>()
-    for (const file of ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs")]) {
-      for (const match of read(file).matchAll(/OpenCode[^.\n]{0,40}?(?<![><=])(\d+\.\d+\.\d+)/g)) releases.add(match[1]!)
+    // The host range floor is deliberate and stays, so a range such as `>=2.4.1 <2.5.0` is stripped before a release is
+    // read: what must not drift is a prose mention of a single release that the manifest does not test.
+    const releaseOf = (text: string): string[] => {
+      const stripped = text.replace(/`?>=[^`\n]*?<\d+\.\d+\.\d+`?/g, " ").replace(/`>=|\boutside\s+`?>=?/g, " ")
+      return [...stripped.matchAll(/OpenCode[^\n]{0,60}?\b(\d+\.\d+\.\d+)\b/g)].map((match) => match[1]!)
     }
-    for (const release of releases) expect({ release, tested: tested.includes(release) }).toEqual({ release, tested: true })
-    for (const file of ["README.md", ...pages("docs/getting-started")]) {
+    // A stale sentence on one line, as the pre-#54 pages read, and the current one; the regex must tell them apart.
+    expect(releaseOf("OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.1`.")).toEqual(["2.4.1"])
+    expect(releaseOf("OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.5`.")).toEqual(["2.4.5"])
+    const files = ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs")]
+    for (const file of files) {
+      for (const release of releaseOf(read(file))) expect({ file, release, tested: tested.includes(release) }).toEqual({ file, release, tested: true })
+    }
+    for (const file of files) {
       for (const match of read(file).matchAll(/colab-plugin#v(\d+\.\d+\.\d+)/g)) expect({ file, tag: match[1] }).toEqual({ file, tag: manifest.version })
     }
+  })
+
+  test("every mcp: tool the docs name is a declared pass-through method", () => {
+    const manifest = JSON.parse(read("package.json")) as { capabilities: { methods: Record<string, { class?: string }> } }
+    const declared = new Set(Object.keys(manifest.capabilities.methods).filter((method) => method.startsWith("mcp:")))
+    expect(declared.size).toBe(8)
+    const named: string[] = []
+    for (const file of ["README.md", "docs/accounts.md", "docs/guides/enterprise.md", "docs/capabilities.md"]) {
+      for (const match of read(file).matchAll(/mcp:[a-z_]+/g)) named.push(`${file}: ${match[0]}`)
+    }
+    expect(named.length).toBeGreaterThan(0)
+    for (const entry of named) expect({ entry, declared: declared.has(entry.split(": ")[1]!) }).toEqual({ entry, declared: true })
+    // The two prose pages that list the tools must name each with its `mcp:` prefix: a bare name reads as a local tool.
+    const bare: string[] = []
+    for (const file of ["docs/accounts.md", "docs/guides/enterprise.md"]) {
+      for (const match of read(file).matchAll(/`([a-z][a-z0-9_]+)`/g)) {
+        const name = match[1]!
+        if (declared.has(`mcp:${name}`)) bare.push(`${file}: ${name}`)
+      }
+    }
+    expect(bare).toEqual([])
+  })
+
+  test("every plugin code in docs/reference/errors.md is a defined code", () => {
+    // The page lists the plugin's own codes by hand; a code the table no longer defines is a dead row a reader chases.
+    const defined = new Set<string>()
+    for (const match of read("src/domain/errors.ts").matchAll(/^\s{2}([A-Z][A-Z0-9_]+):/gm)) defined.add(match[1]!)
+    const rows = [...read("docs/reference/errors.md").matchAll(/^\| `([A-Z][A-Z0-9_]+)` \|/gm)].map((match) => match[1]!)
+    expect(rows.length).toBeGreaterThan(0)
+    // The contract's codes appear beside the plugin's, so only a code the table also defines has to be checked here.
+    const contract = new Set(["NEEDS_SIGN_IN", "SCOPE_MISSING", "ACCOUNT_MISMATCH", "CURSOR_INVALID", "CURSOR_EXPIRED", "BUDGET_EXCEEDED", "SOURCE_DISABLED", "TOO_LARGE", "SOURCE_UNKNOWN", "SCHEMA_VIOLATION", "PLAN_INVALID", "PLAN_USED", "GRANT_INVALID"])
+    expect(rows.filter((code) => defined.has(code)).length).toBeGreaterThan(50)
+    expect(rows.filter((code) => !defined.has(code) && !contract.has(code))).toEqual([])
   })
 
   test("the plugin CI is the org's reusable one, and the required ci job needs every job", () => {

@@ -8,12 +8,10 @@
  */
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Deps } from "../provider/index.js"
-import { OPERATIONS } from "../domain/actions.js"
 import type { ResolvedAccount } from "../options.js"
 import type { ColabRuntime, EnterpriseRuntime, RuntimeRecord, RuntimeSpecKey } from "../provider/ports.js"
 
 export const RUNTIMES = "runtimes"
-export const RUNTIMES_ID = "colab.runtimes"
 export const MAX_ROWS = 100
 const MAX_COLUMNS = 8
 

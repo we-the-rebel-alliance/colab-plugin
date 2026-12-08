@@ -3,25 +3,34 @@
 ## Unreleased
 
 A documentation and dead-code sweep on the 0.0.4 line. No method, schema, source or action changes, and no behaviour
-changes.
+change other than the specific error codes named below.
 
-- **Docs:** the stale `2.4.1` prose is gone (the `>=2.4.1 <2.5.0` supported range stays as the floor); the four pages
-  that named the Agent Platform MCP tools without their `mcp:` prefix now name every tool as the manifest declares it;
-  `docs/reference/errors.md` lists the codes the plugin can actually raise, and the MCP tool list on the Enterprise page
-  matches `docs/accounts.md`.
+- **Docs:** `docs/guides/enterprise.md` now names each Agent Platform MCP tool with the `mcp:` prefix the manifest
+  declares, so the list matches `docs/accounts.md`; it was the one page that listed them bare. `docs/reference/errors.md`
+  lists only codes the table defines, and `docs/guides/troubleshooting.md` describes the four sign-in codes the plugin
+  now raises.
 - **Dead docs and dead code:** every comment that pointed at `docs/auth.md`, `docs/errors.md` or `docs/v1-design.md`,
   all deleted in the v0 rebuild, now stands on its own. Removed, all unreferenced by a scan of `src/`, `test/` and
   `scripts/`: the unused `STATUS_COMMAND`, `SUPPORTED_HOST` and `TESTED_HOSTS` constants (the manifest's
-  `capabilities.plugin.host` is the one host authority `assertHost` reads), `integrationIDFor`, `machineRows`,
-  `outputsHash`, `PROBE_CONFIG_DIR`, `PINNED_DISCOVERY_REVISION`, `PROXY_TOKEN_HEADER`, `GCLOUD_GCE_FILE`,
-  `absolutePath`, `ENTERPRISE_NARROW_SCOPES` and the `Scope` type, the two unused `insideProject` helpers, the unused
-  `resolveNotebookPath`/`assertNotebookPathSyntax`/`NotebookTarget` path pair, six error-table entries no code raises
-  and their doc rows, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`, `FAKE_CREDENTIAL_FILES`,
-  `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`).
-- **Bundle:** `dist/index.js` is rebuilt, 836 571 to 835 641 bytes.
-- **Tests:** two cases in `test/unit/repository-style.test.ts` hold the sweep: no tracked file may name a `docs/` path
-  that does not exist, and no page may name an OpenCode release the manifest does not test. The first fails on master
-  with fourteen dangling references and passes after.
+  `capabilities.plugin.host` is the one host authority `assertHost` reads), `COLAB_DISCOVERY_REVISION` (the revision
+  stays in the `discovery.ts` module comment), `integrationIDFor`, `machineRows`, `outputsHash`, `PROBE_CONFIG_DIR`,
+  `PINNED_DISCOVERY_REVISION`, `PROXY_TOKEN_HEADER`, `GCLOUD_GCE_FILE`, `absolutePath`, `ENTERPRISE_NARROW_SCOPES` and
+  the `Scope` type, the two unused `insideProject` helpers, the unused
+  `resolveNotebookPath`/`assertNotebookPathSyntax`/`NotebookTarget` path pair, `AccountSignal`, `ReleasePorts`,
+  `RUNS_ID` and `RUNTIMES_ID`, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`,
+  `FAKE_CREDENTIAL_FILES`, `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`). Every unused import, local and
+  parameter that `tsc --noUnusedLocals --noUnusedParameters` reports is gone, so that command is now clean.
+- **Error codes:** the four sign-in codes `AUTH_CLIENT_INVALID`, `AUTH_REDIRECT_INVALID`, `AUTH_REDIRECT_MISMATCH` and
+  `AUTH_WRITE_UNCONFIRMED` were defined and documented but the sign-in form raised `INPUT_INVALID` instead; it now
+  raises them, so a person's message names what actually went wrong. `SHARE_UNSUPPORTED` is raised for `share` and
+  `drive.share`, which the refused-actions table already named. `STATUS_UNAVAILABLE` and `PLAN_CALLER_MISMATCH`, which
+  no code could reach, are removed with their rows.
+- **Bundle:** `dist/index.js` is rebuilt, 835 641 to 835 403 bytes.
+- **Tests:** new cases in `test/unit/repository-style.test.ts`: no tracked file may name a `docs/` path that does not
+  exist (fails on master with fourteen dangling references), every tool the prose pages name must be a declared `mcp:`
+  method with its prefix (fails on master, where the names are bare), every code row in `docs/reference/errors.md` must be
+  defined in the table, no page may name an OpenCode release the manifest does not test (checked by stripping a range
+  such as `>=2.4.1 <2.5.0` first), and every install tag on every page must equal `package.json`'s version.
 ## 0.0.4 (2026-12-08)
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

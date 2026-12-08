@@ -55,7 +55,7 @@ async function createFacts(spec: RuntimeSpecKey, ctx: HandlerContext, read: bool
 }
 
 /** The budget check at both steps (design §8.5): `refuse` stops the plan, `warn` becomes BUDGET_WARN. */
-async function budgetVerdict(ctx: HandlerContext, spec: RuntimeSpecKey): Promise<{ readonly verdict: "ok" | "warn" | "refuse"; readonly warnings: WarningCode[] }> {
+async function budgetVerdict(ctx: HandlerContext, _spec: RuntimeSpecKey): Promise<{ readonly verdict: "ok" | "warn" | "refuse"; readonly warnings: WarningCode[] }> {
   const answer = await ctx.deps.budget.check(ctx.account.alias, { action: "runtime.create", runtimeHours: ctx.deps.options.maxRuntimeHours }, ctx.call.signal)
   if (answer.verdict === "refuse") throw new ColabError("BUDGET_REACHED", "The account's runtime-hours budget is spent, so this plan makes no runtime.", { next: "Wait for the daily reset, or raise the account's budget." })
   return { verdict: answer.verdict, warnings: answer.verdict === "warn" ? ["BUDGET_WARN"] : [] }
@@ -208,7 +208,7 @@ async function deleteFacts(id: string, ctx: HandlerContext, read: boolean): Prom
   if (read) await ctx.providerRead(OPERATIONS.sessionsList)
   if (read) await ctx.providerRead(OPERATIONS.contentsList)
   const target = { account: record.account, runtimeId: record.id }
-  const [kernels, sessions, entries] = await Promise.all([
+  const [kernels, , entries] = await Promise.all([
     ctx.deps.runtime.kernels(target, ctx.call.signal),
     ctx.deps.runtime.sessions(target, ctx.call.signal),
     ctx.deps.runtime.files.list(target, "/content", ctx.call.signal),

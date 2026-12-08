@@ -7,7 +7,7 @@
  * person agreed to. Drive is package C's `deps.driveSync.pull` and GCS is package E's `deps.enterprise.downloadGcs`;
  * both get this call's `ctx.providerRead`, so every read they make asserts `colab.read`.
  */
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import type { InputOf } from "../../domain/contract.js"
 import { ColabError } from "../../domain/errors.js"
 import type { ToolHandler } from "../types.js"
@@ -22,7 +22,8 @@ export const download: ToolHandler<"download"> = {
     if (input.drive !== undefined || input.gcs !== undefined) {
       // The seam writes the file; the host's edit is asked on the destination, or on the folder its default is in.
       const destination = input.to ?? join(ctx.deps.options.workDir, "files")
-      const local = await resolveLocal(destination, { directory: ctx.deps.directory, allowedRoots: ctx.deps.options.allowedRoots })
+      // Resolving refuses a path outside the project or its allowed roots before any seam writes it.
+      await resolveLocal(destination, { directory: ctx.deps.directory, allowedRoots: ctx.deps.options.allowedRoots })
       const answer =
         input.drive !== undefined
           ? await ctx.deps.driveSync.pull(ctx.account.alias, { drive: input.drive, ...(input.to !== undefined ? { to: input.to } : {}), ...(input.overwrite !== undefined ? { overwrite: input.overwrite } : {}) }, ctx.call.signal, ctx.providerRead)

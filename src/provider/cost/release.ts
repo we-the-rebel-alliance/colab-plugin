@@ -24,7 +24,7 @@ import { dirname, join, resolve, sep } from "node:path"
 import type { PortEnv } from "../index.js"
 import { ColabError } from "../../domain/errors.js"
 import type { WarningCode } from "../../domain/errors.js"
-import type { ColabApi, Clock, ContentEntry, Ledger, Release, RuntimeProtocol, RuntimeRecord, RuntimeTarget } from "../ports.js"
+import type { ContentEntry, Ledger, Release, RuntimeProtocol, RuntimeRecord, RuntimeTarget } from "../ports.js"
 import type { RuntimePorts } from "../runtime/index.js"
 
 /** How far a `/content/outputs/**` walk goes, and how many files it takes: past either, the harvest fails, never skips. */
@@ -32,15 +32,6 @@ const MAX_DEPTH = 8
 const MAX_ENTRIES = 500
 /** The lease package B writes is stale after two minutes without a heartbeat (src/runtime/lease.ts). */
 const LEASE_STALE_MS = 120_000
-
-export interface ReleasePorts {
-  readonly options: PortEnv["options"]
-  readonly directory: string
-  readonly clock: Clock
-  readonly ledger: Ledger
-  readonly colab: Pick<ColabApi, "deleteRuntime" | "getRuntime">
-  readonly runtime: Pick<RuntimeProtocol, "files">
-}
 
 export interface Harvested {
   readonly ok: boolean

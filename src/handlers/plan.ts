@@ -7,6 +7,7 @@
 import { COMMIT_INPUT, refusal, RegisterError, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { type Backend, COMMIT_METHOD, PLAN_ACTIONS, PLAN_ACTION_NAMES, type PlanAction, type PlanCategory, REFUSED_PLAN_ACTIONS } from "../domain/actions.js"
 import { PLAN_PARAMS } from "../domain/contract.js"
+import { ColabError, type ErrorCode } from "../domain/errors.js"
 import type { Deps } from "../provider/index.js"
 import * as enterprise from "../provider/enterprise/index.js"
 import * as execution from "../provider/execution/index.js"
@@ -58,8 +59,9 @@ const isPlanAction = (action: string): action is PlanAction => Object.hasOwn(PLA
 
 /** The provider handler for one action on one backend, or the refusal that says why it has none. */
 function providerPlan(action: string, backend: Backend): PlanHandler<PlanAction> {
-  const refused = (REFUSED_PLAN_ACTIONS as Readonly<Record<string, string>>)[action]
-  if (refused !== undefined) throw new RegisterError(refusal("INPUT_INVALID", `The plugin never plans ${action}`, `Use one of: ${PLAN_ACTION_NAMES.join(", ")}.`))
+  // A refused action answers its own code, so a share says sharing is unsupported rather than a generic bad-input message.
+  const refused = (REFUSED_PLAN_ACTIONS as Readonly<Record<string, string>>)[action] as ErrorCode | undefined
+  if (refused !== undefined) throw new ColabError(refused, `The plugin never plans ${action}.`, { next: `Use one of: ${PLAN_ACTION_NAMES.join(", ")}.` })
   if (!isPlanAction(action)) throw new RegisterError(refusal("INPUT_INVALID", `There is no plan action ${action}`, `Use one of: ${PLAN_ACTION_NAMES.join(", ")}.`))
   if (!(PLAN_ACTIONS[action].backends as Partial<Record<Backend, unknown>>)[backend]) {
     const next = action === "runtime.create" && backend === "enterprise" ? 'Plan job.create with a notebook instead: Enterprise runs whole notebooks as jobs.' : `Use an account whose backend has ${action}.`

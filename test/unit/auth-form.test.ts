@@ -55,15 +55,15 @@ describe("the sign-in form (design §4)", () => {
 
   it("§15.1 auth — a half-entered client, an unacknowledged write and a redirect without its port are refused before any call", () => {
     const home = account({ accounts: { home: { access: "write" } } }, "home")
-    expect(() => readAnswer({ clientId: "123456789012-abc.apps.googleusercontent.com" }, home)).toThrow(/^INPUT_INVALID: /)
-    expect(() => readAnswer({ access: "write", confirmWrite: false }, home)).toThrow(/^INPUT_INVALID: Write access was chosen without the acknowledgment/)
-    expect(() => readAnswer({ access: "write" }, home)).toThrow(/^INPUT_INVALID: /)
+    expect(() => readAnswer({ clientId: "123456789012-abc.apps.googleusercontent.com" }, home)).toThrow(/^AUTH_CLIENT_INVALID: /)
+    expect(() => readAnswer({ access: "write", confirmWrite: false }, home)).toThrow(/^AUTH_WRITE_UNCONFIRMED: Write access was chosen without the acknowledgment/)
+    expect(() => readAnswer({ access: "write" }, home)).toThrow(/^AUTH_WRITE_UNCONFIRMED: /)
     const readOnly = account({ accounts: { read: {} } }, "read")
     expect(() => readAnswer({ access: "write" }, readOnly)).toThrow(/^INPUT_INVALID: The account read is configured read-only/)
-    expect(() => readAnswer({ redirectUri: "http://host.example/oauth/return" }, home)).toThrow(/^INPUT_INVALID: The sign-in redirect must use https/)
-    expect(() => readAnswer({ callbackPort: 70000 }, home)).toThrow(/^INPUT_INVALID: The sign-in callbackPort/)
+    expect(() => readAnswer({ redirectUri: "http://host.example/oauth/return" }, home)).toThrow(/^AUTH_REDIRECT_INVALID: The sign-in redirect must use https/)
+    expect(() => readAnswer({ callbackPort: 70000 }, home)).toThrow(/^AUTH_REDIRECT_INVALID: The sign-in callbackPort/)
     const answered = readAnswer({ access: "write", confirmWrite: true, redirectUri: "https://host.example/oauth/return" }, home)
-    expect(() => signInRedirect(answered.redirect, {})).toThrow(/^INPUT_INVALID: .*without callbackPort/)
+    expect(() => signInRedirect(answered.redirect, {})).toThrow(/^AUTH_REDIRECT_INVALID: .*without callbackPort/)
     expect(signInRedirect(answered.redirect, { callbackPort: 8080 })).toMatchObject({ uri: "https://host.example/oauth/return", port: 8080 })
   })
 

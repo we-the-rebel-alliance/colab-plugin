@@ -156,7 +156,7 @@ export class FatRuntimeProtocol extends FakeRuntimeProtocol {
   /** When set, openSession fails, as a runtime that cannot be reached does. */
   failOpen?: Error
 
-  override async openSession(target: { account: string; runtimeId: string }, input: { name: string; path: string }, signal?: AbortSignal): Promise<ScriptedSession> {
+  override async openSession(target: { account: string; runtimeId: string }, input: { name: string; path: string }, _signal?: AbortSignal): Promise<ScriptedSession> {
     this.calls.push({ method: "openSession", args: [target, input] })
     if (this.failOpen) throw this.failOpen
     const session: SessionInfo = { id: randomUUID(), name: input.name, path: input.path, kernelId: randomUUID() }

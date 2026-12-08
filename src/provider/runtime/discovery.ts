@@ -20,12 +20,10 @@
  *   the `fuse.drive` mount `drive.py` makes, and the one trace ephemeral auth leaves in gcloud's config
  *   (`_enable_metadata_server_for_gcloud` unsets a property and deletes `$CLOUDSDK_CONFIG/gce`).
  *
- * The revision and facts below are what this client was written against. The recorded fakes replay the same method,
+ * The revision and facts above are what this client was written against. The recorded fakes replay the same method,
  * field, path and fact shapes, so a Google change is caught by a failing test rather than a quiet wrong answer.
  */
 
-/** The discovery revision the client was written against. */
-export const COLAB_DISCOVERY_REVISION = "20261115"
 /** The Colab API service root. The only host this client sends the access token to. */
 export const COLAB_API_ORIGIN = "https://colaboratory.googleapis.com"
 /** The scopes design §4 requests, one set per account access level. */

@@ -30,7 +30,6 @@ export const ERRORS = {
   INPUT_INVALID: entry("refused", "The input does not fit the tool's schema. Nothing ran.", "Check the input against the tool's schema, then call it again."),
   ACCOUNT_UNKNOWN: entry("refused", "The account alias is not configured.", "Pass a configured alias; colab_status lists them."),
   ACCOUNT_REQUIRED: entry("refused", "More than one account is configured, none is named default, and the call named none.", "Pass account with one of the aliases colab_status lists."),
-  STATUS_UNAVAILABLE: entry("failed", "Colab status is unavailable right now.", "Try again in a few seconds; if it persists, restart OpenCode."),
   LEDGER_UNAVAILABLE: entry("failed", "The plugin's run ledger could not be read or written, or its lock was not released in time.", "Try again; if it persists, check that the state folder is writable."),
   // ── Auth and accounts ─────────────────────────────────────────────────
   AUTH_REQUIRED: entry(
@@ -123,10 +122,9 @@ export const ERRORS = {
   JOB_TIMEOUT: entry("failed", "The job hit executionTimeout.", "Read the output notebook with colab_execution({ job })."),
   JOB_UNCANCELLABLE: entry("refused", "Cancel did not stop the job.", "Wait for the timeout; the message shows what remains."),
   RESULTS_UNAVAILABLE: entry("failed", "The output notebook is not in the bucket.", "Check the job's state with colab_jobs, and the bucket."),
-  SHARE_UNSUPPORTED: entry("refused", "Sharing is not part of this plugin.", "Share with the gws plugin."),
+  SHARE_UNSUPPORTED: entry("refused", "Sharing a Drive file or notebook is not part of this plugin.", "Change the file's sharing in Google Drive itself."),
   ACTION_UNSUPPORTED: entry("refused", "IAM, templates, setDefault and Enterprise runtime creation are not part of this build.", "Use the Google Cloud console."),
   // ── Plans ─────────────────────────────────────────────────────────────
-  PLAN_CALLER_MISMATCH: entry("refused", "A plan is bound to the session, agent and account that created it.", "Plan again from this session."),
   PLAN_CHANGED: entry(
     "refused",
     "What the plan previewed changed: eligibility, runtime state, the notebook hash, the Drive revision, or a cost estimate more than 10% higher.",
