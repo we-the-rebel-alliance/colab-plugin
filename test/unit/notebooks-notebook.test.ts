@@ -5,10 +5,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { OPERATIONS } from "../../src/domain/actions.js"
 import { ColabError } from "../../src/domain/errors.js"
 import type { PortEnv } from "../../src/provider/index.js"
-import { notebookHash, parseNotebook } from "../../src/provider/notebooks/model.js"
+import { notebookHash } from "../../src/provider/notebooks/model.js"
 import { resolveWorkspacePath } from "../../src/provider/notebooks/paths.js"
 import { createDriveSync } from "../../src/provider/notebooks/pull.js"
 import { writeSyncRecord } from "../../src/provider/notebooks/sync.js"
@@ -140,7 +139,7 @@ describe("colab_notebook from a path", () => {
 
 describe("colab_notebook from Drive", () => {
   it("reads a Drive notebook inline, warns FOREIGN_NOTEBOOK, and writes no file", async () => {
-    const { deps, fakes } = setup()
+    const { fakes } = setup()
     const bytes = Buffer.from(fixture())
     fakes.drive.files.set("drive-1", { file: { id: "drive-1", name: "shared.ipynb", mimeType: "application/vnd.google.colaboratory", ownedByMe: false, lastModifyingUser: "other@example.com", headRevisionId: "rev-1" }, bytes })
     const result = (await runTool("notebook", { notebook: { drive: "drive-1" }, outputs: "none" }, call(), runner)) as { state: string; warnings: string[]; hash: string; cells: unknown[] }

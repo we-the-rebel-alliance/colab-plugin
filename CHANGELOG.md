@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+A documentation and dead-code sweep on the 0.0.4 line. No method, schema, source or action changes, and no behaviour
+change other than the specific error codes named below.
+
+- **Docs:** `docs/guides/enterprise.md` now names each Agent Platform MCP tool with the `mcp:` prefix the manifest
+  declares, so the list matches `docs/accounts.md`; it was the one page that listed them bare. `docs/reference/errors.md`
+  lists only codes the table defines, and `docs/guides/troubleshooting.md` describes the four sign-in codes the plugin
+  now raises.
+- **Dead docs and dead code:** every comment that pointed at `docs/auth.md`, `docs/errors.md` or `docs/v1-design.md`,
+  all deleted in the v0 rebuild, now stands on its own. Removed, all unreferenced by a scan of `src/`, `test/` and
+  `scripts/`: the unused `STATUS_COMMAND`, `SUPPORTED_HOST` and `TESTED_HOSTS` constants (the manifest's
+  `capabilities.plugin.host` is the one host authority `assertHost` reads), `COLAB_DISCOVERY_REVISION` (the revision
+  stays in the `discovery.ts` module comment), `integrationIDFor`, `machineRows`, `outputsHash`, `PROBE_CONFIG_DIR`,
+  `PINNED_DISCOVERY_REVISION`, `PROXY_TOKEN_HEADER`, `GCLOUD_GCE_FILE`, `absolutePath`, `ENTERPRISE_NARROW_SCOPES` and
+  the `Scope` type, the two unused `insideProject` helpers, the unused
+  `resolveNotebookPath`/`assertNotebookPathSyntax`/`NotebookTarget` path pair, `AccountSignal`, `ReleasePorts`,
+  `RUNS_ID` and `RUNTIMES_ID`, `reasonOf`, `chunksOf` (with its `createReadStream` import), `seconds` and the unused
+  `UNVERIFIED` fake, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`, `FAKE_CREDENTIAL_FILES`,
+  `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`). Every unused import, local and parameter that
+  `tsc --noUnusedLocals --noUnusedParameters` reports is gone, including four `_`-prefixed dead parameters. In `src/`,
+  the `_` parameters that stay are the handler `_input` ones a signature fixes and `abandonJobCreate`'s `_account`,
+  which keeps its place for sibling signature parity with `openJobCreate` and `confirmJobCreate`; in `test/`, the fakes
+  keep `_` parameters where an `override` or an interface fixes the signature.
+- **Stale internal pointers:** every comment that named a `src/` module at its old path (`src/ports.ts`,
+  `src/deps.ts`, `src/ledger/store.ts`, `src/runtime/`, `src/enterprise/`, `src/notebooks/*` and the removed
+  `src/stub.ts`) now names the real one, and a guard holds it.
+- **Error codes:** the four sign-in codes `AUTH_CLIENT_INVALID`, `AUTH_REDIRECT_INVALID`, `AUTH_REDIRECT_MISMATCH` and
+  `AUTH_WRITE_UNCONFIRMED` were defined and documented but the sign-in form raised `INPUT_INVALID` instead; it now
+  raises them, so a person's message names what actually went wrong. `share` and `drive.share`, which the
+  refused-actions table already named, now surface `ERRORS.SHARE_UNSUPPORTED`'s meaning and next step instead of the
+  generic "never plans" text; the refusal keeps the contract's own code, `INPUT_INVALID`, as the mapping requires.
+  Eight codes no raise site could reach are removed with their rows: `SKILLS_INVALID`, `NOT_RELEASED`,
+  `EXECUTION_UNAVAILABLE`, `EDIT_UNAVAILABLE`, `RULES_NOT_ADDED`, `TOOLS_NOT_REGISTERED`, `STATUS_UNAVAILABLE` and
+  `PLAN_CALLER_MISMATCH`.
+- **Bundle:** `dist/index.js` is rebuilt, 836 571 bytes on 0.0.4 to 835 384 bytes on this commit.
+- **Tests:** new cases in `test/unit/repository-style.test.ts`: no project file may name a `docs/` path that does not
+  exist, scanning `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/`, `src/` and `test/` (fails on master with
+  fourteen dangling references); no comment in `src/`, `test/` or `scripts/` may name a `src/` or `scripts/` file or
+  directory that does not exist (fails on master with eighteen findings across twelve files); every tool the prose
+  pages name must be a declared `mcp:` method with its prefix (fails on master, where the names are bare); every code
+  row in `docs/reference/errors.md` must be defined in the table; no page may name an OpenCode release the manifest does
+  not test, checked by stripping a range such as `>=2.4.1 <2.5.0` first; and every install tag on every page must equal
+  `package.json`'s version. In `test/unit/plans.test.ts` a refused action must answer the table's wording (fails on
+  master), and in `test/unit/auth-register.test.ts` a Web client whose redirect does not match must answer
+  `AUTH_REDIRECT_MISMATCH` (also fails on master).
 ## 0.0.4 (2026-12-08)
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

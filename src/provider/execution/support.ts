@@ -70,7 +70,7 @@ export interface Ours {
  * record is RUNTIME_NOT_OURS (no override in this build), an ended one is RUNTIME_GONE, and a tainted one answers its own
  * code. This runs before any network call in every tool that names a runtime.
  */
-export function ours(record: RuntimeRecord | undefined, account: string, _id: string): Ours {
+export function ours(record: RuntimeRecord | undefined, account: string): Ours {
   if (!record || record.account !== account) throw new ColabError("RUNTIME_NOT_OURS")
   if (record.state === "released" || record.state === "gone") throw new ColabError("RUNTIME_GONE")
   if (record.state !== "ready") throw new ColabError("RUNTIME_NOT_OURS")
@@ -81,7 +81,7 @@ export function ours(record: RuntimeRecord | undefined, account: string, _id: st
 /** The same check by id, reading the ledger first. An id the Colab API could not name is refused before the ledger. */
 export async function oursById(ledger: { getRuntime(id: string): Promise<RuntimeRecord | undefined> }, account: string, id: string): Promise<Ours> {
   const record = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) ? await ledger.getRuntime(id) : undefined
-  return ours(record, account, id)
+  return ours(record, account)
 }
 
 /** The calibrated record a run needs: a runtime without a calibration was never checked, so it cannot run code. */
@@ -134,5 +134,3 @@ export function shownPath(path: string, directory: string): string {
   const root = directory.endsWith("/") ? directory : `${directory}/`
   return path.startsWith(root) ? path.slice(root.length) : path
 }
-
-export const seconds = (ms: number) => Math.max(0, Math.round(ms / 100) / 10)

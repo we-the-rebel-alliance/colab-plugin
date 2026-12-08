@@ -16,7 +16,6 @@ import type { Clock, Ledger, LedgerEvent, RunRecord, RuntimeRecord } from "../pr
 export const PACKAGE = "@we-the-rebel-alliance/colab-plugin"
 /** The source's name, as `events_list`'s `source` input and every page name it. */
 export const RUNS = "runs"
-export const RUNS_ID = "colab.runs"
 /** Every event's kind: the plugin's own, one finished run or job. */
 export const RUN_KIND = "x-colab/run"
 /** The most JSON one page holds. */

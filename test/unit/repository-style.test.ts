@@ -80,6 +80,14 @@ function pages(dir: string): string[] {
   })
 }
 
+/** Every TypeScript source under a directory, so a stale doc pointer in a comment is caught too. */
+function sources(dir: string): string[] {
+  return readdirSync(join(ROOT, dir)).flatMap((entry) => {
+    const path = join(dir, entry)
+    return statSync(join(ROOT, path)).isDirectory() ? sources(path) : path.endsWith(".ts") || path.endsWith(".mjs") ? [path] : []
+  })
+}
+
 describe("the repository style", () => {
   test("the README carries the standard's sections, in order", () => {
     const found = headings(read("README.md"))
@@ -162,6 +170,92 @@ describe("the repository style", () => {
         })
       }
     }
+  })
+
+  test("no page or source file names a doc path that does not exist", () => {
+    // A comment like this one names a doc path, and a reader may follow it; one deleted in an earlier rebuild is dead docs.
+    const tracked = readdirSync(join(ROOT, "docs"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    const known = new Set(tracked.map((entry) => relative(join(ROOT, "docs"), join(entry.parentPath, entry.name))))
+    const files = ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs"), ...sources("src"), ...sources("test")]
+    const dangling: string[] = []
+    for (const file of files) {
+      const text = read(file)
+      // A path inside a URL (`blob/master/docs/...`) is not a local doc, so it needs a word boundary before `docs`.
+      for (const match of text.matchAll(/(?<![A-Za-z0-9._/-])docs\/([A-Za-z0-9._/-]+\.md)/g)) {
+        if (!known.has(match[1]!)) dangling.push(`${file}: docs/${match[1]}`)
+      }
+    }
+    expect(dangling).toEqual([])
+  })
+
+  test("the docs and README name the OpenCode release and package version that package.json pins", () => {
+    const manifest = JSON.parse(read("package.json")) as { version: string; capabilities: { plugin: { host: { opencode: string; tested: string[] } } } }
+    const tested = manifest.capabilities.plugin.host.tested
+    expect(tested.length).toBeGreaterThan(0)
+    // The host range floor is deliberate and stays, so a range such as `>=2.4.1 <2.5.0` is stripped before a release is
+    // read: what must not drift is a prose mention of a single release that the manifest does not test.
+    const releaseOf = (text: string): string[] => {
+      const stripped = text.replace(/`?>=[^`\n]*?<\d+\.\d+\.\d+`?/g, " ").replace(/`>=|\boutside\s+`?>=?/g, " ")
+      return [...stripped.matchAll(/OpenCode[^\n]{0,60}?\b(\d+\.\d+\.\d+)\b/g)].map((match) => match[1]!)
+    }
+    // A stale sentence on one line, as the pre-#54 pages read, and the current one; the regex must tell them apart.
+    expect(releaseOf("OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.1`.")).toEqual(["2.4.1"])
+    expect(releaseOf("OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.5`.")).toEqual(["2.4.5"])
+    const files = ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs")]
+    for (const file of files) {
+      for (const release of releaseOf(read(file))) expect({ file, release, tested: tested.includes(release) }).toEqual({ file, release, tested: true })
+    }
+    for (const file of files) {
+      for (const match of read(file).matchAll(/colab-plugin#v(\d+\.\d+\.\d+)/g)) expect({ file, tag: match[1] }).toEqual({ file, tag: manifest.version })
+    }
+  })
+
+  test("every mcp: tool the docs name is a declared pass-through method", () => {
+    const manifest = JSON.parse(read("package.json")) as { capabilities: { methods: Record<string, { class?: string }> } }
+    const declared = new Set(Object.keys(manifest.capabilities.methods).filter((method) => method.startsWith("mcp:")))
+    expect(declared.size).toBe(8)
+    const named: string[] = []
+    for (const file of ["README.md", "docs/accounts.md", "docs/guides/enterprise.md", "docs/capabilities.md"]) {
+      for (const match of read(file).matchAll(/mcp:[a-z_]+/g)) named.push(`${file}: ${match[0]}`)
+    }
+    expect(named.length).toBeGreaterThan(0)
+    for (const entry of named) expect({ entry, declared: declared.has(entry.split(": ")[1]!) }).toEqual({ entry, declared: true })
+    // The two prose pages that list the tools must name each with its `mcp:` prefix: a bare name reads as a local tool.
+    const bare: string[] = []
+    for (const file of ["docs/accounts.md", "docs/guides/enterprise.md"]) {
+      for (const match of read(file).matchAll(/`([a-z][a-z0-9_]+)`/g)) {
+        const name = match[1]!
+        if (declared.has(`mcp:${name}`)) bare.push(`${file}: ${name}`)
+      }
+    }
+    expect(bare).toEqual([])
+  })
+
+  test("no comment names a src/ or scripts/ path that does not exist", () => {
+    // A comment like `(src/provider/ports.ts)` is a pointer a reader follows; a module that moved is a dead pointer, so
+    // the path must resolve from the repository root. A directory reference or glob (`src/provider/notebooks/*`) counts
+    // too, so a moved folder cannot pass as a stale file path would, and a `scripts/` entry names a real script.
+    const dangling: string[] = []
+    for (const file of [...sources("src"), ...sources("test"), ...sources("scripts")]) {
+      for (const match of read(file).matchAll(/(?<![A-Za-z0-9_/.-])((?:src|scripts)\/[A-Za-z0-9_/.*-]+)/g)) {
+        // A trailing glob names the directory it belongs to; a bare `src/<segment>/` names that segment.
+        const named = match[1]!.replace(/\/?\*+$/, "").replace(/\/$/, "")
+        if (!existsSync(join(ROOT, named))) dangling.push(`${file}: ${match[1]}`)
+      }
+    }
+    expect(dangling).toEqual([])
+  })
+
+  test("every plugin code in docs/reference/errors.md is a defined code", () => {
+    // The page lists the plugin's own codes by hand; a code the table no longer defines is a dead row a reader chases.
+    const defined = new Set<string>()
+    for (const match of read("src/domain/errors.ts").matchAll(/^\s{2}([A-Z][A-Z0-9_]+):/gm)) defined.add(match[1]!)
+    const rows = [...read("docs/reference/errors.md").matchAll(/^\| `([A-Z][A-Z0-9_]+)` \|/gm)].map((match) => match[1]!)
+    expect(rows.length).toBeGreaterThan(0)
+    // The contract's codes appear beside the plugin's, so only a code the table also defines has to be checked here.
+    const contract = new Set(["NEEDS_SIGN_IN", "SCOPE_MISSING", "ACCOUNT_MISMATCH", "CURSOR_INVALID", "CURSOR_EXPIRED", "BUDGET_EXCEEDED", "SOURCE_DISABLED", "TOO_LARGE", "SOURCE_UNKNOWN", "SCHEMA_VIOLATION", "PLAN_INVALID", "PLAN_USED", "GRANT_INVALID"])
+    expect(rows.filter((code) => defined.has(code)).length).toBeGreaterThan(50)
+    expect(rows.filter((code) => !defined.has(code) && !contract.has(code))).toEqual([])
   })
 
   test("the plugin CI is the org's reusable one, and the required ci job needs every job", () => {

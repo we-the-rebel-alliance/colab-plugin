@@ -1,7 +1,7 @@
 /**
  * The ports: every boundary a package builds against, so packages A–G build in parallel without editing each other's
- * files (docs/v1-design.md, File ownership). Types only. Each port has a fake in test/fakes/, and the tools receive
- * all of them through `Deps` (src/deps.ts), never by importing another package's module.
+ * files. Types only. Each port has a fake in test/fakes/, and the tools receive all of them through `Deps`
+ * (src/provider/index.ts), never by importing another package's module.
  *
  * External ports (the network): ColabApi, VertexApi, DriveApi, GcsApi, RuntimeProtocol; and Auth for credentials.
  * Local ports: Ledger, RunEvents, Clock.
@@ -428,7 +428,7 @@ export interface LedgerEvent {
 
 /**
  * `$XDG_STATE_HOME/colab/ledger/`: one JSON file per runtime and per run, written copy-on-write (temp, then
- * rename), plus `events.jsonl`, under a cross-process lock, pruned after `ledgerDays` (src/ledger/store.ts).
+ * rename), plus `events.jsonl`, under a cross-process lock, pruned after `ledgerDays` (src/provider/ledger/store.ts).
  */
 export interface Ledger {
   putRuntime(record: RuntimeRecord): Promise<void>
@@ -493,8 +493,7 @@ export interface EnterpriseRuns {
 
 /**
  * Package F: the opt-in budgets (design §8.5). E calls it at preview and commit of `job.create`, `schedule.create` and
- * `schedule.resume`, D at `runtime.create`: `refuse` → BUDGET_REACHED, `warn` → the BUDGET_WARN warning. Until F
- * lands, Day 0's stub answers `ok` (src/stub.ts).
+ * `schedule.resume`, D at `runtime.create`: `refuse` → BUDGET_REACHED, `warn` → the BUDGET_WARN warning.
  */
 export interface Budget {
   check(

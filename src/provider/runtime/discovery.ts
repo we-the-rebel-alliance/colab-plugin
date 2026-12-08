@@ -20,12 +20,10 @@
  *   the `fuse.drive` mount `drive.py` makes, and the one trace ephemeral auth leaves in gcloud's config
  *   (`_enable_metadata_server_for_gcloud` unsets a property and deletes `$CLOUDSDK_CONFIG/gce`).
  *
- * The revision and facts below are what this client was written against. The recorded fakes replay the same method,
+ * The revision and facts above are what this client was written against. The recorded fakes replay the same method,
  * field, path and fact shapes, so a Google change is caught by a failing test rather than a quiet wrong answer.
  */
 
-/** The discovery revision the client was written against. */
-export const COLAB_DISCOVERY_REVISION = "20261115"
 /** The Colab API service root. The only host this client sends the access token to. */
 export const COLAB_API_ORIGIN = "https://colaboratory.googleapis.com"
 /** The scopes design §4 requests, one set per account access level. */
@@ -55,9 +53,6 @@ export const JUPYTER_PATHS = {
   files: "files",
 } as const
 
-/** The header Google's `ConnectionInfo` description names for the proxy token. */
-export const PROXY_TOKEN_HEADER = "X-Colab-Runtime-Proxy-Token"
-
 /**
  * Hosts that may receive the proxy token: only URLs that are https on a Google-owned suffix. Narrowed from the first
  * pass after review: no bare `google.com`, because the runtime proxy is not served from it, and L2 pins the exact
@@ -86,8 +81,6 @@ export const CREDENTIAL_FILES: readonly string[] = [
  * `active_config` and `config_sentinel` here.
  */
 export const GCLOUD_CONFIG_DIR = "content/.config"
-/** The file ephemeral auth removes (design §7.4 step 3, pinned by L17). */
-export const GCLOUD_GCE_FILE = "gce"
 /** The marker name a change to that directory reports; the only observable trace of an ephemeral grant. */
 export const GCLOUD_CONFIG_MARKER = "gcloud-config-changed"
 

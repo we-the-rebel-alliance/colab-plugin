@@ -31,7 +31,7 @@ function parse(value: string): URL | undefined {
 }
 
 function invalid(detail: string): ColabError {
-  return new ColabError("INPUT_INVALID", `The sign-in redirect ${detail}.`, {
+  return new ColabError("AUTH_REDIRECT_INVALID", `The sign-in redirect ${detail}.`, {
     next: "Set redirectUri to an absolute https URL and callbackPort to a port from 1 to 65535, or leave both unset for a loopback redirect.",
   })
 }

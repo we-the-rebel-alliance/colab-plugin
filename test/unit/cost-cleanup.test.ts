@@ -4,8 +4,6 @@
 // moves on. Every release goes through the one release function.
 import { describe, expect, it } from "vitest"
 import { cleanupActions, cleanupReport } from "../../src/provider/cost/cleanup.js"
-import { runtimeResource } from "../../src/domain/actions.js"
-import { ColabError } from "../../src/domain/errors.js"
 import { loadOptions } from "../../src/options.js"
 import type { Release, RuntimeRecord } from "../../src/provider/ports.js"
 import { FakeClock, FakeRelease, MemoryLedger, T4 } from "../fakes/index.js"

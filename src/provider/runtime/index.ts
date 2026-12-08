@@ -1,4 +1,4 @@
-// Package B, Colab runtime transport (docs/v1-design.md, File ownership): the Colab API client (LRO, requestId,
+// Package B, Colab runtime transport: the Colab API client (LRO, requestId,
 // errors to codes), the runtime protocol (REST and the kernel WebSocket, token and URL checks, allow_stdin false, the
 // colab_request decline, the watchdog) and the agent-only check (calibration, the kernel-side probe and its pinned
 // colabtools facts, the REST fallback, nonce sessions, taint).

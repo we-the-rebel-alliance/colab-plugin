@@ -6,7 +6,6 @@ import { SCOPES } from "../../src/provider/auth/scopes.js"
 import { loadOptions } from "../../src/options.js"
 import { manifest } from "../../src/manifest.js"
 import { registerColabAccounts } from "../../src/accounts.js"
-import { FakeClock } from "../fakes/index.js"
 import { FakeAuthContext, FakeAuthHost } from "../fakes/auth-host.js"
 import { FakeHttp, storedCredential } from "../fakes/auth-http.js"
 import { invented } from "../support/invented.js"
@@ -57,12 +56,26 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("§15.1 auth — authorize refuses with AUTH_CLIENT_REQUIRED before any listener, and an unacknowledged write with INPUT_INVALID", async () => {
+  it("§15.1 auth — authorize refuses with AUTH_CLIENT_REQUIRED before any listener, and an unacknowledged write with AUTH_WRITE_UNCONFIRMED", async () => {
     const { ctx, result } = await registered({})
     try {
       const authorize = ctx.integrations.get("colab")!.method!.authorize
       await expect(authorize({ access: "write", confirmWrite: true })).rejects.toMatchObject({ code: "AUTH_CLIENT_REQUIRED" })
-      await expect(authorize({ access: "write" })).rejects.toMatchObject({ code: "INPUT_INVALID" })
+      await expect(authorize({ access: "write" })).rejects.toMatchObject({ code: "AUTH_WRITE_UNCONFIRMED" })
+    } finally {
+      await result.detach()
+    }
+  })
+
+  it("§15.1 auth — a Web client whose registered redirect does not match is refused with AUTH_REDIRECT_MISMATCH", async () => {
+    // A Web application client lists its redirect URIs, and Google matches them exactly, so a different one never opens a
+    // listener: authorize refuses before Google is asked.
+    const desktop = { clientId, clientSecret }
+    const web = JSON.stringify({ web: { client_id: desktop.clientId, client_secret: desktop.clientSecret, redirect_uris: ["https://registered.example/oauth/return"] } })
+    const { ctx, result } = await registered({ oauthClient: web })
+    try {
+      const authorize = ctx.integrations.get("colab")!.method!.authorize
+      await expect(authorize({ access: "read", redirectUri: "https://other.example/oauth/return", callbackPort: 8080 })).rejects.toMatchObject({ code: "AUTH_REDIRECT_MISMATCH" })
     } finally {
       await result.detach()
     }

@@ -2,7 +2,6 @@
 // colab_execution. Each read asserts colab.<tool> on the account and colab.read on each provider operation before the
 // call; a denied read leaves the fakes' logs empty.
 import { afterEach, describe, expect, it } from "vitest"
-import { OPERATIONS } from "../../src/domain/actions.js"
 import { prepared, runtimeRecord, tool } from "../fakes/execution-harness.js"
 
 const dirs: string[] = []

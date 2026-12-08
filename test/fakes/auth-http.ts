@@ -5,7 +5,6 @@
  */
 import { generateKeyPairSync } from "node:crypto"
 import { signInMetadata } from "../../src/provider/auth/credential.js"
-import type { HostCredential } from "../../src/provider/auth/host.js"
 import type { OAuthCredential } from "../../src/provider/auth/google.js"
 import { invented } from "../support/invented.js"
 

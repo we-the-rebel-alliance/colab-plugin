@@ -156,7 +156,7 @@ export class FatRuntimeProtocol extends FakeRuntimeProtocol {
   /** When set, openSession fails, as a runtime that cannot be reached does. */
   failOpen?: Error
 
-  override async openSession(target: { account: string; runtimeId: string }, input: { name: string; path: string }, signal?: AbortSignal): Promise<ScriptedSession> {
+  override async openSession(target: { account: string; runtimeId: string }, input: { name: string; path: string }, _signal?: AbortSignal): Promise<ScriptedSession> {
     this.calls.push({ method: "openSession", args: [target, input] })
     if (this.failOpen) throw this.failOpen
     const session: SessionInfo = { id: randomUUID(), name: input.name, path: input.path, kernelId: randomUUID() }
@@ -187,5 +187,3 @@ export class QueueCheck extends FakeAgentOnlyCheck {
 
 export const CLEAN: ProbeVerdict = { ok: true, findings: { mounts: false, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 0, extraConnections: 0 }, at: "2026-11-17T09:00:00.000Z" }
 export const DIRTY: ProbeVerdict = { ok: false, code: "RUNTIME_HAS_CREDENTIALS", findings: { mounts: true, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 0, extraConnections: 0 }, at: "2026-11-17T09:00:00.000Z" }
-export const SHARED: ProbeVerdict = { ok: false, code: "RUNTIME_SHARED", findings: { mounts: false, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 1, extraConnections: 0 }, at: "2026-11-17T09:00:00.000Z" }
-export const UNVERIFIED: ProbeVerdict = { ok: false, code: "RUNTIME_UNVERIFIED", at: "2026-11-17T09:00:00.000Z" }

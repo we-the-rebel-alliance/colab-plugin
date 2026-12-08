@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { alive, iopub, prepared, runtimeRecord, tool } from "../fakes/execution-harness.js"
+import { alive, iopub, prepared, tool } from "../fakes/execution-harness.js"
 
 const made: string[] = []
 async function workspace(): Promise<string> {

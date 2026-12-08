@@ -105,7 +105,7 @@ export async function runIdentity(env: EnterpriseEnv, settings: EnterpriseSettin
   if (settings.serviceAccount) return { as: "serviceAccount", serviceAccount: settings.serviceAccount, label: settings.serviceAccount }
   if (!settings.runAsUser) {
     throw new ColabError("RUN_IDENTITY_REQUIRED", `The ${kind} plan needs a run identity: the account has no serviceAccount and runAsUser is false.`, {
-      next: `Set accounts.${settings.alias}.serviceAccount (recommended) to an account with the roles in docs/auth.md, or runAsUser: true to run as you.`,
+      next: `Set accounts.${settings.alias}.serviceAccount (recommended) to an account with the Vertex AI and Cloud Storage roles, or runAsUser: true to run as you.`,
     })
   }
   const identity: Identity | undefined = await env.auth.identity(settings.alias, signal)

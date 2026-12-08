@@ -3,8 +3,8 @@
  * extended with the account's backend and levels).
  *
  * The form is host-agnostic: the fields are structural twins of OpenCode's `Form.Fields`, so this module never imports
- * the host, and `registerAuth` hands them over. Every level shows the exact scope URLs it requests, before Google's own
- * consent screen; anything but an explicit `write` answer signs in read-only.
+ * the host, and the integration's `authMethodsFor` hands them over. Every level shows the exact scope URLs it requests,
+ * before Google's own consent screen; anything but an explicit `write` answer signs in read-only.
  *
  * Three hidden fields are for a host to fill, never shown:
  * - `clientJson`, Google's downloaded client JSON, which a host may supply as this plugin's client;
@@ -190,7 +190,7 @@ export function signInForm(alias: string, account: ResolvedAccount, configured: 
 const text = (answer: Readonly<Record<string, unknown>>, key: string): string => {
   const value = answer[key]
   if (value === undefined || value === null) return ""
-  if (typeof value !== "string") throw new ColabError("INPUT_INVALID", `The sign-in form's ${key} answer is not text.`, { next: "Run /connect again and enter the OAuth client." })
+  if (typeof value !== "string") throw new ColabError("AUTH_CLIENT_INVALID", `The sign-in form's ${key} answer is not text.`, { next: "Run /connect again and enter the OAuth client." })
   return value.trim()
 }
 
@@ -199,7 +199,7 @@ function enteredClient(answer: Readonly<Record<string, unknown>>): OAuthClient |
   if (json) {
     const client = clientFromJson(json)
     if (!client) {
-      throw new ColabError("INPUT_INVALID", "The OAuth client JSON is not Google's downloaded client JSON.", {
+      throw new ColabError("AUTH_CLIENT_INVALID", "The OAuth client JSON is not Google's downloaded client JSON.", {
         next: 'Pass the file Google Cloud console downloads for the client: {"installed": …} for a Desktop app, or {"web": …} with redirect_uris for a Web application.',
       })
     }
@@ -209,12 +209,12 @@ function enteredClient(answer: Readonly<Record<string, unknown>>): OAuthClient |
   const clientSecret = text(answer, "clientSecret")
   if (!clientId && !clientSecret) return undefined
   if ((clientId && !isClientId(clientId)) || (clientSecret && !isClientSecret(clientSecret)) || !clientId || !clientSecret) {
-    throw new ColabError("INPUT_INVALID", "The OAuth client needs both a client ID (…apps.googleusercontent.com) and its secret, and both must be well formed.", {
+    throw new ColabError("AUTH_CLIENT_INVALID", "The OAuth client needs both a client ID (…apps.googleusercontent.com) and its secret, and both must be well formed.", {
       next: "Enter both from the same Desktop app OAuth client, or ask your administrator for oauthClient.",
     })
   }
   const client = desktopClient(clientId, clientSecret)
-  if (!client) throw new ColabError("INPUT_INVALID", "The OAuth client ID or secret is not well formed.", { next: "Enter both from the same Desktop app OAuth client." })
+  if (!client) throw new ColabError("AUTH_CLIENT_INVALID", "The OAuth client ID or secret is not well formed.", { next: "Enter both from the same Desktop app OAuth client." })
   return client
 }
 
@@ -244,9 +244,9 @@ export function readAnswer(answer: Readonly<Record<string, unknown>>, account: R
   const pasted = enteredClient(answer)
   const redirect = enteredRedirect(answer)
   const problem = redirect.redirectUri ? redirectProblem(redirect.redirectUri) : undefined
-  if (problem) throw new ColabError("INPUT_INVALID", `The sign-in redirect ${problem}.`, { next: "Set redirectUri to an absolute https URL, or leave it unset for a loopback redirect." })
+  if (problem) throw new ColabError("AUTH_REDIRECT_INVALID", `The sign-in redirect ${problem}.`, { next: "Set redirectUri to an absolute https URL, or leave it unset for a loopback redirect." })
   if (redirect.callbackPort !== undefined && (!Number.isInteger(redirect.callbackPort) || redirect.callbackPort < 1 || redirect.callbackPort > 65_535)) {
-    throw new ColabError("INPUT_INVALID", "The sign-in callbackPort is not a port from 1 to 65535.", { next: "Set callbackPort to the local port the redirect reaches, or leave it unset." })
+    throw new ColabError("AUTH_REDIRECT_INVALID", "The sign-in callbackPort is not a port from 1 to 65535.", { next: "Set callbackPort to the local port the redirect reaches, or leave it unset." })
   }
   const access: SignInLevel = answer["access"] === "write" ? "write" : "read"
   if (access === "write" && !offersWrite(account)) {
@@ -255,7 +255,7 @@ export function readAnswer(answer: Readonly<Record<string, unknown>>, account: R
     })
   }
   if (access === "write" && writeScopes(account).length > 0 && answer["confirmWrite"] !== true) {
-    throw new ColabError("INPUT_INVALID", "Write access was chosen without the acknowledgment.", {
+    throw new ColabError("AUTH_WRITE_UNCONFIRMED", "Write access was chosen without the acknowledgment.", {
       next: "Sign in again and confirm the write scopes, or choose Read-only.",
     })
   }

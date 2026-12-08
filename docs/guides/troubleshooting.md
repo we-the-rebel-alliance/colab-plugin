@@ -68,5 +68,8 @@ the path is outside the project and the allowed roots, or a symbolic link escape
 
 `AUTH_CLIENT_INVALID` means the form has only half the client, a value in the wrong format, or a JSON that is not
 Google's downloaded client JSON. Enter both the client id and the secret of the same Desktop app client.
-`AUTH_REDIRECT_MISMATCH` means Google would refuse the redirect: use a Web application client that lists it, or leave
-`redirectUri` unset for a Desktop app client.
+`AUTH_REDIRECT_INVALID` means `redirectUri` or `callbackPort` is not usable as given; set an absolute https URL and a
+port, or leave both unset for a loopback redirect. `AUTH_REDIRECT_MISMATCH` means Google would refuse the redirect: use
+a Web application client that lists it, or leave `redirectUri` unset for a Desktop app client.
+`AUTH_WRITE_UNCONFIRMED` means Read and write was chosen without confirming the write scopes; sign in again and confirm
+them, or choose Read-only.

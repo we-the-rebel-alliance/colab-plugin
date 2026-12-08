@@ -111,7 +111,7 @@ async function failureOf(response: Response): Promise<ColabError> {
     return new ColabError("API_DISABLED", detail, { next: `Enable the Drive API in the project: ${ENABLE_DRIVE}.` })
   }
   if (response.status === 403 && reason === "domainPolicy") {
-    return new ColabError("PERMISSION_DENIED", detail, { next: "Ask the Workspace admin to allow this OAuth client (docs/auth.md)." })
+    return new ColabError("PERMISSION_DENIED", detail, { next: "Ask the Workspace admin to allow this OAuth client." })
   }
   if (response.status === 403 && reason === "storageQuotaExceeded") {
     return new ColabError("PERMISSION_DENIED", detail, { next: "Free space in the account's Drive, or push with another account." })

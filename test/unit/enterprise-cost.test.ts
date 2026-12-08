@@ -4,7 +4,7 @@
  * schedule's worst case per run and per month.
  *
  * Prices come from Google's Colab Enterprise pricing page (us-central1, on-demand, fetched 2026-11-17) and the
- * machine shapes from Compute Engine machine types; src/enterprise/prices.ts holds both citations.
+ * machine shapes from Compute Engine machine types; src/provider/enterprise/prices.ts holds both citations.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"

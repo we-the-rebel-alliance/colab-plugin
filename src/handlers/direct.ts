@@ -247,7 +247,7 @@ async function draftDownload(input: Record<string, unknown>, deps: Deps, ctx: Ha
 /** `pause`: the schedule and the state a pause acts on. */
 async function draftPause(input: Record<string, unknown>, deps: Deps, ctx: HandlerContext): Promise<Draft> {
   const parsed = inputOf("pause", input, ctx.account.alias) as { schedule: string }
-  const id = await scheduleIdOf(deps, ctx, parsed.schedule)
+  const id = await scheduleIdOf(ctx, parsed.schedule)
   const schedule = await deps.vertex.getSchedule(ctx.account.alias, id, ctx.call.signal)
   return {
     preview: { schedule: id, state: schedule?.state ?? "unknown", trust: "untrusted" },
@@ -273,7 +273,7 @@ async function draftCleanup(input: Record<string, unknown>, deps: Deps, ctx: Han
 }
 
 /** The full schedule name a schedule id names on this account. */
-async function scheduleIdOf(_deps: Deps, ctx: HandlerContext, schedule: string): Promise<string> {
+async function scheduleIdOf(ctx: HandlerContext, schedule: string): Promise<string> {
   if (schedule.includes("/")) return schedule
   return `projects/${ctx.account.project}/locations/${ctx.account.region}/schedules/${schedule}`
 }
@@ -299,7 +299,7 @@ function answerOf(draft: Draft, tool: DirectTool): Record<string, unknown> {
   }
 }
 
-/** What each change does, in the plugin's own words; `cleanup` is not one of the twenty provider tools. */
+/** What each change does, in the plugin's own words; `cleanup` is not one of the plan actions, so it has its own text. */
 const DESCRIPTION: Readonly<Record<DirectTool, string>> = {
   edit: CONTRACTS.edit.description,
   run: CONTRACTS.run.description,

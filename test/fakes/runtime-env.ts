@@ -53,14 +53,6 @@ export interface RuntimeFixtureInput {
   readonly leasePid?: number
 }
 
-export const CLEAN_CALIBRATION_FIXTURE = {
-  hiddenPathsVisible: false,
-  baselineConnections: {},
-  probeKernel: { id: "kernel-probe", executionCount: 1, startMs: 10, rttMs: 5 },
-  snippetVersion: "fixture",
-  at: "2026-11-17T09:00:00.000Z",
-}
-
 export async function createRuntimeFixture(input: RuntimeFixtureInput = {}): Promise<RuntimeFixture> {
   const jupyter = await createFakeJupyter({
     token: invented("proxy-token-", "1"),

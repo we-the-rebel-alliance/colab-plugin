@@ -2,7 +2,7 @@
 // Drive half of L8/L8b: pull refuses over local edits, the four sync states, pushOutputs strips by default (Q10), the
 // secret note comes first in a preview, the replaced revision is pinned and the 200 cap reports REVISION_PIN_SKIPPED,
 // and a commit re-reads the local hash, the Drive head and the sync record.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"

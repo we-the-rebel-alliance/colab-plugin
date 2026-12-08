@@ -1,5 +1,5 @@
 /**
- * The plugin entry: one `register` call wires all 24 methods through the contract's doors, the accounts module holds
+ * The plugin entry: one `register` call wires all 39 methods through the contract's doors, the accounts module holds
  * one Agent Platform MCP server per alias, and the commands and skills stay outside the manifest.
  */
 import { realpath } from "node:fs/promises"

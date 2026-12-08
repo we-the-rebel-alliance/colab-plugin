@@ -3,7 +3,7 @@
  * rich status `usage` and `/colab` read.
  */
 import type { Deps, PortEnv } from "../index.js"
-import type { Budget, Prices, Release } from "../ports.js"
+import type { Budget, Prices } from "../ports.js"
 import type { ToolHandlers } from "../types.js"
 import { createAutomationLoop, ledgerBase } from "./automation.js"
 import { createBudget as budgetFrom } from "./budget.js"

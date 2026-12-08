@@ -19,11 +19,11 @@ person. Without either, the plan is refused with `RUN_IDENTITY_REQUIRED`.
 An interactive account's jobs, schedules, runtime templates and runtimes are read by Google Cloud's Agent Platform MCP
 server, which the plugin registers once per alias. The manifest's `mcp:` methods pass the server's own tools through:
 
-- `notebook_execution_list_jobs` and `notebook_execution_get_job`;
-- `list_notebook_execution_schedules` and `get_notebook_execution_schedule`;
-- `colab_enterprise_list_notebook_runtime_templates`, `colab_enterprise_list_notebook_runtimes` and
-  `colab_enterprise_get_notebook_runtime`;
-- `get_operation`.
+- `mcp:notebook_execution_list_jobs` and `mcp:notebook_execution_get_job`;
+- `mcp:list_notebook_execution_schedules` and `mcp:get_notebook_execution_schedule`;
+- `mcp:colab_enterprise_list_notebook_runtime_templates`, `mcp:colab_enterprise_list_notebook_runtimes` and
+  `mcp:colab_enterprise_get_notebook_runtime`;
+- `mcp:get_operation`.
 
 The plugin's own copies of those reads refuse with `MCP_HANDOFF` and name the tool. The plugin keeps its plans, cost
 view and sources because the server offers no preview, cost or cursor, and every create, update and delete stays the

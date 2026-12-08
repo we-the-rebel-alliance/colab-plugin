@@ -24,7 +24,7 @@ async function runtimeOf(ctx: HandlerContext, id: string): Promise<RuntimeRecord
   const record = await ctx.deps.ledger.getRuntime(id)
   if (!record || record.account !== ctx.account.alias) throw new ColabError("NOT_FOUND", "The run's runtime is not in the plugin's ledger.")
   if (record.state === "released" || record.state === "gone") throw new ColabError("RUNTIME_GONE")
-  return ours(record, ctx.account.alias, id).record
+  return ours(record, ctx.account.alias).record
 }
 
 export const cancel: ToolHandler<"cancel"> = {

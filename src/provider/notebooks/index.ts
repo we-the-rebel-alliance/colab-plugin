@@ -1,6 +1,6 @@
-// Package C, Notebooks (docs/v1-design.md, File ownership): the nbformat model, colab_notebook, colab_edit,
-// colab_find, the Drive pull (DriveSync) and the drive.create / drive.update / drive.trash plans with sync records,
-// the foreign-origin warning, pushOutputs and the source secret screen.
+// Package C, Notebooks: the nbformat model, notebook, edit, find, the Drive pull (DriveSync) and the
+// drive.create / drive.update / drive.trash plans with sync records, the foreign-origin warning, pushOutputs and the
+// source secret screen.
 import type { PortEnv } from "../index.js"
 import type { DriveApi, DriveSync, NotebookStore } from "../ports.js"
 import type { PlanHandlers, ToolHandlers } from "../types.js"

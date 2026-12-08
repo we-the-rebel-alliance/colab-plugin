@@ -3,7 +3,7 @@
  * `requestId` join. Google's answers become the plugin's codes here and nowhere else.
  *
  * Every request goes to the service root named in the discovery module's API origin with the access token A hands out for the account's
- * access level; the shapes are the ones `src/runtime/discovery.ts` pins. 429 and 5xx are retried with jittered backoff
+ * access level; the shapes are the ones `src/provider/runtime/discovery.ts` pins. 429 and 5xx are retried with jittered backoff
  * on idempotent calls only — reads, deletes, and a create carrying the plan's `requestId` (AIP-155) — and then answer
  * RATE_LIMITED (with `retryAfterSec`) or UNAVAILABLE. No message this file builds contains a token, a URL, or Google's
  * text unscrubbed.
@@ -12,7 +12,7 @@ import { ColabError } from "../../domain/errors.js"
 import type { PortEnv } from "../index.js"
 import type { ColabApi, ColabRuntime, ConnectionInfo, RuntimeSpecKey, SubscriptionTier } from "../ports.js"
 import { redact, shortReason } from "../../redact.js"
-import { COLAB_API_ORIGIN, COLAB_API_PATHS, COLAB_DISCOVERY_REVISION, COLAB_OPERATION_PATHS, COLAB_OPERATION_WAIT_TIMEOUT, COLAB_READ_SCOPE, COLAB_SCOPE } from "./discovery.js"
+import { COLAB_API_ORIGIN, COLAB_API_PATHS, COLAB_OPERATION_PATHS, COLAB_OPERATION_WAIT_TIMEOUT, COLAB_READ_SCOPE, COLAB_SCOPE } from "./discovery.js"
 
 /** The retry schedule for idempotent calls; a test passes zero delays. */
 const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [400, 1_200]
@@ -300,6 +300,3 @@ export function createColabApi(env: PortEnv, overrides: ColabApiOptions = {}): C
   }
   return api
 }
-
-/** The discovery revision this client is written against; the drift workflow compares it with the live one. */
-export const PINNED_DISCOVERY_REVISION = COLAB_DISCOVERY_REVISION

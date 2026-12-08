@@ -8,7 +8,6 @@
  * server path, and the plugin refuses anything that could escape `/content` by accident.
  */
 import { createHash, randomBytes } from "node:crypto"
-import { createReadStream } from "node:fs"
 import { lstat, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises"
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
 import { ColabError } from "../../domain/errors.js"
@@ -62,11 +61,6 @@ export async function resolveLocal(path: string, options: LocalOptions): Promise
   if (root === undefined) refused(`The path "${redact(path)}" is outside the project and its allowed roots.`)
   await refuseSymlinks(root, absolute)
   return { absolute, relative: under(project, absolute) ? relative(project, absolute) : absolute, insideProject: under(project, absolute) }
-}
-
-/** True when the path is the project or inside it, without touching the filesystem. */
-export function insideProject(directory: string, path: string): boolean {
-  return under(projectOf(directory), normalize(isAbsolute(path) ? path : resolve(projectOf(directory), path)))
 }
 
 /** What a resolved local path is: the upload decides between one file and a folder without guessing from an error. */
@@ -166,12 +160,6 @@ export async function writeStream(absolute: string, chunks: AsyncIterable<Uint8A
     throw error
   }
   return { path: absolute, bytes, sha256: hash.digest("hex") }
-}
-
-/** A local file as an async iterable of at most `slice` bytes, so a large upload is never held twice in memory. */
-export async function* chunksOf(absolute: string, slice = 1024 * 1024): AsyncIterable<Uint8Array> {
-  const stream = createReadStream(absolute, { highWaterMark: slice })
-  for await (const chunk of stream) yield new Uint8Array(chunk as Buffer)
 }
 
 /** A runtime path: absolute, no NUL, no `.` or `..` segment, no backslash. */

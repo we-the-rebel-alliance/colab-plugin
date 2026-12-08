@@ -1,11 +1,11 @@
 /**
- * The `Auth` port (src/ports.ts): one account's credential, per mode.
+ * The `Auth` port (src/provider/ports.ts): one account's credential, per mode.
  *
  * - `interactive`: the credential OpenCode stores for `colab-<alias>`, refreshed when it is about to expire, with the
  *   stored grant checked against the scopes the call needs before any request leaves the machine.
  * - `adc`: an Enterprise account's Application Default Credentials, impersonating `impersonate` when set (design §4).
  * - `token`: the value of the environment variable `tokenEnv`; no refresh, and nothing proves whose token it is, so
- *   `identity()` is undefined for it (src/ports.ts).
+ *   `identity()` is undefined for it (src/provider/ports.ts).
  *
  * No token, refresh token or client secret is logged, returned in an error or put in an event; messages are built from
  * codes and account aliases, and every unexpected text goes through `redact`.
@@ -23,7 +23,7 @@ import { adcIdentity, adcToken, isManagedHost, type AdcEnvironment, type AdcToke
 export interface GoogleAuthEnvironment extends AdcEnvironment {
   readonly options: Options
   readonly clock: Clock
-  /** A test's host; production attaches it in `registerAuth` (`host.ts`). */
+  /** A test's host; production attaches it through `attachAuthHost` (`host.ts`). */
   readonly host?: AuthHost
   /** alias → the integration that holds its sign-in: the Agent Platform server's integration, once the host has made it. */
   readonly integrationIDs?: ReadonlyMap<string, string>

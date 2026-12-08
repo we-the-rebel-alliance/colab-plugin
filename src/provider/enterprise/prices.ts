@@ -241,14 +241,6 @@ export function priceOf(input: PriceInput): Price | undefined {
   return price
 }
 
-/** A machine's $/h for the table listing, with its included or attachable accelerator verdict. */
-export function machineRows(rates: Readonly<Record<string, number>> = {}, region: string = PRICES_REGION): readonly { readonly machine: string; readonly usdPerHour?: number; readonly vCpu: number; readonly ramGib: number }[] {
-  return Object.keys(MACHINES).map((machine) => {
-    const price = priceOf({ machine, rates, region })
-    return { machine, vCpu: MACHINES[machine]!.vCpu, ramGib: MACHINES[machine]!.ramGib, ...(price ? { usdPerHour: price.usdPerHour } : {}) }
-  })
-}
-
 /** `0.22` for a preview: two decimals, never a long float. */
 export const usd = (value: number | undefined) => (value === undefined ? undefined : Number(value.toFixed(2)))
 

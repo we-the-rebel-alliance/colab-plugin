@@ -38,7 +38,7 @@ const invalid = (detail: string) =>
   new ColabError("INPUT_INVALID", `The cron expression is not valid: ${detail}.`, { next: 'Use five unix-cron fields, such as "0 9 * * 1-5", with an optional "CRON_TZ=<IANA zone>" prefix.' })
 
 /** `["1-5/2", "7"]` → numbers, or undefined when the field is a bare wildcard. */
-function parseField(field: string, min: number, max: number, names?: readonly string[], alias?: (value: number) => number): readonly number[] | undefined {
+function parseField(field: string, min: number, max: number, alias?: (value: number) => number): readonly number[] | undefined {
   if (field === "*") return undefined
   const values = new Set<number>()
   for (const part of field.split(",")) {
@@ -87,7 +87,7 @@ export function parseCron(text: string): Cron {
     daysOfMonth: parseField(dayOfMonth, 1, 31),
     months: parseField(named(month, MONTHS, 1), 1, 12),
     // 0 and 7 are both Sunday in unix cron; the API's own examples use names too.
-    daysOfWeek: parseField(named(dayOfWeek, WEEKDAYS, 0), 0, 7, WEEKDAYS, (value) => (value === 7 ? 0 : value)),
+    daysOfWeek: parseField(named(dayOfWeek, WEEKDAYS, 0), 0, 7, (value) => (value === 7 ? 0 : value)),
   }
 }
 

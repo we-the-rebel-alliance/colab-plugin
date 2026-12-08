@@ -48,13 +48,6 @@ export const PROFILE_SCHEMA = {
   additionalProperties: false,
 } as const
 
-/** One status row per alias, in the order the options name them. */
-export interface AccountSignal {
-  readonly state: "ready" | "needs_sign_in" | "error"
-  readonly owner?: { readonly id: string; readonly label: string }
-  readonly reason?: string
-}
-
 /** The part of `ctx.integration.transform`'s editor this module uses, so host types stay in setup. */
 interface IntegrationEditor {
   get(id: string): { readonly id: string; name: string } | undefined
@@ -262,8 +255,5 @@ export function accountsFor(manifest: Manifest, rawOptions: Readonly<Record<stri
   if (!plan.ok) return []
   return loadOptions(rawOptions).accounts.filter((account) => plan.value.accounts.some((entry) => entry.alias === account.alias))
 }
-
-/** The base server name an alias uses: `colab` for default, `colab-<alias>` otherwise. */
-export const integrationIDFor = (alias: string): string => accountName(PLUGIN_NAME, alias)
 
 export type { AuthHost, HostConnection, HostCredential }

@@ -1,9 +1,9 @@
 /**
  * The Enterprise branches of package D's tools (design §6, §9.4): `colab_execution({ job })`, `colab_cancel({ job })` and
- * `colab_download({ gcs })`, behind the `EnterpriseRuns` seam in `src/ports.ts`.
+ * `colab_download({ gcs })`, behind the `EnterpriseRuns` seam in `src/provider/ports.ts`.
  *
  * A job is polled with `notebookExecutionJobs.get`; when it finishes, its result notebook is read from its own output
- * folder and captured like a consumer run (src/enterprise/capture.ts). Cancel goes through the create LRO's
+ * folder and captured like a consumer run (src/provider/enterprise/capture.ts). Cancel goes through the create LRO's
  * `operations.cancel` — the job resource has no cancel method (Vertex v1 discovery revision 20261107; design §9.4, L11).
  * The LRO is found in this process's map, then the ledger's `RunRecord.operation` (which survives a restart), then
  * `notebookExecutionJobs.operations.list`; a job with none of those is `JOB_UNCANCELLABLE` with what remains.
@@ -173,8 +173,12 @@ export async function confirmJobCreate(env: { readonly ledger: Ledger; readonly 
   })
 }
 
-/** A create that definitively did not land: settle its record so it no longer blocks anything. */
-export async function abandonJobCreate(env: { readonly ledger: Ledger; readonly clock: { now(): Date } }, account: string, jobId: string, code: ErrorCode): Promise<void> {
+/**
+ * A create that definitively did not land: settle its record so it no longer blocks anything. The account is in the
+ * signature with its two siblings, `openJobCreate` and `confirmJobCreate`, so a caller passes the same three leads to
+ * each; this one reads the record it already wrote.
+ */
+export async function abandonJobCreate(env: { readonly ledger: Ledger; readonly clock: { now(): Date } }, _account: string, jobId: string, code: ErrorCode): Promise<void> {
   const existing = await env.ledger.getRun(jobId)
   if (!existing) return
   const { errorCode: _drop, endedAt: _old, ...rest } = existing

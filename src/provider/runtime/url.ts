@@ -69,6 +69,3 @@ export function runtimeUrl(base: URL, path: string): URL {
 
 /** The REST path for a runtime file: `content/x.csv` for `/content/x.csv`, as Jupyter Server documents paths. */
 export const runtimePath = (path: string) => path.replace(/^\/+/, "")
-
-/** The reverse: an absolute path on the runtime, as a tool result shows it. */
-export const absolutePath = (path: string) => (path.startsWith("/") ? path : `/${path}`)

@@ -8,7 +8,7 @@
  *
  * Everything here reads the ledger and options only: no network, no token.
  */
-import type { Ledger, Prices, RunRecord, RuntimeRecord } from "../ports.js"
+import type { Prices, RunRecord, RuntimeRecord } from "../ports.js"
 
 /** One record's share of a time window, in hours; a released record stops at its release. */
 export function runtimeHoursBetween(record: Pick<RuntimeRecord, "createdAt" | "releasedAt">, from: Date, to: Date): number {

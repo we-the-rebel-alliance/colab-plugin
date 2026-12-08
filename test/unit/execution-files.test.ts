@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, describe, expect, it } from "vitest"
-import { OPERATIONS } from "../../src/domain/actions.js"
 import type { PortEnv } from "../../src/provider/index.js"
 import { loadOptions } from "../../src/options.js"
 import { createColabApi } from "../../src/provider/runtime/api.js"
