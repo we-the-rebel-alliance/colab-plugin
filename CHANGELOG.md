@@ -17,20 +17,30 @@ change other than the specific error codes named below.
   `PINNED_DISCOVERY_REVISION`, `PROXY_TOKEN_HEADER`, `GCLOUD_GCE_FILE`, `absolutePath`, `ENTERPRISE_NARROW_SCOPES` and
   the `Scope` type, the two unused `insideProject` helpers, the unused
   `resolveNotebookPath`/`assertNotebookPathSyntax`/`NotebookTarget` path pair, `AccountSignal`, `ReleasePorts`,
-  `RUNS_ID` and `RUNTIMES_ID`, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`,
-  `FAKE_CREDENTIAL_FILES`, `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`). Every unused import, local and
-  parameter that `tsc --noUnusedLocals --noUnusedParameters` reports is gone, so that command is now clean.
+  `RUNS_ID` and `RUNTIMES_ID`, `reasonOf`, `chunksOf` (with its `createReadStream` import), `seconds` and the unused
+  `UNVERIFIED` fake, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`, `FAKE_CREDENTIAL_FILES`,
+  `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`). Every unused import, local and parameter that
+  `tsc --noUnusedLocals --noUnusedParameters` reports is gone, including the two `_`-prefixed dead parameters, so that
+  command is now clean.
+- **Stale internal pointers:** every comment that named a `src/` module at its old path (`src/ports.ts`,
+  `src/deps.ts`, `src/ledger/store.ts`, `src/runtime/`, `src/enterprise/` and the removed `src/stub.ts`) now names the
+  real one, and a guard holds it.
 - **Error codes:** the four sign-in codes `AUTH_CLIENT_INVALID`, `AUTH_REDIRECT_INVALID`, `AUTH_REDIRECT_MISMATCH` and
   `AUTH_WRITE_UNCONFIRMED` were defined and documented but the sign-in form raised `INPUT_INVALID` instead; it now
-  raises them, so a person's message names what actually went wrong. `SHARE_UNSUPPORTED` is raised for `share` and
-  `drive.share`, which the refused-actions table already named. `STATUS_UNAVAILABLE` and `PLAN_CALLER_MISMATCH`, which
-  no code could reach, are removed with their rows.
-- **Bundle:** `dist/index.js` is rebuilt, 835 641 to 835 403 bytes.
+  raises them, so a person's message names what actually went wrong. `share` and `drive.share`, which the
+  refused-actions table already named, answer `SHARE_UNSUPPORTED` in the table's own words instead of the generic
+  "never plans" text. `STATUS_UNAVAILABLE` and `PLAN_CALLER_MISMATCH`, which no code could reach, are removed with
+  their rows.
+- **Bundle:** `dist/index.js` is rebuilt, 836 571 bytes on 0.0.4 to 835 394 bytes on this commit.
 - **Tests:** new cases in `test/unit/repository-style.test.ts`: no tracked file may name a `docs/` path that does not
-  exist (fails on master with fourteen dangling references), every tool the prose pages name must be a declared `mcp:`
-  method with its prefix (fails on master, where the names are bare), every code row in `docs/reference/errors.md` must be
-  defined in the table, no page may name an OpenCode release the manifest does not test (checked by stripping a range
-  such as `>=2.4.1 <2.5.0` first), and every install tag on every page must equal `package.json`'s version.
+  exist (fails on master with fourteen dangling references), no comment may name a `src/` path that does not exist
+  (fails on master with eight findings), every tool the prose pages name must be a declared `mcp:` method with its
+  prefix (fails on master, where the names are bare), every code row in `docs/reference/errors.md` must be defined in the
+  table, no page may name an OpenCode release the manifest does not test (checked by stripping a range such as
+  `>=2.4.1 <2.5.0` first), and every install tag on every page must equal `package.json`'s version. In
+  `test/unit/plans.test.ts` a refused action must answer the table's wording (fails on master), and in
+  `test/unit/auth-register.test.ts` a Web client whose redirect does not match must answer `AUTH_REDIRECT_MISMATCH`
+  (also fails on master).
 ## 0.0.4 (2026-12-08)
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

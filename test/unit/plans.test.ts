@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { deleteHandler, planDeleteHandler, planWriteHandler, writeHandler } from "../../src/handlers/plan.js"
+import { ERRORS } from "../../src/domain/errors.js"
 import type { RuntimeRecord } from "../../src/provider/ports.js"
 import { fakeDeps } from "../fakes/index.js"
 
@@ -90,14 +91,19 @@ describe("plan and commit", () => {
     })
   })
 
-  test("an action the plugin never plans answers its own code, not a generic bad input", async () => {
+  test("a refused action answers the error table's own words for it, not a generic bad input", async () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
-    // `share` and `iam.set` are the two shapes the refused table names; the refusal names the action and the alternatives.
-    await expect(planWriteHandler(deps).run({ action: "share", params: {} }, call("work").call)).rejects.toMatchObject({
-      refusal: { code: "INPUT_INVALID", message: expect.stringContaining("never plans share") },
-    })
-    await expect(planWriteHandler(deps).run({ action: "iam.set", params: {} }, call("work").call)).rejects.toMatchObject({
-      refusal: { code: "INPUT_INVALID", message: expect.stringContaining("never plans iam.set") },
-    })
+    // `share` and `iam.set` are the two shapes the refused table names; each answers its own code and meaning.
+    const share = await planWriteHandler(deps)
+      .run({ action: "share", params: {} }, call("work").call)
+      .catch((error: unknown) => error)
+    expect(share).toMatchObject({ refusal: { code: "INPUT_INVALID" } })
+    expect((share as { refusal: { what: string; next: string } }).refusal.what).toBe(ERRORS.SHARE_UNSUPPORTED.meaning.replace(/\.$/, ""))
+    expect((share as { refusal: { next: string } }).refusal.next).toContain(ERRORS.SHARE_UNSUPPORTED.next.replace(/\.$/, ""))
+    expect((share as { refusal: { what: string } }).refusal.what).not.toContain("never plans")
+    const unsupported = await planWriteHandler(deps)
+      .run({ action: "iam.set", params: {} }, call("work").call)
+      .catch((error: unknown) => error)
+    expect((unsupported as { refusal: { what: string } }).refusal.what).toBe(ERRORS.ACTION_UNSUPPORTED.meaning.replace(/\.$/, ""))
   })
 })

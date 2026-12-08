@@ -22,7 +22,7 @@ function setup(raw: unknown = {}, host = new FakeAuthHost(), http = new FakeHttp
 
 const signal = () => new AbortController().signal
 
-describe("the Auth port (design §4, src/ports.ts)", () => {
+describe("the Auth port (design §4, src/provider/ports.ts)", () => {
   it("§15.1 auth — an interactive account's token is the host credential's, with no Google call", async () => {
     const { host, http, auth } = setup()
     host.credentials.set("colab", storedCredential({ now: NOW.getTime(), accessToken: invented("ya29.", "stored") }))

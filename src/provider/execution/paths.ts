@@ -8,7 +8,6 @@
  * server path, and the plugin refuses anything that could escape `/content` by accident.
  */
 import { createHash, randomBytes } from "node:crypto"
-import { createReadStream } from "node:fs"
 import { lstat, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises"
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
 import { ColabError } from "../../domain/errors.js"
@@ -161,12 +160,6 @@ export async function writeStream(absolute: string, chunks: AsyncIterable<Uint8A
     throw error
   }
   return { path: absolute, bytes, sha256: hash.digest("hex") }
-}
-
-/** A local file as an async iterable of at most `slice` bytes, so a large upload is never held twice in memory. */
-export async function* chunksOf(absolute: string, slice = 1024 * 1024): AsyncIterable<Uint8Array> {
-  const stream = createReadStream(absolute, { highWaterMark: slice })
-  for await (const chunk of stream) yield new Uint8Array(chunk as Buffer)
 }
 
 /** A runtime path: absolute, no NUL, no `.` or `..` segment, no backslash. */

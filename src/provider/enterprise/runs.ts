@@ -1,9 +1,9 @@
 /**
  * The Enterprise branches of package D's tools (design §6, §9.4): `colab_execution({ job })`, `colab_cancel({ job })` and
- * `colab_download({ gcs })`, behind the `EnterpriseRuns` seam in `src/ports.ts`.
+ * `colab_download({ gcs })`, behind the `EnterpriseRuns` seam in `src/provider/ports.ts`.
  *
  * A job is polled with `notebookExecutionJobs.get`; when it finishes, its result notebook is read from its own output
- * folder and captured like a consumer run (src/enterprise/capture.ts). Cancel goes through the create LRO's
+ * folder and captured like a consumer run (src/provider/enterprise/capture.ts). Cancel goes through the create LRO's
  * `operations.cancel` — the job resource has no cancel method (Vertex v1 discovery revision 20261107; design §9.4, L11).
  * The LRO is found in this process's map, then the ledger's `RunRecord.operation` (which survives a restart), then
  * `notebookExecutionJobs.operations.list`; a job with none of those is `JOB_UNCANCELLABLE` with what remains.

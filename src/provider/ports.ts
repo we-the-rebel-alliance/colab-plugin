@@ -428,7 +428,7 @@ export interface LedgerEvent {
 
 /**
  * `$XDG_STATE_HOME/colab/ledger/`: one JSON file per runtime and per run, written copy-on-write (temp, then
- * rename), plus `events.jsonl`, under a cross-process lock, pruned after `ledgerDays` (src/ledger/store.ts).
+ * rename), plus `events.jsonl`, under a cross-process lock, pruned after `ledgerDays` (src/provider/ledger/store.ts).
  */
 export interface Ledger {
   putRuntime(record: RuntimeRecord): Promise<void>
@@ -493,8 +493,7 @@ export interface EnterpriseRuns {
 
 /**
  * Package F: the opt-in budgets (design §8.5). E calls it at preview and commit of `job.create`, `schedule.create` and
- * `schedule.resume`, D at `runtime.create`: `refuse` → BUDGET_REACHED, `warn` → the BUDGET_WARN warning. Until F
- * lands, Day 0's stub answers `ok` (src/stub.ts).
+ * `schedule.resume`, D at `runtime.create`: `refuse` → BUDGET_REACHED, `warn` → the BUDGET_WARN warning.
  */
 export interface Budget {
   check(

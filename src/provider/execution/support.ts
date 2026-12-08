@@ -134,5 +134,3 @@ export function shownPath(path: string, directory: string): string {
   const root = directory.endsWith("/") ? directory : `${directory}/`
   return path.startsWith(root) ? path.slice(root.length) : path
 }
-
-export const seconds = (ms: number) => Math.max(0, Math.round(ms / 100) / 10)

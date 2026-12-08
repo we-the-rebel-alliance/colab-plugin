@@ -67,6 +67,20 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
+  it("§15.1 auth — a Web client whose registered redirect does not match is refused with AUTH_REDIRECT_MISMATCH", async () => {
+    // A Web application client lists its redirect URIs, and Google matches them exactly, so a different one never opens a
+    // listener: authorize refuses before Google is asked.
+    const desktop = { clientId, clientSecret }
+    const web = JSON.stringify({ web: { client_id: desktop.clientId, client_secret: desktop.clientSecret, redirect_uris: ["https://registered.example/oauth/return"] } })
+    const { ctx, result } = await registered({ oauthClient: web })
+    try {
+      const authorize = ctx.integrations.get("colab")!.method!.authorize
+      await expect(authorize({ access: "read", redirectUri: "https://other.example/oauth/return", callbackPort: 8080 })).rejects.toMatchObject({ code: "AUTH_REDIRECT_MISMATCH" })
+    } finally {
+      await result.detach()
+    }
+  })
+
   it("§15.1 auth — the plugin's configured client wins, and the sign-in's URL carries its ID and the level's scopes", async () => {
     const { ctx, result } = await registered({ oauthClient: `${clientId}:${clientSecret}` })
     try {

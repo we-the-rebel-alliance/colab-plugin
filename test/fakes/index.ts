@@ -555,7 +555,7 @@ export class FakeNotebookStore implements NotebookStore {
 
 // ── Ledger ──────────────────────────────────────────────────────────────
 
-/** The ledger's contract in memory; the file ledger (src/ledger/store.ts) passes the same unit tests. */
+/** The ledger's contract in memory; the file ledger (src/provider/ledger/store.ts) passes the same unit tests. */
 export class MemoryLedger implements Ledger {
   runtimes = new Map<string, RuntimeRecord>()
   runs = new Map<string, RunRecord>()

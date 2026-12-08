@@ -30,7 +30,7 @@ import type { RuntimePorts } from "../runtime/index.js"
 /** How far a `/content/outputs/**` walk goes, and how many files it takes: past either, the harvest fails, never skips. */
 const MAX_DEPTH = 8
 const MAX_ENTRIES = 500
-/** The lease package B writes is stale after two minutes without a heartbeat (src/runtime/lease.ts). */
+/** The lease package B writes is stale after two minutes without a heartbeat (src/provider/runtime/lease.ts). */
 const LEASE_STALE_MS = 120_000
 
 export interface Harvested {

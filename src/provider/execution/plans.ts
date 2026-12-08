@@ -55,7 +55,7 @@ async function createFacts(spec: RuntimeSpecKey, ctx: HandlerContext, read: bool
 }
 
 /** The budget check at both steps (design §8.5): `refuse` stops the plan, `warn` becomes BUDGET_WARN. */
-async function budgetVerdict(ctx: HandlerContext, _spec: RuntimeSpecKey): Promise<{ readonly verdict: "ok" | "warn" | "refuse"; readonly warnings: WarningCode[] }> {
+async function budgetVerdict(ctx: HandlerContext): Promise<{ readonly verdict: "ok" | "warn" | "refuse"; readonly warnings: WarningCode[] }> {
   const answer = await ctx.deps.budget.check(ctx.account.alias, { action: "runtime.create", runtimeHours: ctx.deps.options.maxRuntimeHours }, ctx.call.signal)
   if (answer.verdict === "refuse") throw new ColabError("BUDGET_REACHED", "The account's runtime-hours budget is spent, so this plan makes no runtime.", { next: "Wait for the daily reset, or raise the account's budget." })
   return { verdict: answer.verdict, warnings: answer.verdict === "warn" ? ["BUDGET_WARN"] : [] }
@@ -68,7 +68,7 @@ const CREATE: PlanHandler<"runtime.create"> = {
     if (!allowed(spec, ctx)) throw new ColabError("ACCELERATOR_NOT_ALLOWED", `${spec.accelerator} is not in the plugin's accelerators (${ctx.deps.options.accelerators.join(", ")}).`, { next: "Pick an allowed spec; the person may add the accelerator." })
     const facts = await createFacts(spec, ctx, true)
     if (!facts.eligible) throw new ColabError("SPEC_NOT_ELIGIBLE", facts.verdict)
-    const budget = await budgetVerdict(ctx, spec)
+    const budget = await budgetVerdict(ctx)
     const running = facts.ours.filter((record) => record.state === "ready")
     if (running.length >= ctx.deps.options.maxRuntimes) {
       throw new ColabError("RUNTIME_CAP", `The plugin already runs ${running.length} runtime(s) of its own, its maxRuntimes.`, { next: `Reuse ${running[0]!.id}, or release one by plan.` })
@@ -112,7 +112,7 @@ const CREATE: PlanHandler<"runtime.create"> = {
     }
     const facts = await createFacts(payload.spec, ctx, false)
     const running = facts.ours.filter((record) => record.state === "ready")
-    const budget = await budgetVerdict(ctx, payload.spec)
+    const budget = await budgetVerdict(ctx)
     if (!facts.eligible || facts.tier !== plan.fingerprint.tier || running.map((record) => record.id).sort().join(",") !== plan.fingerprint.ours || budget.verdict !== plan.fingerprint.budget) {
       planChanged("The spec's eligibility, the tier, the runtimes of ours, or the budget check differs from the preview.")
     }

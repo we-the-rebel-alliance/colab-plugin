@@ -231,6 +231,18 @@ describe("the repository style", () => {
     expect(bare).toEqual([])
   })
 
+  test("no comment names a src/ path that does not exist", () => {
+    // A comment like `(src/provider/ports.ts)` is a pointer a reader follows; a module that moved is a dead pointer, so
+    // the path must resolve from the repository root.
+    const dangling: string[] = []
+    for (const file of [...sources("src"), ...sources("test"), ...sources("scripts")]) {
+      for (const match of read(file).matchAll(/(?<![A-Za-z0-9_/.-])(src\/[A-Za-z0-9_/.-]+\.ts)/g)) {
+        if (!existsSync(join(ROOT, match[1]!))) dangling.push(`${file}: ${match[1]}`)
+      }
+    }
+    expect(dangling).toEqual([])
+  })
+
   test("every plugin code in docs/reference/errors.md is a defined code", () => {
     // The page lists the plugin's own codes by hand; a code the table no longer defines is a dead row a reader chases.
     const defined = new Set<string>()
