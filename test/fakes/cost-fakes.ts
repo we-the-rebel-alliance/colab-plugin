@@ -70,31 +70,3 @@ export class CostRuntime extends FakeRuntimeProtocol {
     }
   }
 }
-
-/** Records `ctx.session.synthetic` calls, as `/colab-cleanup` posts them. */
-export class RecordingSynthetic {
-  readonly posts: { readonly text: string; readonly description?: string; readonly metadata?: Record<string, unknown> }[] = []
-
-  readonly synthetic = async (input: { readonly text: string; readonly description?: string; readonly metadata?: Record<string, unknown> }) => {
-    this.posts.push({ text: input.text, ...(input.description !== undefined ? { description: input.description } : {}), ...(input.metadata !== undefined ? { metadata: input.metadata } : {}) })
-  }
-}
-
-export type RecordedAssert = {
-  readonly sessionID?: string
-  readonly action: string
-  readonly resources?: readonly string[]
-  readonly metadata?: Readonly<Record<string, unknown>>
-  readonly source?: unknown
-}
-
-/** Records every `ctx.permission.assert`, and can deny one. */
-export class RecordingAsserts {
-  readonly requests: RecordedAssert[] = []
-  deny: (request: RecordedAssert) => boolean = () => false
-
-  readonly assert = async (request: RecordedAssert) => {
-    this.requests.push(request)
-    if (this.deny(request)) throw new Error("the prompt was declined")
-  }
-}

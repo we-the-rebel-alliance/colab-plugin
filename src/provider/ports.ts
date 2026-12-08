@@ -1,7 +1,7 @@
 /**
  * The ports: every boundary a package builds against, so packages A–G build in parallel without editing each other's
- * files (docs/v1-design.md, File ownership). Types only. Each port has a fake in test/fakes/, and the tools receive
- * all of them through `Deps` (src/deps.ts), never by importing another package's module.
+ * files. Types only. Each port has a fake in test/fakes/, and the tools receive all of them through `Deps`
+ * (src/provider/index.ts), never by importing another package's module.
  *
  * External ports (the network): ColabApi, VertexApi, DriveApi, GcsApi, RuntimeProtocol; and Auth for credentials.
  * Local ports: Ledger, RunEvents, Clock.

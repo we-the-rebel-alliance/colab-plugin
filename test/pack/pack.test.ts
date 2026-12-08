@@ -59,7 +59,7 @@ function isolated(base: string): NodeJS.ProcessEnv {
 
 const PACKAGE = "@we-the-rebel-alliance/colab-plugin"
 
-/** The 29 effective tool ids of the v0.0.0 surface. */
+/** The 31 effective tool ids of the surface: 39 methods less the 8 pass-through `mcp:` reads. */
 const TOOL_IDS = [
   "colab_status",
   "colab_probe",

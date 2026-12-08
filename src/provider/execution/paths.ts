@@ -64,11 +64,6 @@ export async function resolveLocal(path: string, options: LocalOptions): Promise
   return { absolute, relative: under(project, absolute) ? relative(project, absolute) : absolute, insideProject: under(project, absolute) }
 }
 
-/** True when the path is the project or inside it, without touching the filesystem. */
-export function insideProject(directory: string, path: string): boolean {
-  return under(projectOf(directory), normalize(isAbsolute(path) ? path : resolve(projectOf(directory), path)))
-}
-
 /** What a resolved local path is: the upload decides between one file and a folder without guessing from an error. */
 export async function localKind(target: LocalTarget): Promise<"file" | "directory" | "other"> {
   const info = await lstat(target.absolute).catch((error: NodeJS.ErrnoException) => {

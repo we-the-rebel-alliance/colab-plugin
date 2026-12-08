@@ -46,16 +46,10 @@ The meanings below are the ones the message starts from; a raise site may give a
 |---|---|
 | `HOST_UNTESTED` | OpenCode is outside the supported range. |
 | `OPTIONS_INVALID` | A plugin option is unknown or has an invalid value. |
-| `SKILLS_INVALID` | A bundled skill is missing or malformed. |
 | `CANCELLED` | The call was stopped before it finished. |
 | `INPUT_INVALID` | The input does not fit the tool's schema. Nothing ran. |
 | `ACCOUNT_UNKNOWN` | The account alias is not configured. |
 | `ACCOUNT_REQUIRED` | More than one account is configured, none is named default, and the call named none. |
-| `NOT_RELEASED` | This install is not a tagged release, so the tool did not call Google. |
-| `EXECUTION_UNAVAILABLE` | This build edits local notebooks only. |
-| `EDIT_UNAVAILABLE` | This location cannot safely perform the requested notebook write. |
-| `RULES_NOT_ADDED` | The plugin's default permission rules could not be added, so Colab tools may run without asking. |
-| `TOOLS_NOT_REGISTERED` | The Colab tools could not be registered. |
 | `STATUS_UNAVAILABLE` | Colab status is unavailable right now. |
 | `LEDGER_UNAVAILABLE` | The plugin's run ledger could not be read or written, or its lock was not released in time. |
 | `RATE_LIMITED` | Google's quota refused the call after retries; `retryAfterSec` says when to retry. The Colab API quota is per client project, shared by every user of that client. |

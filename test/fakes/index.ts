@@ -1,8 +1,7 @@
 /**
- * In-memory fakes for every port in src/ports.ts, and a recording permission, so each package tests its handlers
- * without Google, a runtime or another package. This file is Day 0's and is not extended: a package that needs a
- * richer double (the loopback fakes of design §15.2) adds test/fakes/<package>-*.ts and subclasses or composes these
- * there (docs/v1-design.md, File ownership).
+ * In-memory fakes for every port in src/provider/ports.ts, and a recording permission, so each package tests its
+ * handlers without Google, a runtime or another package. A package that needs a richer double (the loopback fakes)
+ * adds test/fakes/<package>-*.ts and subclasses or composes these.
  *
  * Each fake keeps its state in plain fields a test can set and read, and records its calls.
  */

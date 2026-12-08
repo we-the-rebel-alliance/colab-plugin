@@ -19,14 +19,14 @@
  *
  * This is best effort by construction: the check shares the runtime with the agent's code, which keeps its own
  * environment and may act between probes. An ephemeral credential grant that leaves no trace in the runtime's
- * filesystem, mounts or gcloud config is **not observable** here (review H1); the guarantee's wording lives in
- * docs/v1-design.md, and this module claims nothing beyond observation.
+ * filesystem, mounts or gcloud config is **not observable** here (review H1), and this module claims nothing beyond
+ * observation.
  */
 import { createHash } from "node:crypto"
 import { ColabError } from "../../domain/errors.js"
 import type { PortEnv } from "../index.js"
 import type { AgentOnlyCheck, Calibration, KernelSession, ProbeFindings, ProbeVerdict, RuntimeTarget } from "../ports.js"
-import { CREDENTIAL_FILES, DRIVE_MOUNT_PATH, GCLOUD_CONFIG_DIR, GCLOUD_CONFIG_MARKER, HIDDEN_PATHS_PROBE } from "./discovery.js"
+import { CREDENTIAL_FILES, DRIVE_MOUNT_PATH, GCLOUD_CONFIG_MARKER, HIDDEN_PATHS_PROBE } from "./discovery.js"
 import { createOwnerLease, type OwnerLease } from "./lease.js"
 import { GCLOUD_GCE_MARKER, parseBaselineOutput, parseComparisonOutput, probeSnippet, PROBE_SNIPPET_VERSION, ProbeOutputError, type ProbeBaseline, type ProbeComparison } from "./probe.js"
 import type { RuntimeProtocolInternal } from "./protocol.js"
@@ -265,8 +265,5 @@ function refuseUnbounded(bounded: boolean): void {
 }
 
 const emptyFindings = (): ProbeFindings => ({ mounts: false, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 0, extraConnections: 0 })
-
-/** The gcloud config directory the probe baselines, for a caller that wants to name it (tests, status). */
-export const PROBE_CONFIG_DIR = GCLOUD_CONFIG_DIR
 
 export type { ProbeBaseline, ProbeComparison }

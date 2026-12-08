@@ -12,7 +12,7 @@ import { ColabError } from "../../domain/errors.js"
 import type { PortEnv } from "../index.js"
 import type { ColabApi, ColabRuntime, ConnectionInfo, RuntimeSpecKey, SubscriptionTier } from "../ports.js"
 import { redact, shortReason } from "../../redact.js"
-import { COLAB_API_ORIGIN, COLAB_API_PATHS, COLAB_DISCOVERY_REVISION, COLAB_OPERATION_PATHS, COLAB_OPERATION_WAIT_TIMEOUT, COLAB_READ_SCOPE, COLAB_SCOPE } from "./discovery.js"
+import { COLAB_API_ORIGIN, COLAB_API_PATHS, COLAB_OPERATION_PATHS, COLAB_OPERATION_WAIT_TIMEOUT, COLAB_READ_SCOPE, COLAB_SCOPE } from "./discovery.js"
 
 /** The retry schedule for idempotent calls; a test passes zero delays. */
 const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [400, 1_200]
@@ -300,6 +300,3 @@ export function createColabApi(env: PortEnv, overrides: ColabApiOptions = {}): C
   }
   return api
 }
-
-/** The discovery revision this client is written against; the drift workflow compares it with the live one. */
-export const PINNED_DISCOVERY_REVISION = COLAB_DISCOVERY_REVISION

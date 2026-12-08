@@ -109,7 +109,7 @@ function failure(check: { account: string; backend: "colab" | "enterprise"; chec
   if (answer.status === 403) {
     if (answer.disabled) return { ...check, status: "API_DISABLED", detail: "the API is not enabled for this account's Google Cloud project.", enableUrl: enableUrl(api) }
     if (check.backend === "colab") return { ...check, status: "COLAB_API_UNAVAILABLE", detail: "Google refused the Colab API for this OAuth client or its project.", next: "Notebook editing still works; runs need an enterprise account, or the operator enables colaboratory.googleapis.com for the client's project." }
-    return { ...check, status: "PERMISSION_DENIED", detail: "IAM refused the call for this account.", next: `Ask an admin for the role docs/auth.md names for ${check.account}.` }
+    return { ...check, status: "PERMISSION_DENIED", detail: "IAM refused the call for this account.", next: `Ask a project admin for the role that grants the call for ${check.account}.` }
   }
   if (answer.quota) return { ...check, status: "UNAVAILABLE", detail: "Google's quota refused the call after retries.", next: "Try again shortly." }
   if (answer.status === 404) return { ...check, status: "ERROR", detail: notFound ?? "Google answered not found.", next: "Check the account's project, region and bucket." }

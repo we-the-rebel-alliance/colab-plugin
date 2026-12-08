@@ -187,5 +187,4 @@ export class QueueCheck extends FakeAgentOnlyCheck {
 
 export const CLEAN: ProbeVerdict = { ok: true, findings: { mounts: false, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 0, extraConnections: 0 }, at: "2026-11-17T09:00:00.000Z" }
 export const DIRTY: ProbeVerdict = { ok: false, code: "RUNTIME_HAS_CREDENTIALS", findings: { mounts: true, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 0, extraConnections: 0 }, at: "2026-11-17T09:00:00.000Z" }
-export const SHARED: ProbeVerdict = { ok: false, code: "RUNTIME_SHARED", findings: { mounts: false, credentialFiles: [], ephemeralMarkers: [], foreignSessions: 1, extraConnections: 0 }, at: "2026-11-17T09:00:00.000Z" }
 export const UNVERIFIED: ProbeVerdict = { ok: false, code: "RUNTIME_UNVERIFIED", at: "2026-11-17T09:00:00.000Z" }

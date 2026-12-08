@@ -263,7 +263,4 @@ export function accountsFor(manifest: Manifest, rawOptions: Readonly<Record<stri
   return loadOptions(rawOptions).accounts.filter((account) => plan.value.accounts.some((entry) => entry.alias === account.alias))
 }
 
-/** The base server name an alias uses: `colab` for default, `colab-<alias>` otherwise. */
-export const integrationIDFor = (alias: string): string => accountName(PLUGIN_NAME, alias)
-
 export type { AuthHost, HostConnection, HostCredential }

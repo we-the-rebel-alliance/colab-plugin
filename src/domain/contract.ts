@@ -1,7 +1,7 @@
 /**
- * The twenty tools' input schemas and result shapes (design §6, §9). One definition each: the registry builds the
- * model's tool and the tools RPC method from these, so the two cannot drift. Packages fill the handlers; changing a
- * schema here is a Day 0 contract change (docs/v1-design.md, File ownership).
+ * The tools' input schemas and result shapes (design §6, §9). One definition each: the registry builds the model's
+ * tool and the tools RPC method from these, so the two cannot drift. Packages fill the handlers; changing a schema here
+ * is a contract change that starts in the manifest.
  *
  * Every result is `{ state, …, error?, message?, next?, warnings? }`. A success carries `state` "ok" (or "running" /
  * "detached" for a run) and the tool's fields; a refusal or failure carries `state` "refused" | "failed", `error` (the

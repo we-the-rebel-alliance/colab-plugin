@@ -26,17 +26,8 @@ export const SCOPES = {
   devstorageReadOnly: "https://www.googleapis.com/auth/devstorage.read_only",
 } as const
 
-export type Scope = (typeof SCOPES)[keyof typeof SCOPES]
-
 /** Every interactive sign-in requests these, for Google's ID token and the account's email. */
 export const IDENTITY_SCOPES: readonly string[] = [SCOPES.openid, SCOPES.email]
-
-/**
- * The narrow Enterprise set design §4 allows *instead of* cloud-platform, when the Vertex notebook methods accept
- * `aiplatform` + `devstorage.read_only`. Until that is confirmed against a live project, cloud-platform is the only
- * documented scope and a read Enterprise account warns SCOPE_WIDER_THAN_ACCESS.
- */
-export const ENTERPRISE_NARROW_SCOPES: readonly string[] = [SCOPES.aiplatform, SCOPES.devstorageReadOnly]
 
 export type SignInLevel = "read" | "write"
 export type Backend = "colab" | "enterprise"
@@ -80,7 +71,7 @@ export function writeScopes(account: ScopeAccount): string[] {
 }
 
 /** Short form for a message: `colaboratory.readonly`, `openid`. */
-export function shortScope(scope: string): string {
+function shortScope(scope: string): string {
   return scope.startsWith("https://www.googleapis.com/auth/") ? scope.slice("https://www.googleapis.com/auth/".length) : scope
 }
 

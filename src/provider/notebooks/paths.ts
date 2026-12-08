@@ -7,7 +7,7 @@
 import { randomBytes } from "node:crypto"
 import { constants } from "node:fs"
 import { lstat, mkdir, open, readFile, rename, stat, unlink, writeFile, type FileHandle } from "node:fs/promises"
-import { dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from "node:path"
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
 import { ColabError } from "../../domain/errors.js"
 import { redact } from "../../redact.js"
 
@@ -19,7 +19,6 @@ export interface WorkspaceTarget {
   readonly insideProject: boolean
   readonly regularFileOnly?: true
 }
-export type NotebookTarget = WorkspaceTarget & { readonly approvedRoot: string; readonly regularFileOnly: true }
 
 interface PathOptions {
   readonly directory: string
@@ -64,34 +63,6 @@ export async function resolveWorkspacePath(path: string, options: PathOptions): 
   await refuseSymlinks(root, absolute)
   const insideProject = under(project, absolute)
   return { absolute, relative: insideProject ? relative(project, absolute) : absolute, insideProject }
-}
-
-/** Check the local path syntax before doing any filesystem work. */
-export function assertNotebookPathSyntax(path: string): void {
-  if (!/\.ipynb$/i.test(path) || /[:\\\u0000-\u001f\u007f]/.test(path) || path.split("/").includes("..")) {
-    refused("Use a local .ipynb path without parent traversal.")
-  }
-}
-
-/** An editing path names a regular .ipynb, never a URI, parent traversal or symbolic link. */
-export async function resolveNotebookPath(path: string, options: PathOptions): Promise<NotebookTarget> {
-  assertNotebookPathSyntax(path)
-  const target = await resolveWorkspacePath(path, options)
-  await refuseSymlinks(parse(target.absolute).root, target.absolute)
-  const info = await lstat(target.absolute).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error
-    return undefined
-  })
-  if (info && !info.isFile()) refused("The path is not a regular notebook file.")
-  const project = resolve(options.directory)
-  const approvedRoot = target.insideProject ? project : options.allowedRoots.map((root) => resolve(project, root)).find((root) => under(root, target.absolute))!
-  return { ...target, approvedRoot, regularFileOnly: true }
-}
-
-/** `true` when a path is the project or inside it, without touching the filesystem. */
-export function insideProject(directory: string, path: string): boolean {
-  const project = normalize(isAbsolute(directory) ? directory : resolve(directory))
-  return under(project, normalize(isAbsolute(path) ? path : resolve(project, path)))
 }
 
 async function sizeRefusal(bytes: number, maxBytes: number): Promise<never> {

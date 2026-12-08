@@ -80,6 +80,14 @@ function pages(dir: string): string[] {
   })
 }
 
+/** Every TypeScript source under a directory, so a stale doc pointer in a comment is caught too. */
+function sources(dir: string): string[] {
+  return readdirSync(join(ROOT, dir)).flatMap((entry) => {
+    const path = join(dir, entry)
+    return statSync(join(ROOT, path)).isDirectory() ? sources(path) : path.endsWith(".ts") ? [path] : []
+  })
+}
+
 describe("the repository style", () => {
   test("the README carries the standard's sections, in order", () => {
     const found = headings(read("README.md"))
@@ -161,6 +169,37 @@ describe("the repository style", () => {
           present: true,
         })
       }
+    }
+  })
+
+  test("no page or source file names a doc path that does not exist", () => {
+    // A comment like this one names a doc path, and a reader may follow it; one deleted in an earlier rebuild is dead docs.
+    const tracked = readdirSync(join(ROOT, "docs"), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    const known = new Set(tracked.map((entry) => relative(join(ROOT, "docs"), join(entry.parentPath, entry.name))))
+    const files = ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs"), ...sources("src"), ...sources("test")]
+    const dangling: string[] = []
+    for (const file of files) {
+      const text = read(file)
+      // A path inside a URL (`blob/master/docs/...`) is not a local doc, so it needs a word boundary before `docs`.
+      for (const match of text.matchAll(/(?<![A-Za-z0-9._/-])docs\/([A-Za-z0-9._/-]+\.md)/g)) {
+        if (!known.has(match[1]!)) dangling.push(`${file}: docs/${match[1]}`)
+      }
+    }
+    expect(dangling).toEqual([])
+  })
+
+  test("the docs and README name the OpenCode release and package version that package.json pins", () => {
+    const manifest = JSON.parse(read("package.json")) as { version: string; capabilities: { plugin: { host: { opencode: string; tested: string[] } } } }
+    const tested = manifest.capabilities.plugin.host.tested
+    expect(tested.length).toBeGreaterThan(0)
+    // The host range floor is deliberate and stays; what must not drift is a prose mention of a release that is not tested.
+    const releases = new Set<string>()
+    for (const file of ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs")]) {
+      for (const match of read(file).matchAll(/OpenCode[^.\n]{0,40}?(?<![><=])(\d+\.\d+\.\d+)/g)) releases.add(match[1]!)
+    }
+    for (const release of releases) expect({ release, tested: tested.includes(release) }).toEqual({ release, tested: true })
+    for (const file of ["README.md", ...pages("docs/getting-started")]) {
+      for (const match of read(file).matchAll(/colab-plugin#v(\d+\.\d+\.\d+)/g)) expect({ file, tag: match[1] }).toEqual({ file, tag: manifest.version })
     }
   })
 

@@ -3,8 +3,9 @@
  * the default next step. A message reads `CODE: What happened. Next step: What to do.` A raise site may give a more
  * specific next step; it never puts notebook, output or Google text in either part (design §7.3).
  *
- * `docs/errors.md` is generated from this table (`node scripts/errors-doc.mjs`), and a unit test fails when the two
- * differ. This module imports nothing, so a script can load it with Node's type stripping.
+ * The codes are listed by hand on `docs/reference/errors.md`; the contract's own subset is generated into the README
+ * and `docs/capabilities.md` from the manifest. This module imports nothing, so a script can load it with Node's type
+ * stripping.
  */
 
 export type ResultState = "refused" | "failed"
@@ -24,17 +25,11 @@ export const ERRORS = {
   // ── Shared with the family ─────────────────────────────────────────────
   HOST_UNTESTED: entry("refused", "OpenCode is outside the supported range.", "Update OpenCode or the plugin, or set the plugin option allowUntestedHost: true."),
   OPTIONS_INVALID: entry("refused", "A plugin option is unknown or has an invalid value.", "Fix the plugin's options in opencode.json as the message says."),
-  SKILLS_INVALID: entry("refused", "A bundled skill is missing or malformed.", "Reinstall the plugin."),
   CANCELLED: entry("failed", "The call was stopped before it finished.", "Call it again if you still need the result."),
-  // ── Day 0 additions (not in design §12; see docs/v1-design.md, Open points) ──
+  // ── Additions beyond design §12 ──
   INPUT_INVALID: entry("refused", "The input does not fit the tool's schema. Nothing ran.", "Check the input against the tool's schema, then call it again."),
   ACCOUNT_UNKNOWN: entry("refused", "The account alias is not configured.", "Pass a configured alias; colab_status lists them."),
   ACCOUNT_REQUIRED: entry("refused", "More than one account is configured, none is named default, and the call named none.", "Pass account with one of the aliases colab_status lists."),
-  NOT_RELEASED: entry("refused", "This install is not a tagged release, so the tool did not call Google.", "Install a tagged release when one exists. A source checkout does not call Google."),
-  EXECUTION_UNAVAILABLE: entry("refused", "This build edits local notebooks only.", "Use colab_find, colab_notebook or colab_edit with local input."),
-  EDIT_UNAVAILABLE: entry("refused", "This location cannot safely perform the requested notebook write.", "Use an existing folder on a supported local Linux filesystem, or edit the notebook in your notebook editor."),
-  RULES_NOT_ADDED: entry("failed", "The plugin's default permission rules could not be added, so Colab tools may run without asking.", "Restart OpenCode."),
-  TOOLS_NOT_REGISTERED: entry("failed", "The Colab tools could not be registered.", "Restart OpenCode."),
   STATUS_UNAVAILABLE: entry("failed", "Colab status is unavailable right now.", "Try again in a few seconds; if it persists, restart OpenCode."),
   LEDGER_UNAVAILABLE: entry("failed", "The plugin's run ledger could not be read or written, or its lock was not released in time.", "Try again; if it persists, check that the state folder is writable."),
   // ── Auth and accounts ─────────────────────────────────────────────────
@@ -75,7 +70,7 @@ export const ERRORS = {
     "Notebook editing still works; runs need an enterprise account; the operator enables colaboratory.googleapis.com.",
   ),
   API_DISABLED: entry("refused", "The Vertex AI, Compute, Dataform or Drive API is off in the project.", "Open the enable link in the message."),
-  PERMISSION_DENIED: entry("refused", "IAM refused the call; the message names the permission Google named.", "Ask an admin for the named role (docs/auth.md)."),
+  PERMISSION_DENIED: entry("refused", "IAM refused the call; the message names the permission Google named.", "Ask a project admin for the role that grants it."),
   PROJECT_REQUIRED: entry("refused", "The enterprise account lacks project or region.", "Set accounts.<alias>.project and region."),
   BUCKET_REQUIRED: entry("refused", "The enterprise account lacks outputBucket.", "Set accounts.<alias>.outputBucket."),
   RUN_IDENTITY_REQUIRED: entry("refused", "An Enterprise job with no serviceAccount and no runAsUser.", "Set serviceAccount (recommended) or runAsUser: true."),

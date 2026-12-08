@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+A documentation and dead-code sweep on the 0.0.4 line. No method, schema, source or action changes, and no behaviour
+changes.
+
+- **Docs:** the stale `2.4.1` prose is gone (the `>=2.4.1 <2.5.0` supported range stays as the floor); the four pages
+  that named the Agent Platform MCP tools without their `mcp:` prefix now name every tool as the manifest declares it;
+  `docs/reference/errors.md` lists the codes the plugin can actually raise, and the MCP tool list on the Enterprise page
+  matches `docs/accounts.md`.
+- **Dead docs and dead code:** every comment that pointed at `docs/auth.md`, `docs/errors.md` or `docs/v1-design.md`,
+  all deleted in the v0 rebuild, now stands on its own. Removed, all unreferenced by a scan of `src/`, `test/` and
+  `scripts/`: the unused `STATUS_COMMAND`, `SUPPORTED_HOST` and `TESTED_HOSTS` constants (the manifest's
+  `capabilities.plugin.host` is the one host authority `assertHost` reads), `integrationIDFor`, `machineRows`,
+  `outputsHash`, `PROBE_CONFIG_DIR`, `PINNED_DISCOVERY_REVISION`, `PROXY_TOKEN_HEADER`, `GCLOUD_GCE_FILE`,
+  `absolutePath`, `ENTERPRISE_NARROW_SCOPES` and the `Scope` type, the two unused `insideProject` helpers, the unused
+  `resolveNotebookPath`/`assertNotebookPathSyntax`/`NotebookTarget` path pair, six error-table entries no code raises
+  and their doc rows, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`, `FAKE_CREDENTIAL_FILES`,
+  `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`).
+- **Bundle:** `dist/index.js` is rebuilt, 836 571 to 835 641 bytes.
+- **Tests:** two cases in `test/unit/repository-style.test.ts` hold the sweep: no tracked file may name a `docs/` path
+  that does not exist, and no page may name an OpenCode release the manifest does not test. The first fails on master
+  with fourteen dangling references and passes after.
 ## 0.0.4 (2026-12-08)
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

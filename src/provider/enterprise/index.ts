@@ -1,7 +1,7 @@
-// Package E, Enterprise (docs/v1-design.md, File ownership): jobs (plans, ids, polling, GCS capture, cancel), schedules
-// (plans, bounds, overlap, displayName reconcile), colab_pause, Enterprise runtime list and stop/delete plans, the price
-// table and estimates, colab_jobs / colab_schedules, and the Enterprise branches of colab_execution, colab_cancel and
-// colab_download (EnterpriseRuns). The Vertex and Cloud Storage clients are here too, over `fetch`; every test uses fakes.
+// Package E, Enterprise: jobs (plans, ids, polling, GCS capture, cancel), schedules
+// (plans, bounds, overlap, displayName reconcile), pause, Enterprise runtime list and stop/delete plans, the price
+// table and estimates, jobs / schedules, and the Enterprise branches of execution, cancel and
+// download (EnterpriseRuns). The Vertex and Cloud Storage clients are here too, over `fetch`; every test uses fakes.
 import type { PortEnv } from "../index.js"
 import type { EnterpriseRuns, GcsApi, Prices, VertexApi } from "../ports.js"
 import type { PlanHandlers, ToolHandlers } from "../types.js"

@@ -19,7 +19,7 @@ import { join } from "node:path"
 import type { IopubMessage } from "../ports.js"
 import { screenSecrets } from "../../redact.js"
 import { writeAtomic } from "./paths.js"
-import { safeText, sha256, shownPath } from "./support.js"
+import { safeText, shownPath } from "./support.js"
 
 /** 8 KiB of streams and 2 KiB of result per cell (design §9.2). */
 const STREAM_BYTES = 8 * 1024
@@ -311,9 +311,6 @@ export function capture(options: CaptureOptions) {
 
 /** Everything inline passes the one secret screen (design §7.5); the saved files keep the bytes. */
 export const screened = (text: string) => screenSecrets(text).text
-
-/** A sha256 over one cell's outputs, for `outputs.jsonl` integrity and tests. */
-export const outputsHash = (outputs: readonly Json[]) => sha256(JSON.stringify(outputs))
 
 /** Reads back the lines `outputs.jsonl` holds, so a later process (or `colab_execution`) sees a finished run. */
 export async function readOutputs(file: string): Promise<Json[]> {

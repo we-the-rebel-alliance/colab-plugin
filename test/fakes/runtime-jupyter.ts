@@ -653,5 +653,3 @@ export async function createFakeJupyter(options: FakeJupyterOptions = {}): Promi
   }
 }
 
-/** The credential file names the fake can hold, so a test names one without restating the list. */
-export const FAKE_CREDENTIAL_FILES = CREDENTIAL_FILES
