@@ -2,11 +2,11 @@
  * The packed tarball and the real install path:
  *
  * 1. `npm pack` holds the package whitelist, no runtime dependencies and the server export.
- * 2. A temp git checkout of the tarball's contents is installed with the real `opencode` 2.4.1 CLI
+ * 2. A temp git checkout of the tarball's contents is installed with the real `opencode` 2.4.5 CLI
  *    (`opencode plugin add git+file://…#v0.0.0`) in an isolated HOME, and `opencode plugin list` shows it.
  * 3. The installed package in the CLI's cache is loaded by the contract's real embedded host, which answers `status`
  *    and lists the registered tools.
- * 4. The real 2.4.1 CLI service starts on a free port in the same isolated HOME and, after one session activates the
+ * 4. The real 2.4.5 CLI service starts on a free port in the same isolated HOME and, after one session activates the
  *    plugin for an empty git project, `/api/skill` and `/api/command` answer with what the plugin registered. The
  *    project has no `skills/` folder of its own, so the ids can only come from the plugin.
  */
@@ -27,15 +27,15 @@ const run = (command: string, args: readonly string[], cwd = ROOT, env: NodeJS.P
   execFileSync(command, args, { cwd, encoding: "utf8", env: { ...env, npm_config_update_notifier: "false" } })
 
 function opencodeBinary(): string {
-  const given = process.env.OPENCODE_BIN_2_4_1 ?? process.env.OPENCODE_BIN
+  const given = process.env.OPENCODE_BIN_2_4_5 ?? process.env.OPENCODE_BIN
   if (given) return given
   try {
-    if (run("opencode", ["--version"]).trim() === "opencode v2.4.1") return "opencode"
+    if (run("opencode", ["--version"]).trim() === "opencode v2.4.5") return "opencode"
   } catch {
     // fall through to the npm-installed stock binary
   }
   const stock = join(WORK, "stock")
-  run("npm", ["install", "--prefix", stock, "--ignore-scripts", "--no-audit", "--no-fund", "@opencode/cli@2.4.1"])
+  run("npm", ["install", "--prefix", stock, "--ignore-scripts", "--no-audit", "--no-fund", "@opencode/cli@2.4.5"])
   return join(stock, "node_modules", `@opencode/cli-${process.platform}-${process.arch}`, "bin", "opencode")
 }
 
@@ -189,7 +189,7 @@ describe("the packed tarball", () => {
 
     // The temp checkout is an install fixture: the host module must resolve from its cache, and a git dependency's
     // preparation runs npm install, so the fixture declares it as a dependency rather than a devDependency.
-    const fixture = { ...pkg, dependencies: { "@opencode/plugin": "2.4.1" } } as Record<string, unknown>
+    const fixture = { ...pkg, dependencies: { "@opencode/plugin": "2.4.5" } } as Record<string, unknown>
     delete fixture.scripts
     delete fixture.devDependencies
     writeFileSync(join(source, "package.json"), `${JSON.stringify(fixture, null, 2)}\n`)
@@ -200,7 +200,7 @@ describe("the packed tarball", () => {
 
     const base = join(WORK, "install")
     const home = isolated(base)
-    // The stock CLI's `plugin add` writes `$HOME/.config` and `plugin list` reads it; its XDG overrides in 2.4.1 point
+    // The stock CLI's `plugin add` writes `$HOME/.config` and `plugin list` reads it; its XDG overrides in 2.4.x point
     // the two at different stores. HOME is already isolated, so the CLI calls use HOME alone; the host probe keeps XDG.
     const cliHome = { ...home }
     delete cliHome.XDG_CONFIG_HOME
@@ -211,7 +211,7 @@ describe("the packed tarball", () => {
     mkdirSync(project, { recursive: true })
     run("git", ["init", "-q"], project)
     const binary = opencodeBinary()
-    expect(run(binary, ["--version"], project, cliHome).trim()).toBe("opencode v2.4.1")
+    expect(run(binary, ["--version"], project, cliHome).trim()).toBe("opencode v2.4.5")
     const ref = `git+file://${source}#v0.0.0`
     const added = run(binary, ["plugin", "add", ref], project, cliHome)
     expect(added).toContain("installed")
@@ -222,7 +222,7 @@ describe("the packed tarball", () => {
     writeFileSync(
       probe,
       `import { createHost } from ${JSON.stringify(kit)}\n` +
-        `const run = await createHost({ directory: ${JSON.stringify(installed)}, version: "2.4.1", pluginId: "colab", options: { access: "all" } })\n` +
+        `const run = await createHost({ directory: ${JSON.stringify(installed)}, version: "2.4.5", pluginId: "colab", options: { access: "all" } })\n` +
         `try { const answer = await run.call("status", {}); console.log(JSON.stringify({ ok: answer.ok, output: answer.ok ? answer.output : answer, tools: run.tools.map((tool) => tool.id), rpc: run.rpc })) } finally { await run.close() }\n`,
     )
     const output = JSON.parse(run(process.execPath, [probe], base, home).trim().split("\n").at(-1)!) as {
@@ -232,7 +232,7 @@ describe("the packed tarball", () => {
       rpc: { id: string; methods: string[] }
     }
     expect(output.ok).toBe(true)
-    expect(output.output).toMatchObject({ name: "colab", version: "0.0.3", state: "needs_sign_in" })
+    expect(output.output).toMatchObject({ name: "colab", version: "0.0.4", state: "needs_sign_in" })
     expect([...output.tools].sort()).toEqual([...TOOL_IDS].sort())
     // Parity: every tool the pre-4a surface exposed survives, except the one the contract split into two plans.
     for (const id of OLD_TOOL_IDS.filter((tool) => tool !== "colab_plan")) expect(output.tools).toContain(id)

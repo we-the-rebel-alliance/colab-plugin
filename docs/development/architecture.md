@@ -31,6 +31,6 @@ permissions and the bus. `src/grant.ts` wires the action-grant verifier from the
 
 ## OpenCode APIs
 
-Only the public `@opencode/plugin` 2.4.1 context: `app`, `location`, `options`, `integration`, `agent`, `tool`, `rpc`,
+Only the public `@opencode/plugin` 2.4.5 context: `app`, `location`, `options`, `integration`, `agent`, `tool`, `rpc`,
 `permission`, `command`, `session`, `skill` and `storage`. `storage` holds each spent grant's receipt under `grant:jti:`,
 so a grant is spent once and durably; the bundle leaves `@opencode/plugin` external and inlines everything else.

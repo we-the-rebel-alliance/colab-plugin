@@ -75,7 +75,7 @@ export async function metadataFor(name: string, raw: unknown, runner: Runner, id
 }
 
 function handlers(deps: Deps) {
-  return createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: deps.options.accounts, problems: [], accountEvents: silentAccountEvents })
+  return createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles: deps.options.accounts, problems: [], accountEvents: silentAccountEvents })
 }
 
 function methodCall(call: ToolCall, account: ResolvedAccount, emitted: Emitted[], plan: unknown): MethodCall {

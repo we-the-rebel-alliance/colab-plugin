@@ -163,7 +163,7 @@ async function recordDirect(
 async function recordedActions(): Promise<unknown[]> {
   const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
   const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
   const emitted: Emitted[] = []
   const actions = [await recordAction(handlers, "colab.write", "runtime.create", { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } }, "work", emitted)]
   await deps.ledger.putRuntime(runtime("oc-record", "work"))
@@ -195,7 +195,7 @@ async function recordedDirectActions(): Promise<unknown[]> {
       jobRequest: { parent: "projects/proj/locations/us-central1", notebookExecutionJob: { executionTimeout: "3600s" } },
     } as never)
     const profiles = accountsFor(manifest, options)
-    const handlers = createHandlers({ deps: enterprise, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps: enterprise, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
     return [
       await recordDirect(handlers, "cleanup", {}, "work", emitted),
@@ -278,7 +278,7 @@ describe("conformance recording", () => {
     fakes.clock.current = new Date(NOW)
     await seed(fakes)
     const profiles = accountsFor(manifest, rawOptions)
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
 
     const workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {

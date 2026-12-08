@@ -61,7 +61,7 @@ async function table() {
   const options = { access: "all", accounts: { work: { access: "write" } } }
   const { deps, fakes } = fakeDeps({ options, directory })
   await deps.ledger.putRuntime(RUNTIME)
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, options), problems: [], accountEvents: silentAccountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles: accountsFor(manifest, options), problems: [], accountEvents: silentAccountEvents })
   return { deps, fakes, handlers }
 }
 

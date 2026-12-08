@@ -53,7 +53,7 @@ describe("the manifest", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.3")
+    expect(version).toBe("0.0.4")
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
     expect(Object.keys(manifest.methods)).toHaveLength(39)
@@ -160,7 +160,7 @@ describe("the manifest", () => {
   test("every direct action's input keeps the plan handler's schema, and no property loses its title", () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
     const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
     const direct = manifest.actions.filter((action) => ["edit", "run", "cancel", "upload", "download", "pause", "cleanup"].includes(action.commit))
     expect(direct.map((action) => action.id)).toEqual(["colab.edit", "colab.run", "colab.cancel", "colab.upload", "colab.download", "colab.pause", "colab.cleanup"])
     for (const action of direct) {
@@ -175,7 +175,7 @@ describe("the manifest", () => {
   test("registers exactly the declared register methods; a pass-through tool has no handler", () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: {}, personal: {} } } })
     const profiles = accountsFor(manifest, { accounts: { work: {}, personal: {} } })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
     const declared = Object.keys(manifest.methods).filter((name) => !name.startsWith("mcp:")).sort()
     expect(Object.keys(handlers).sort()).toEqual(declared)
   })

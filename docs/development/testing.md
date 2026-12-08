@@ -22,7 +22,7 @@ and the pack test.
   fakes in `test/fakes/`.
 - `test/conformance/` records a fixture from the host and checks it against the contract. A plain `npm test` asserts the
   committed `fixtures/conformance.json` still matches; `npm run fixtures` writes a new one.
-- `test/host/` loads the built bundle in the real 2.4.1 host, including an `events_list` page over its RPC door.
+- `test/host/` loads the built bundle in the real 2.4.5 host, including an `events_list` page over its RPC door.
 - `test/pack/` proves the packed tarball installs and its entry loads.
 
 ## Before a pull request

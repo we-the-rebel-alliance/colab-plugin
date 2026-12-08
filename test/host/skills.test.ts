@@ -1,4 +1,4 @@
-// The real OpenCode 2.4.1 embedded host, on an empty project: OpenCode discovers `<project>/skills/` itself, so using
+// The real OpenCode 2.4.5 embedded host, on an empty project: OpenCode discovers `<project>/skills/` itself, so using
 // the repository root would let the test pass without `registerSkills`. The skills must come from the plugin's own
 // transform, and each served description must be the YAML text, not a `>` or `|` marker.
 import "./isolate.js"
@@ -51,7 +51,7 @@ describe("the real host skill registration", () => {
       const host = (await OpenCode.create({
         plugins: [definition!],
         config: { directory: project },
-        app: { name: "opencode", version: "2.4.1" },
+        app: { name: "opencode", version: "2.4.5" },
         log: { level: "error", emit: () => undefined },
       })) as unknown as Host
 

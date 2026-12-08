@@ -11,10 +11,10 @@ jobs:
 - `plugin` calls `reusable-plugin-ci.yml`, which has its own jobs: `check` (`npm ci --ignore-scripts`, lint, typecheck,
   the committed `dist/` that the sources produce, the tests, `plugin-kit check` and `plugin-kit docs --check`), `docs`
   (the MkDocs site with `mkdocs build --strict`), `actionlint` over every workflow with the org's runner labels, and
-  `install` (the pushed commit installed in OpenCode 2.4.1 in an isolated `HOME`). GitHub reports them as
+  `install` (the pushed commit installed in OpenCode 2.4.5 in an isolated `HOME`). GitHub reports them as
   `plugin / check`, `plugin / docs`, `plugin / actionlint`, `plugin / install` and `plugin / ci`.
 - `pack` runs `npm run test:pack`, the one step of the old `check` script the reusable does not run: it packs the
-  tarball, installs it against the real 2.4.1 CLI in an isolated `HOME` and loads it. The host test is already part of
+  tarball, installs it against the real 2.4.5 CLI in an isolated `HOME` and loads it. The host test is already part of
   `npm test`.
 - `brand` runs `scripts/check-brand.mjs --self-test` and then the guard itself: the self-test proves a planted name
   fails and an ordinary word passes, and the guard proves the tree names no product of ours.

@@ -43,7 +43,7 @@ src/sources/        the colab.runs page and colab.runtimes table
 src/domain/         operations, plan actions, error table, notebook shapes
 test/unit/          handlers, ledger, accounts, options, plans
 test/conformance/   the recorder that writes fixtures/conformance.json
-test/host/          the built bundle in the real 2.4.1 host
+test/host/          the built bundle in the real 2.4.5 host
 test/pack/          the packed tarball installs and loads
 ```
 
@@ -59,7 +59,7 @@ test/pack/          the packed tarball installs and loads
 7. **No secrets anywhere:** code, fixtures, docs, logs or status.
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code.
 9. **One provider endpoint**, named once in `src/provider/`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 
 ## Contract wiring
 
