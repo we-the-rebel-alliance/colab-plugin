@@ -20,9 +20,10 @@ change other than the specific error codes named below.
   `RUNS_ID` and `RUNTIMES_ID`, `reasonOf`, `chunksOf` (with its `createReadStream` import), `seconds` and the unused
   `UNVERIFIED` fake, and six unused test fakes (`SHARED`, `CLEAN_CALIBRATION_FIXTURE`, `FAKE_CREDENTIAL_FILES`,
   `inventedWith`, `RecordingSynthetic`, `RecordingAsserts`). Every unused import, local and parameter that
-  `tsc --noUnusedLocals --noUnusedParameters` reports is gone, including four `_`-prefixed dead parameters. The `_`
-  parameters that stay are the handler `_input` ones a signature fixes, and `abandonJobCreate`'s `_account`, which
-  keeps its place for sibling signature parity with `openJobCreate` and `confirmJobCreate`.
+  `tsc --noUnusedLocals --noUnusedParameters` reports is gone, including four `_`-prefixed dead parameters. In `src/`,
+  the `_` parameters that stay are the handler `_input` ones a signature fixes and `abandonJobCreate`'s `_account`,
+  which keeps its place for sibling signature parity with `openJobCreate` and `confirmJobCreate`; in `test/`, the fakes
+  keep `_` parameters where an `override` or an interface fixes the signature.
 - **Stale internal pointers:** every comment that named a `src/` module at its old path (`src/ports.ts`,
   `src/deps.ts`, `src/ledger/store.ts`, `src/runtime/`, `src/enterprise/`, `src/notebooks/*` and the removed
   `src/stub.ts`) now names the real one, and a guard holds it.
@@ -37,8 +38,8 @@ change other than the specific error codes named below.
 - **Bundle:** `dist/index.js` is rebuilt, 836 571 bytes on 0.0.4 to 835 384 bytes on this commit.
 - **Tests:** new cases in `test/unit/repository-style.test.ts`: no project file may name a `docs/` path that does not
   exist, scanning `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/`, `src/` and `test/` (fails on master with
-  fourteen dangling references); no comment in `src/`, `test/` or `scripts/` may name a `src/` file, `.mjs` script or
-  directory that does not exist (fails on master with seventeen findings across eleven files); every tool the prose
+  fourteen dangling references); no comment in `src/`, `test/` or `scripts/` may name a `src/` or `scripts/` file or
+  directory that does not exist (fails on master with eighteen findings across twelve files); every tool the prose
   pages name must be a declared `mcp:` method with its prefix (fails on master, where the names are bare); every code
   row in `docs/reference/errors.md` must be defined in the table; no page may name an OpenCode release the manifest does
   not test, checked by stripping a range such as `>=2.4.1 <2.5.0` first; and every install tag on every page must equal

@@ -231,13 +231,13 @@ describe("the repository style", () => {
     expect(bare).toEqual([])
   })
 
-  test("no comment names a src/ path that does not exist", () => {
+  test("no comment names a src/ or scripts/ path that does not exist", () => {
     // A comment like `(src/provider/ports.ts)` is a pointer a reader follows; a module that moved is a dead pointer, so
     // the path must resolve from the repository root. A directory reference or glob (`src/provider/notebooks/*`) counts
-    // too, so a moved folder cannot pass as a stale file path would.
+    // too, so a moved folder cannot pass as a stale file path would, and a `scripts/` entry names a real script.
     const dangling: string[] = []
     for (const file of [...sources("src"), ...sources("test"), ...sources("scripts")]) {
-      for (const match of read(file).matchAll(/(?<![A-Za-z0-9_/.-])(src\/[A-Za-z0-9_/.-]+(?:\.ts|\.mjs)?)/g)) {
+      for (const match of read(file).matchAll(/(?<![A-Za-z0-9_/.-])((?:src|scripts)\/[A-Za-z0-9_/.*-]+)/g)) {
         // A trailing glob names the directory it belongs to; a bare `src/<segment>/` names that segment.
         const named = match[1]!.replace(/\/?\*+$/, "").replace(/\/$/, "")
         if (!existsSync(join(ROOT, named))) dangling.push(`${file}: ${match[1]}`)
