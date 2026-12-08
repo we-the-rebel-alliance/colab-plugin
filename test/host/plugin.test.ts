@@ -1,4 +1,4 @@
-// The built bundle in the real embedded OpenCode 2.4.1 host: the contract's own harness, with HOME and the XDG roots
+// The built bundle in the real embedded OpenCode 2.4.5 host: the contract's own harness, with HOME and the XDG roots
 // isolated first so no real OpenCode state is read or written.
 import "./isolate.js"
 import { fileURLToPath } from "node:url"
@@ -9,7 +9,7 @@ import { manifest } from "../../src/manifest.js"
 const REPO = fileURLToPath(new URL("../../", import.meta.url))
 
 describe("the built plugin in the real host", () => {
-  const run = createHost({ directory: REPO, version: "2.4.1", pluginId: "colab", options: { access: "all" } })
+  const run = createHost({ directory: REPO, version: "2.4.5", pluginId: "colab", options: { access: "all" } })
   afterAll(async () => {
     const host = await run
     await host.close()
@@ -36,8 +36,8 @@ describe("the built plugin in the real host", () => {
     if (!answer.ok) return
     expect(answer.output).toMatchObject({
       name: "colab",
-      version: "0.0.3",
-      host: { version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] },
+      version: "0.0.4",
+      host: { version: "2.4.5", range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] },
       state: "needs_sign_in",
       accounts: [{ alias: "default", state: "needs_sign_in" }],
       unguardedAgents: [],

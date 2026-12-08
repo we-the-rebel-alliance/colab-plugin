@@ -49,8 +49,8 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
   `>=2.4.1 <2.5.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.4.1`, commit
-  `ae5b758c92cc6652d8738ce130b766026cfbbabd`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.4.3`, commit
+  `a1c2ddc6f4337d061285081cb70a884ce8891f90`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -71,10 +71,10 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 
 ## 30-second start
 
-OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.1`.
+OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.5`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.3
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.4
 opencode
 ```
 
@@ -211,7 +211,7 @@ MIT. See [LICENSE](LICENSE).
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan was already used by an earlier commit |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |

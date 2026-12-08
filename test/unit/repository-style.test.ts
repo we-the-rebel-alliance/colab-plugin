@@ -34,7 +34,7 @@ function contractPin(): ContractPin {
 }
 
 /** The commit of we-the-rebel-alliance/.github that the org standard reviewed; every `uses:` pins it. */
-const PIN = "494b0603415be54b4028b4c33e4f64b1a3d98266"
+const PIN = "9845d9676dc7424f09171cec82ebefa97e77b88a"
 const reusable = (workflow: string) => `we-the-rebel-alliance/.github/.github/workflows/${workflow}@${PIN}`
 
 type Step = { readonly if?: string; readonly run?: string; readonly uses?: string; readonly env?: Record<string, string> }
@@ -259,14 +259,14 @@ describe("the repository style", () => {
     }
   })
 
-  test("the package is private, on version 0.0.3, and publishes nothing to npm", () => {
+  test("the package is private, on version 0.0.4, and publishes nothing to npm", () => {
     const manifest = JSON.parse(read("package.json")) as {
       version: string
       private?: boolean
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.3")
+    expect(manifest.version).toBe("0.0.4")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)

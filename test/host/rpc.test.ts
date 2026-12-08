@@ -7,7 +7,7 @@ import { OpenCode } from "@opencode/sdk"
 import { expect, it } from "vitest"
 
 /**
- * `events_list` over OpenCode 2.4.1's real RPC door, from the built bundle, with a signed-in account and a populated
+ * `events_list` over OpenCode 2.4.5's real RPC door, from the built bundle, with a signed-in account and a populated
  * page.
  *
  * The page schema carries a `pattern` keyword on `source`, and the host refuses to encode an RPC answer against a
@@ -37,7 +37,7 @@ async function isolatedHost() {
   await mkdir(config)
   const host = await OpenCode.create({
     config: { content: JSON.stringify({ plugins: [{ package: root, options: {} }] }), directory: config, project: false },
-    app: { name: "opencode", version: "2.4.1" },
+    app: { name: "opencode", version: "2.4.5" },
     models: { fetch: false },
     fs: { filewatcher: false },
     log: { level: "error", emit: () => undefined },
@@ -116,7 +116,7 @@ async function seedRun(): Promise<void> {
   )
 }
 
-it("answers a signed-in events_list page over the real 2.4.1 RPC door", async () => {
+it("answers a signed-in events_list page over the real 2.4.5 RPC door", async () => {
   const world = await isolatedHost()
   try {
     const sessionID = await signedIn(world.host, world.project)

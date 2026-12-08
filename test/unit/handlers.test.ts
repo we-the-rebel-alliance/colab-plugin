@@ -40,7 +40,7 @@ const table = (accountEvents: AccountTelemetry = silentAccountEvents) => {
   const raw = { access: "all", accounts: { work: { access: "write" } } }
   const { deps, fakes } = fakeDeps({ options: raw, directory })
   fakes.auth.grants.set("work", ["https://www.googleapis.com/auth/colaboratory"])
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles: accountsFor(manifest, raw), problems: [], accountEvents })
   return { handlers, fakes, deps }
 }
 
@@ -59,7 +59,7 @@ describe("local notebook handlers", () => {
   test("a write on a read account is refused before the file is touched", async () => {
     const raw = { access: "all", accounts: { work: { access: "read" } } }
     const { deps } = fakeDeps({ options: raw, directory })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
     // The preview itself makes no change, and a read account makes no change at all, so it is refused there.
     await expect(handlers.plan_edit!.run({ path: "blocked.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))).rejects.toMatchObject({
       refusal: { code: "PERMISSION_DENIED" },
@@ -72,7 +72,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.3", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.4", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 

@@ -44,12 +44,12 @@ interface Installed {
   readonly handlers: Readonly<Record<string, (input: unknown, context: { readonly signal: AbortSignal; readonly error: (type: string, message: string, data: unknown) => Error }) => Promise<unknown>>>
 }
 
-/** The setup context: enough of the real 2.4.1 surface for `src/index.ts`, and a recording RPC core. */
+/** The setup context: enough of the real 2.4.5 surface for `src/index.ts`, and a recording RPC core. */
 function setupContext(runtime: { current?: Installed }): Record<string, unknown> {
   const agent = { id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" as const }] }
   const integration = async () => ({ dispose: async () => undefined })
   return {
-    app: { version: "2.4.1" },
+    app: { version: "2.4.5" },
     location: { directory },
     options: {},
     storage: storage(),

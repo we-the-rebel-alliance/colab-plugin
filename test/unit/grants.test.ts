@@ -62,7 +62,7 @@ async function handlersAt(options: unknown = { access: "all", accounts: { work: 
     calibration: { hiddenPathsVisible: false, baselineConnections: {}, probeKernel: { id: "k", executionCount: 1, startMs: 1, rttMs: 1 }, snippetVersion: "test", at: "2026-11-17T08:00:10.000Z" },
   })
   const profiles = accountsFor(manifest, options as Readonly<Record<string, unknown>>)
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.1", profiles, problems: [], accountEvents: silentAccountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
   return { deps, fakes, handlers }
 }
 

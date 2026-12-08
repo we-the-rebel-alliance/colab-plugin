@@ -1,5 +1,5 @@
 /**
- * A synthetic OpenCode 2.4.1 context for the register's grant tests: agents, tools, sessions and the one RPC
+ * A synthetic OpenCode 2.4.5 context for the register's grant tests: agents, tools, sessions and the one RPC
  * registration, with a fake RPC core that resolves a call to the handler the register installed.
  *
  * It follows the host where the contract depends on it: agent rules are the agent's own followed by the session's, and

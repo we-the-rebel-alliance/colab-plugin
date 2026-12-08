@@ -18,7 +18,7 @@ for teams that schedule Colab Enterprise notebooks and want their runs in one pl
 
 ## Requirements
 
-- OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.1`.
+- OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.5`.
 - A Google account with Colab, and for Colab Enterprise a Google Cloud project with the Vertex AI API.
 - A Google Desktop OAuth client for interactive sign-in, or Application Default Credentials for a headless account.
 
