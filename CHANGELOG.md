@@ -34,7 +34,7 @@ change other than the specific error codes named below.
   Eight codes no raise site could reach are removed with their rows: `SKILLS_INVALID`, `NOT_RELEASED`,
   `EXECUTION_UNAVAILABLE`, `EDIT_UNAVAILABLE`, `RULES_NOT_ADDED`, `TOOLS_NOT_REGISTERED`, `STATUS_UNAVAILABLE` and
   `PLAN_CALLER_MISMATCH`.
-- **Bundle:** `dist/index.js` is rebuilt, 836 571 bytes on 0.0.4 to 835 394 bytes on this commit.
+- **Bundle:** `dist/index.js` is rebuilt, 836 571 bytes on 0.0.4 to 835 384 bytes on this commit.
 - **Tests:** new cases in `test/unit/repository-style.test.ts`: no project file may name a `docs/` path that does not
   exist, scanning `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/`, `src/` and `test/` (fails on master with
   fourteen dangling references); no comment in `src/`, `test/` or `scripts/` may name a `src/` file, `.mjs` script or
