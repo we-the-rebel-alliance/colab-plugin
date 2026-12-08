@@ -173,7 +173,11 @@ export async function confirmJobCreate(env: { readonly ledger: Ledger; readonly 
   })
 }
 
-/** A create that definitively did not land: settle its record so it no longer blocks anything. */
+/**
+ * A create that definitively did not land: settle its record so it no longer blocks anything. The account is in the
+ * signature with its two siblings, `openJobCreate` and `confirmJobCreate`, so a caller passes the same three leads to
+ * each; this one reads the record it already wrote.
+ */
 export async function abandonJobCreate(env: { readonly ledger: Ledger; readonly clock: { now(): Date } }, _account: string, jobId: string, code: ErrorCode): Promise<void> {
   const existing = await env.ledger.getRun(jobId)
   if (!existing) return

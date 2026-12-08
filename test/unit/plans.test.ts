@@ -93,7 +93,8 @@ describe("plan and commit", () => {
 
   test("a refused action answers the error table's own words for it, not a generic bad input", async () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
-    // `share` and `iam.set` are the two shapes the refused table names; each answers its own code and meaning.
+    // `share` and `iam.set` are the two shapes the refused table names; the refusal keeps the contract's own code,
+    // INPUT_INVALID, and surfaces the table's meaning and next step for the refused action.
     const share = await planWriteHandler(deps)
       .run({ action: "share", params: {} }, call("work").call)
       .catch((error: unknown) => error)

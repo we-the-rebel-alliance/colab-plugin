@@ -84,7 +84,7 @@ function pages(dir: string): string[] {
 function sources(dir: string): string[] {
   return readdirSync(join(ROOT, dir)).flatMap((entry) => {
     const path = join(dir, entry)
-    return statSync(join(ROOT, path)).isDirectory() ? sources(path) : path.endsWith(".ts") ? [path] : []
+    return statSync(join(ROOT, path)).isDirectory() ? sources(path) : path.endsWith(".ts") || path.endsWith(".mjs") ? [path] : []
   })
 }
 
@@ -233,11 +233,14 @@ describe("the repository style", () => {
 
   test("no comment names a src/ path that does not exist", () => {
     // A comment like `(src/provider/ports.ts)` is a pointer a reader follows; a module that moved is a dead pointer, so
-    // the path must resolve from the repository root.
+    // the path must resolve from the repository root. A directory reference or glob (`src/provider/notebooks/*`) counts
+    // too, so a moved folder cannot pass as a stale file path would.
     const dangling: string[] = []
     for (const file of [...sources("src"), ...sources("test"), ...sources("scripts")]) {
-      for (const match of read(file).matchAll(/(?<![A-Za-z0-9_/.-])(src\/[A-Za-z0-9_/.-]+\.ts)/g)) {
-        if (!existsSync(join(ROOT, match[1]!))) dangling.push(`${file}: ${match[1]}`)
+      for (const match of read(file).matchAll(/(?<![A-Za-z0-9_/.-])(src\/[A-Za-z0-9_/.-]+(?:\.ts|\.mjs)?)/g)) {
+        // A trailing glob names the directory it belongs to; a bare `src/<segment>/` names that segment.
+        const named = match[1]!.replace(/\/?\*+$/, "").replace(/\/$/, "")
+        if (!existsSync(join(ROOT, named))) dangling.push(`${file}: ${match[1]}`)
       }
     }
     expect(dangling).toEqual([])

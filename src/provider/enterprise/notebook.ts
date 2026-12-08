@@ -1,7 +1,7 @@
 /**
  * The little of nbformat 4 package E needs (design §5, §9): read a local notebook for a `job.create` preview (cell count,
  * sha256) and read the output notebook a job wrote to the bucket. The full notebook model is package C's
- * (`src/notebooks/*`); E keeps this narrow reader and reports nothing about a notebook it cannot parse except
+ * (`src/provider/notebooks/*`); E keeps this narrow reader and reports nothing about a notebook it cannot parse except
  * `NOTEBOOK_INVALID`.
  *
  * The secret screen itself is Day 0's `screenSecrets` in `src/redact.ts`, shared with package C; common.ts applies it to
