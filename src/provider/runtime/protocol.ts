@@ -25,6 +25,7 @@
  * save over 50 MB in `chunk` pieces as Jupyter's `AsyncLargeFileManager` takes them.
  */
 import { randomUUID } from "node:crypto"
+import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError } from "../../domain/errors.js"
 import type { PortEnv } from "../index.js"
 import type { ColabApi, ContentEntry, ExecuteOptions, IopubMessage, KernelInfo, KernelSession, RuntimeProtocol, RuntimeTarget, SessionInfo } from "../ports.js"
@@ -137,13 +138,17 @@ export function createRuntimeProtocol(env: PortEnv, api: ColabApi, overrides: Ru
     const url = runtimeUrl(checked.url, request.path)
     let response: Response
     try {
+      const headers: Record<string, string> = {}
+      stripTraceHeaders({
+        ...socketHeaders(checked),
+        ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...request.headers,
+      }).forEach((value, key) => {
+        headers[key] = value
+      })
       response = await env.fetch(url, {
         method: request.method,
-        headers: {
-          ...socketHeaders(checked),
-          ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
-          ...request.headers,
-        },
+        headers,
         ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
         signal,
         redirect: "error",

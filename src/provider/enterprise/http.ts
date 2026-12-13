@@ -11,6 +11,7 @@
  * Design Guide, errors; https://cloud.google.com/apis/design/errors). Google's message is redacted and cut before it
  * reaches a code's message, and never becomes a `next` step (design §7.3).
  */
+import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError, type ErrorCode } from "../../domain/errors.js"
 import { cut, redact } from "../../redact.js"
 
@@ -54,13 +55,17 @@ export async function googleJson<T = Record<string, unknown>>(call: GoogleCall):
   for (let attempt = 0; attempt < call.retry.attempts; attempt += 1) {
     if (attempt > 0) await sleep(call.retry.baseDelayMs * 2 ** (attempt - 1), call.signal)
     try {
+      const headers: Record<string, string> = {}
+      stripTraceHeaders({
+        authorization: `Bearer ${call.token}`,
+        accept: "application/json",
+        ...(call.body === undefined ? {} : { "content-type": "application/json" }),
+      }).forEach((value, key) => {
+        headers[key] = value
+      })
       const response = await call.fetch(call.url, {
         method: call.method,
-        headers: {
-          authorization: `Bearer ${call.token}`,
-          accept: "application/json",
-          ...(call.body === undefined ? {} : { "content-type": "application/json" }),
-        },
+        headers,
         ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
         signal: call.signal,
       })
