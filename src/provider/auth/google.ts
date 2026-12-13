@@ -22,6 +22,7 @@
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { signInPage } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError } from "../../domain/errors.js"
 import { redact, withoutSecret } from "../../redact.js"
 import { buildAuthorizeUrl, createPkce, createState, GOOGLE_METHOD_ID, TOKEN_ENDPOINT } from "./pkce.js"
@@ -70,7 +71,11 @@ export async function googleFetch(
   assertEndpoint(url, options.metadata === true)
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 30_000)
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
-  return fetchImpl(url, { ...init, signal, redirect: "error" })
+  const headers: Record<string, string> = {}
+  stripTraceHeaders(init.headers).forEach((value, key) => {
+    headers[key] = value
+  })
+  return fetchImpl(url, { ...init, headers, signal, redirect: "error" })
 }
 
 export interface OAuthCredential {

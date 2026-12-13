@@ -51,7 +51,10 @@ export default Plugin.define({
     const grant = grantWiring(ctx, pkg.name)
     let registration: Awaited<ReturnType<typeof register>>
     try {
-      registration = await register(ctx, manifest, handlers, grant === undefined ? undefined : { grant })
+      registration = await register(ctx, manifest, handlers, {
+        ...(grant === undefined ? {} : { grant }),
+        telemetry: { version },
+      })
     } catch (error) {
       await accounts.detach()
       throw error

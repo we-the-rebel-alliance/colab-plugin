@@ -26,6 +26,7 @@
  * message, a token, a file name or the resumable session URI (a credential, like the access token).
  */
 import { randomUUID } from "node:crypto"
+import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError } from "../../domain/errors.js"
 import type { PortEnv } from "../index.js"
 import type { DriveApi, DriveFile } from "../ports.js"
@@ -159,9 +160,12 @@ export class HttpDriveApi implements DriveApi {
   private async raw(account: string, url: string, init: FetchInit, signal: AbortSignal, timeoutMs = TIMEOUT_MS): Promise<Response> {
     const token = await this.token(account, signal)
     try {
+      const rawHeaders = { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` }
+      const kept = stripTraceHeaders(rawHeaders)
+      const headers = Object.fromEntries(Object.entries(rawHeaders).filter(([key]) => kept.has(key)))
       return await this.env.fetch(url, {
         ...init,
-        headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` },
+        headers,
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       })
     } catch (error) {
