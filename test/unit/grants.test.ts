@@ -244,7 +244,7 @@ describe("the action grant over register", () => {
       await refuses(tokenFor(privateKey, input, { account: "ent" }), "ACCOUNT_MISMATCH")
       const spent = tokenFor(privateKey, input)
       await harness.call("write", { sessionID: "s1", input, grant: spent, consumer: CONSUMER }).catch(() => undefined)
-      // The plan is spent too, so the replay is refused at the plan before the grant: both are refusals, never a write.
+      // Under contract v0.6.0, a completed plan replays, so verifyGrant rejects the spent grant before re-executing.
       const replay = await harness.call("write", { sessionID: "s1", input, grant: spent, consumer: CONSUMER }).catch((error: unknown) => error)
       expect(["GRANT_INVALID", "PLAN_USED", "PLAN_INVALID"]).toContain((replay as DeclaredFailure).data.code)
     } finally {
