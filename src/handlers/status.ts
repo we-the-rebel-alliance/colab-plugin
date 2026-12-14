@@ -57,7 +57,10 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
         }),
       )
       const accounts: readonly AccountStatus[] = input.profiles.length === 0 ? [...NO_ACCOUNTS] : accountStatuses(input.profiles.map((account) => ({ alias: account.alias })), signals)
-      input.accountEvents.record(accounts)
+      input.accountEvents.record(accounts, {
+        traceparent: call.traceparent,
+        ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+      })
       return statusAnswer({
         manifest: input.manifest,
         version: input.version,

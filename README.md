@@ -1,9 +1,39 @@
 # Colab
 
-[![ci](https://github.com/we-the-rebel-alliance/colab-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/we-the-rebel-alliance/colab-plugin/actions/workflows/ci.yml)
-[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/colab-plugin/)
-[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/colab-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/colab-plugin/releases/latest)
-[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+<!-- header:start -->
+<!-- header:meta {"title":"Colab","tagline_1":"Google Colab in OpenCode.","tagline_2":"Notebooks, runtimes and GPU execution.","strip":"plugin-contract \u00b7 MCP \u00b7 OpenMono docs","licence":"MIT","lang":"TypeScript","has_release":true} -->
+
+<div align="center">
+
+[![ci](https://github.com/we-the-rebel-alliance/colab-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/colab-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg)](https://we-the-rebel-alliance.github.io/colab-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/colab-plugin?include_prereleases&label=release&logo=github)](https://github.com/we-the-rebel-alliance/colab-plugin/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![runtime](https://img.shields.io/badge/runtime-TypeScript-orange.svg)](#development)
+
+</div>
+
+```text
+  ____      _       _
+ / ___|___ | | __ _| |__
+| |   / _ \| |/ _` | '_ \
+| |__| (_) | | (_| | |_) |
+ \____\___/|_|\__,_|_.__/
+
+   Google Colab in OpenCode.
+   Notebooks, runtimes and GPU execution.
+```
+
+<div align="center">
+
+**Google Colab in OpenCode. Notebooks, runtimes and GPU execution.**
+plugin-contract · MCP · OpenMono docs
+
+[Docs](https://we-the-rebel-alliance.github.io/colab-plugin/) · [Quickstart](#30-second-start) · [Contract](docs/reference/contract.md) · [Development](#development) · [Security](https://github.com/we-the-rebel-alliance/colab-plugin/security/policy)
+
+</div>
+
+<!-- header:end -->
 
 Colab gives an OpenCode agent Google Colab and local Jupyter notebooks: find and read `.ipynb` files, edit them
 atomically, run code on a Colab runtime the plugin created, move files to Drive or Cloud Storage, and read Colab
@@ -48,9 +78,9 @@ server offers no preview, cost or cursor, and its create, update and delete meth
   contract, and OpenCode and Google's Colab and Vertex AI hold the host and the services.
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
-  `>=2.4.1 <2.5.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.5.0`, commit
-  `998140ecede77730e394dbde4dbdbc5fdb253557`, for the manifest, register and conformance; Google's Colab `v1` and
+  `>=2.4.5 <2.6.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.6.0`, commit
+  `b3af392c48abf670a85706b13230af0db119d63e`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -71,10 +101,10 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 
 ## 30-second start
 
-OpenCode `>=2.4.1 <2.5.0`; the tested release is `2.4.5`.
+OpenCode `>=2.4.5 <2.6.0`; the tested release is `2.5.1`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.4
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.5
 opencode
 ```
 
@@ -213,7 +243,7 @@ MIT. See [LICENSE](LICENSE).
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |

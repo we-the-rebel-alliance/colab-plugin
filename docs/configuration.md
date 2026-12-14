@@ -34,7 +34,7 @@ All options are optional. A key that is not in the schema is refused with `OPTIO
 | `provisioningMarginMinutes` | integer | `10` | Minutes added to an Enterprise job's timeout when checking a schedule's cron gap, from 0 to 240 (default 10). |
 | `probeTimeoutSeconds` | integer | `5` | Seconds each credential and client probe may take, from 1 to 120 (default 5). |
 | `probeKernelStartSeconds` | integer | `60` | Seconds the probe's kernel may take to start during calibration, from 5 to 600 (default 60). |
-| `allowUntestedHost` | boolean | `false` | Allow the plugin to load on an OpenCode version outside >=2.4.1 <2.5.0 (off by default). |
+| `allowUntestedHost` | boolean | `false` | Allow the plugin to load on an OpenCode version outside >=2.4.5 <2.6.0 (off by default). |
 <!-- /generated:configuration -->
 
 ## Examples
@@ -42,7 +42,7 @@ All options are optional. A key that is not in the schema is refused with `OPTIO
 Ask before every change:
 
 ```json
-{ "plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.4", "options": { "access": "ask-changes" } }] }
+{ "plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.5", "options": { "access": "ask-changes" } }] }
 ```
 
 Two accounts, one read-only, and a runtime cap:
@@ -50,7 +50,7 @@ Two accounts, one read-only, and a runtime cap:
 ```json
 {
   "plugins": [{
-    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.4",
+    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.5",
     "options": {
       "accounts": { "work": { "access": "write" }, "personal": { "access": "read" } },
       "maxRuntimes": 1,
@@ -65,7 +65,7 @@ An Enterprise account with a project, region and output bucket:
 ```json
 {
   "plugins": [{
-    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.4",
+    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.5",
     "options": {
       "accounts": { "work": { "backend": "enterprise", "project": "my-project", "region": "us-central1", "outputBucket": "gs://my-notebooks/output" } }
     }
