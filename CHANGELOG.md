@@ -1,9 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.0.5 (2026-12-14)
 
-A documentation and dead-code sweep on the 0.0.4 line. No method, schema, source or action changes, and no behaviour
-change other than the specific error codes named below.
+Moves the plugin to OpenCode 2.5.1 and plugin-contract v0.6.0, applies the repository standard in Decision 0058, and
+carries the documentation and dead-code sweep that was waiting on the 0.0.4 line. No method, schema, source or action
+changes, and no behaviour change other than the specific error codes named below.
+
+- **OpenCode 2.5.1:** `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` move from 2.4.5 to 2.5.1, and
+  `capabilities.plugin.host.tested` names `2.5.1`. The host range becomes `>=2.4.5 <2.6.0`, so a 2.4.5 install still
+  starts and a 2.6.0 host is `HOST_UNTESTED`. The host suites boot the real 2.5.1 host, and CI installs the pushed
+  commit on 2.5.1.
+- **plugin-contract v0.6.0:** the pin moves from `v0.5.0` to `v0.6.0`, commit
+  `b3af392c48abf670a85706b13230af0db119d63e`, over `git+https://`. That release moves the host matrix to OpenCode
+  2.5.1 with the 2.4.5 floor, adds the host-neutral `resourceToken(audience)` credential accessor and the host-asserted
+  principal, refuses plugin-settable payer, org, plan, app and host telemetry fields, and makes a completed `planId`
+  commit replay-safe.
+- **Traced account events:** `status` passes the call's `traceparent` and `tracestate` to
+  `createAccountTelemetry().record`, so an `account.*@1` record continues the host's trace instead of starting a root
+  one.
+- **Decision 0058:** `LICENSE` names `we-the-rebel-alliance` as the copyright holder, the README carries the managed
+  header, `AGENTS.md` carries the managed `## Organisation baseline` block within its 120-line budget, and the
+  organisation's `CODEOWNERS` and `actionlint.yaml` replace the local copies. `ci.yml` calls the reusable plugin CI and
+  repository check at `master`, with `opencode-version: "2.5.1"` and the `repo-check` job in `ci.needs`; `release.yml`
+  pins the reusable plugin release to `df619fa03ec7fcd69cf0c415170edc204c6418b9`.
+- **Version:** `package.json`, `package-lock.json`, the bundle, the conformance fixture and every install pin in the
+  README and the docs name 0.0.5.
 
 - **Docs:** `docs/guides/enterprise.md` now names each Agent Platform MCP tool with the `mcp:` prefix the manifest
   declares, so the list matches `docs/accounts.md`; it was the one page that listed them bare. `docs/reference/errors.md`
@@ -35,7 +56,8 @@ change other than the specific error codes named below.
   Eight codes no raise site could reach are removed with their rows: `SKILLS_INVALID`, `NOT_RELEASED`,
   `EXECUTION_UNAVAILABLE`, `EDIT_UNAVAILABLE`, `RULES_NOT_ADDED`, `TOOLS_NOT_REGISTERED`, `STATUS_UNAVAILABLE` and
   `PLAN_CALLER_MISMATCH`.
-- **Bundle:** `dist/index.js` is rebuilt, 836 571 bytes on 0.0.4 to 835 384 bytes on this commit.
+- **Bundle:** `dist/index.js` is rebuilt: 836 571 bytes on 0.0.4 to 880 752 bytes here, the growth mostly the
+  contract's v0.6.0 code.
 - **Tests:** new cases in `test/unit/repository-style.test.ts`: no project file may name a `docs/` path that does not
   exist, scanning `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/`, `src/` and `test/` (fails on master with
   fourteen dangling references); no comment in `src/`, `test/` or `scripts/` may name a `src/` or `scripts/` file or

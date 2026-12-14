@@ -33,9 +33,10 @@ function contractPin(): ContractPin {
   return { spec, tag: spec.split("#")[1]!, commit: resolved.split("#")[1]! }
 }
 
-/** The commit of we-the-rebel-alliance/.github that the org standard reviewed; every `uses:` pins it. */
-const PIN = "9845d9676dc7424f09171cec82ebefa97e77b88a"
-const reusable = (workflow: string) => `we-the-rebel-alliance/.github/.github/workflows/${workflow}@${PIN}`
+/** The organisation's reusable workflows, each at the ref this repository runs it from. */
+const reusable = (workflow: string) => `we-the-rebel-alliance/.github/.github/workflows/${workflow}@master`
+/** The commit of we-the-rebel-alliance/.github that the org standard reviewed for the release workflow. */
+const RELEASE_PIN = "df619fa03ec7fcd69cf0c415170edc204c6418b9"
 
 type Step = { readonly if?: string; readonly run?: string; readonly uses?: string; readonly env?: Record<string, string> }
 type Job = {
@@ -192,15 +193,15 @@ describe("the repository style", () => {
     const manifest = JSON.parse(read("package.json")) as { version: string; capabilities: { plugin: { host: { opencode: string; tested: string[] } } } }
     const tested = manifest.capabilities.plugin.host.tested
     expect(tested.length).toBeGreaterThan(0)
-    // The host range floor is deliberate and stays, so a range such as `>=2.4.1 <2.5.0` is stripped before a release is
+    // The host range floor is deliberate and stays, so a range such as `>=2.4.5 <2.6.0` is stripped before a release is
     // read: what must not drift is a prose mention of a single release that the manifest does not test.
     const releaseOf = (text: string): string[] => {
       const stripped = text.replace(/`?>=[^`\n]*?<\d+\.\d+\.\d+`?/g, " ").replace(/`>=|\boutside\s+`?>=?/g, " ")
       return [...stripped.matchAll(/OpenCode[^\n]{0,60}?\b(\d+\.\d+\.\d+)\b/g)].map((match) => match[1]!)
     }
     // A stale sentence on one line, as the pre-#54 pages read, and the current one; the regex must tell them apart.
-    expect(releaseOf("OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.1`.")).toEqual(["2.4.1"])
-    expect(releaseOf("OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.5`.")).toEqual(["2.4.5"])
+    expect(releaseOf("OpenCode `>=2.4.5 <2.6.0`, tested on `2.4.1`.")).toEqual(["2.4.1"])
+    expect(releaseOf("OpenCode `>=2.4.5 <2.6.0`, tested on `2.5.1`.")).toEqual(["2.5.1"])
     const files = ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs")]
     for (const file of files) {
       for (const release of releaseOf(read(file))) expect({ file, release, tested: tested.includes(release) }).toEqual({ file, release, tested: true })
@@ -269,11 +270,14 @@ describe("the repository style", () => {
     })
     const plugin = workflow.jobs.plugin
     expect({ uses: plugin?.uses }).toEqual({ uses: reusable("reusable-plugin-ci.yml") })
-    expect(plugin?.with).toEqual({ runner: "boxd-public", install: true })
+    expect(plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.5.1" })
     // A called workflow's checks report as `plugin / check`, never as `ci`, so `ci` is a top-level job here.
+    const repoCheck = workflow.jobs["repo-check"]
+    expect({ uses: repoCheck?.uses }).toEqual({ uses: reusable("reusable-repository-check.yml") })
+    expect(repoCheck?.with).toEqual({ kind: "plugin", runner: "boxd-public" })
     const ci = workflow.jobs.ci
     expect({ uses: ci?.uses, runsOn: ci?.["runs-on"] }).toEqual({ uses: undefined, runsOn: "boxd-public" })
-    expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack", "brand", "docs"]))
+    expect(ci?.needs).toEqual(expect.arrayContaining(["plugin", "pack", "brand", "docs", "repo-check"]))
     const brand = workflow.jobs.brand
     expect(brand?.["runs-on"]).toBe("boxd-public")
     expect(brand?.steps?.some((step) => step.run === "node scripts/check-brand.mjs --self-test")).toBe(true)
@@ -321,7 +325,7 @@ describe("the repository style", () => {
   test("the Release is made by the org's reusable plugin release workflow, whose sums are bare", () => {
     const workflow = parse(read(".github/workflows/release.yml")) as { jobs: Record<string, Job> }
     const release = workflow.jobs.release
-    expect({ uses: release?.uses }).toEqual({ uses: reusable("reusable-plugin-release.yml") })
+    expect({ uses: release?.uses }).toEqual({ uses: `we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@${RELEASE_PIN}` })
     expect(release?.with).toEqual({ runner: "boxd-public" })
     // The called publish job holds the write token, and its SHA256SUMS names each file by bare name.
     expect(release?.permissions).toEqual({ contents: "write" })
@@ -353,14 +357,14 @@ describe("the repository style", () => {
     }
   })
 
-  test("the package is private, on version 0.0.4, and publishes nothing to npm", () => {
+  test("the package is private, on version 0.0.5, and publishes nothing to npm", () => {
     const manifest = JSON.parse(read("package.json")) as {
       version: string
       private?: boolean
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.4")
+    expect(manifest.version).toBe("0.0.5")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)

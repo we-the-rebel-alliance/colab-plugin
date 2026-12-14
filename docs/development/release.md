@@ -5,13 +5,13 @@ agent never pushes a tag on its own.
 
 ## The tag
 
-The tag names the package's version: `v0.0.4` matches `"version": "0.0.4"` in `package.json`. The commit must carry a
+The tag names the package's version: `v0.0.5` matches `"version": "0.0.5"` in `package.json`. The commit must carry a
 current `dist/`, because the tag is what a person installs and there is no build on install.
 
 ## What the workflow publishes
 
 `.github/workflows/release.yml` calls the organisation's `reusable-plugin-release.yml`, pinned to the commit reviewed
-for the org standard. Its `build` job:
+for the org standard, `df619fa03ec7fcd69cf0c415170edc204c6418b9`. Its `build` job:
 
 1. Checks out the tag with full history and installs the tooling.
 2. Fails unless the tagged commit is on `master` and the tag names `package.json`'s version.

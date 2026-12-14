@@ -62,7 +62,7 @@ async function handlersAt(options: unknown = { access: "all", accounts: { work: 
     calibration: { hiddenPathsVisible: false, baselineConnections: {}, probeKernel: { id: "k", executionCount: 1, startMs: 1, rttMs: 1 }, snippetVersion: "test", at: "2026-11-17T08:00:10.000Z" },
   })
   const profiles = accountsFor(manifest, options as Readonly<Record<string, unknown>>)
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles, problems: [], accountEvents: silentAccountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.5.1", profiles, problems: [], accountEvents: silentAccountEvents })
   return { deps, fakes, handlers }
 }
 
@@ -106,10 +106,12 @@ describe("the action grant over register", () => {
       const planned = (await harness.call("plan_write", { sessionID: "s1", input: { action: "runtime.create", params: { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } } } })) as { planId: string; method: string }
       expect(planned.method).toBe("write")
       const input = { planId: planned.planId }
+      const asksBefore = harness.asks.length
       const answer = (await harness.call("write", { sessionID: "s1", input, grant: tokenFor(privateKey, input), consumer: CONSUMER })) as { state: string; output: unknown }
       expect(answer).toMatchObject({ state: "ok", output: expect.any(Object) })
-      // A second attempt with the same token is a spent grant.
-      expect(harness.asks.filter((ask) => ask.action === "colab.write")).toHaveLength(0)
+      // The grant is the confirmation: the commit passes the host's permission gate once, and the hook the register
+      // installed answers allow for a granted call, so no person is asked.
+      expect(harness.asks.slice(asksBefore).map((ask) => ask.action)).toEqual(["colab.write"])
     } finally {
       delete global[Symbol.for("metal.action-key")]
     }
@@ -242,7 +244,7 @@ describe("the action grant over register", () => {
       await refuses(tokenFor(privateKey, input, { account: "ent" }), "ACCOUNT_MISMATCH")
       const spent = tokenFor(privateKey, input)
       await harness.call("write", { sessionID: "s1", input, grant: spent, consumer: CONSUMER }).catch(() => undefined)
-      // The plan is spent too, so the replay is refused at the plan before the grant: both are refusals, never a write.
+      // Under contract v0.6.0, a completed plan replays, so verifyGrant rejects the spent grant before re-executing.
       const replay = await harness.call("write", { sessionID: "s1", input, grant: spent, consumer: CONSUMER }).catch((error: unknown) => error)
       expect(["GRANT_INVALID", "PLAN_USED", "PLAN_INVALID"]).toContain((replay as DeclaredFailure).data.code)
     } finally {

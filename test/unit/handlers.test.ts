@@ -33,6 +33,8 @@ const call = (account: string, events: { name: string; data: unknown }[] = [], p
     access: { rules: [] },
     unguardedAgents: async () => ({ ok: true, agents: [] }),
     door: "rpc",
+    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    tracestate: "colab=test",
     ...(plan === undefined ? {} : { plan }),
   }) as unknown as MethodCall
 
@@ -40,7 +42,7 @@ const table = (accountEvents: AccountTelemetry = silentAccountEvents) => {
   const raw = { access: "all", accounts: { work: { access: "write" } } }
   const { deps, fakes } = fakeDeps({ options: raw, directory })
   fakes.auth.grants.set("work", ["https://www.googleapis.com/auth/colaboratory"])
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles: accountsFor(manifest, raw), problems: [], accountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.5.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents })
   return { handlers, fakes, deps }
 }
 
@@ -59,7 +61,7 @@ describe("local notebook handlers", () => {
   test("a write on a read account is refused before the file is touched", async () => {
     const raw = { access: "all", accounts: { work: { access: "read" } } }
     const { deps } = fakeDeps({ options: raw, directory })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.4.5", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.5.1", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
     // The preview itself makes no change, and a read account makes no change at all, so it is refused there.
     await expect(handlers.plan_edit!.run({ path: "blocked.ipynb", ops: [{ op: "create", cells: [] }] }, call("work"))).rejects.toMatchObject({
       refusal: { code: "PERMISSION_DENIED" },
@@ -72,7 +74,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.4", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.5", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
@@ -82,6 +84,11 @@ describe("status, probe and usage", () => {
     await handlers.status!.run({}, call("default"))
     expect(accountEvents.lists).toHaveLength(1)
     expect(accountEvents.lists[0]).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
+    // The account event continues the call's trace rather than starting a root one.
+    expect(accountEvents.traces[0]).toEqual({
+      traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      tracestate: "colab=test",
+    })
   })
 
   test("probe names the local owner for runs and the account owner for runtimes", async () => {
