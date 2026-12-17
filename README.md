@@ -79,8 +79,8 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
   `>=2.4.5 <2.6.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.6.0`, commit
-  `b3af392c48abf670a85706b13230af0db119d63e`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.8.0`, commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -157,6 +157,7 @@ MIT. See [LICENSE](LICENSE).
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `usage` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `specs` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |

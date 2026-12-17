@@ -16,6 +16,7 @@ import { ColabError } from "../../domain/errors.js"
 export interface HostConnection {
   readonly id?: string
   readonly type?: string
+  readonly label?: string
   readonly [key: string]: unknown
 }
 

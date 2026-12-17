@@ -5,9 +5,11 @@
  */
 import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { AccountListEntry } from "../accounts.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
 import type { ResolvedAccount } from "../options.js"
+import { accountsHandler } from "./accounts.js"
 import { DIRECT_TOOLS, directCommitHandler, directPlanHandler } from "./direct.js"
 import { providerHandlers } from "./provider.js"
 import { deleteHandler, planDeleteHandler, planWriteHandler, writeHandler } from "./plan.js"
@@ -23,12 +25,14 @@ export interface HandlerParts {
   readonly profiles: readonly ResolvedAccount[]
   readonly problems: readonly string[]
   readonly accountEvents: AccountTelemetry
+  readonly accountDetails?: ((profile: ResolvedAccount) => Promise<AccountListEntry>) | undefined
 }
 
 export function createHandlers(parts: HandlerParts): HandlerTable {
   const direct = Object.fromEntries(DIRECT_TOOLS.map((tool) => [`plan_${tool}`, directPlanHandler(tool, parts.deps)]))
   return {
     status: statusHandler(parts),
+    accounts_list: accountsHandler({ profiles: parts.profiles, accountDetails: parts.accountDetails }),
     probe: probeHandler(parts.deps),
     ...providerHandlers(parts.deps),
     events_list: eventsListHandler(parts.deps),

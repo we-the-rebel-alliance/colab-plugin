@@ -199,6 +199,14 @@ export class GoogleAuth implements Auth {
     const signIn = active ? readSignIn(active.credential.metadata) : undefined
     return signIn?.grantedScopes ?? []
   }
+
+  revoke(account: string): void {
+    this.refreshed.delete(account)
+    const prefix = `${account}|`
+    for (const key of this.adcTokens.keys()) {
+      if (key.startsWith(prefix)) this.adcTokens.delete(key)
+    }
+  }
 }
 
 /** The host's credential, narrowed to what a refresh and a scope check need. */

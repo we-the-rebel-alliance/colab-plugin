@@ -62,4 +62,6 @@ stay the plugin's plan-then-commit.
 ```
 
 With one alias, omit `account`. With several, name it. `status` lists every alias with `ready`, `needs_sign_in` or
-`error`; `probe` names the signed-in owner without reading content.
+`error`; `accounts_list` lists every configured alias with its server, backend, mode, non-secret connection details and
+`active` state without mutating active credentials; `probe` names the signed-in owner without reading content.
+Revoking or disconnecting one alias clears only that alias's cached credentials without affecting any other alias.

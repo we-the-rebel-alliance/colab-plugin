@@ -67,7 +67,15 @@ async function previousClient(host: AuthHost, integrationID: string): Promise<Cl
 }
 
 /** The registration the contract's `accounts` module adds for one alias: the form, then the browser flow. */
-export function authMethodsFor(options: Options, account: ResolvedAccount, integrationID: string, name: string, host: AuthHost, auth: GoogleAuthOptions) {
+export function authMethodsFor(
+  options: Options,
+  account: ResolvedAccount,
+  integrationID: string,
+  name: string,
+  host: AuthHost,
+  auth: GoogleAuthOptions,
+  onRevoke?: (alias: string) => void | Promise<void>,
+) {
   const configured = configuredClients(options, account)
   const redirectOption = { ...(options.redirectUri !== undefined ? { redirectUri: options.redirectUri } : {}), ...(options.callbackPort !== undefined ? { callbackPort: options.callbackPort } : {}) }
   return {
@@ -109,6 +117,9 @@ export function authMethodsFor(options: Options, account: ResolvedAccount, integ
         options: auth,
       })
       return refreshed as unknown as HostCredential
+    },
+    revoke: async () => {
+      await onRevoke?.(account.alias)
     },
     label: () => account.alias,
   }

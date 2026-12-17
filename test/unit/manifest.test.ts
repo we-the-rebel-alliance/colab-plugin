@@ -49,14 +49,14 @@ function comparable(value: unknown): unknown {
 }
 
 describe("the manifest", () => {
-  test("validates and names one package and 39 methods, 8 of them pass-through", () => {
+  test("validates and names one package and 40 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
     expect(version).toBe("0.0.5")
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
-    expect(Object.keys(manifest.methods)).toHaveLength(39)
+    expect(Object.keys(manifest.methods)).toHaveLength(40)
     // Every change is previewed and then committed: the two plan/commit pairs and the seven direct tools' own.
     expect(Object.keys(manifest.methods).filter((name) => name.startsWith("plan_")).sort()).toEqual([
       "plan_cancel",
