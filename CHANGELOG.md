@@ -6,6 +6,7 @@ Moves the plugin to OpenCode 2.5.1 and plugin-contract v0.6.0, applies the repos
 carries the documentation and dead-code sweep that was waiting on the 0.0.4 line. No method, schema, source or action
 changes, and no behaviour change other than the specific error codes named below.
 
+- **Multi-account reconciliation & `plugin-contract` v0.8.0:** bumps `plugin-contract` to `v0.8.0` (`97fdf34a7deb0aebacf364b94174312a9ed41eff`), adds `accounts_list` (`accounts: "none"`) returning every configured alias with non-secret connection details and `active` state without mutating active credentials, and wires native per-alias OAuth `revoke` hooks plus disconnect event watching to clear only the revoked alias's cached token state (`GoogleAuth.revoke`).
 - **OpenCode 2.5.1:** `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` move from 2.4.5 to 2.5.1, and
   `capabilities.plugin.host.tested` names `2.5.1`. The host range becomes `>=2.4.5 <2.6.0`, so a 2.4.5 install still
   starts and a 2.6.0 host is `HOST_UNTESTED`. The host suites boot the real 2.5.1 host, and CI installs the pushed

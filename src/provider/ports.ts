@@ -46,6 +46,8 @@ export interface Auth {
   identity(account: string, signal: AbortSignal): Promise<Identity | undefined>
   /** The scopes the stored grant holds, without a network call; empty when not signed in. */
   scopes(account: string): Promise<readonly string[]>
+  /** Evict in-memory cached credentials for one alias when its sign-in is revoked or disconnected. */
+  revoke?(account: string): void
 }
 
 // ── Colab API v1beta (package B) ────────────────────────────────────────

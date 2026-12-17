@@ -1,6 +1,6 @@
 # Capabilities
 
-The plugin has two sources, nine actions, one bus event and 39 methods. Every method is reachable as an agent tool,
+The plugin has two sources, nine actions, one bus event and 40 methods. Every method is reachable as an agent tool,
 in Code Mode and over RPC under the id `colab`.
 
 <!-- generated:capabilities -->
@@ -9,6 +9,7 @@ in Code Mode and over RPC under the id `colab`.
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `usage` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `specs` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
@@ -83,9 +84,10 @@ in Code Mode and over RPC under the id `colab`.
 
 ## The methods
 
-- **Reads.** `status` is the contract's short answer; `usage` is the rich product status (`/colab` reads it); `probe`
-  names the owner; `specs`, `runtimes`, `find`, `notebook`, `files`, `execution`, `jobs` and `schedules` read the
-  provider; `events_list` and `runtimes_read` answer the sources.
+- **Reads.** `status` is the contract's short answer; `accounts_list` returns every configured alias with its server,
+  backend, mode, non-secret connection details and `active` state without mutating active credentials; `usage` is the
+  rich product status (`/colab` reads it); `probe` names the owner; `specs`, `runtimes`, `find`, `notebook`, `files`,
+  `execution`, `jobs` and `schedules` read the provider; `events_list` and `runtimes_read` answer the sources.
 - **Plans.** `plan_write` and `plan_delete` preview a runtime, job, schedule or Drive change, and the seven
   `plan_<tool>` methods preview `edit`, `run`, `cancel`, `upload`, `download`, `pause` and `cleanup`. Each answers
   `{ method, output, changes, trust }`; the register mints the `planId`. They write nothing.

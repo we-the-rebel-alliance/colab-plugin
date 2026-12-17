@@ -1,12 +1,12 @@
 /**
- * The plugin entry: one `register` call wires all 39 methods through the contract's doors, the accounts module holds
+ * The plugin entry: one `register` call wires all 40 methods through the contract's doors, the accounts module holds
  * one Agent Platform MCP server per alias, and the commands and skills stay outside the manifest.
  */
 import { realpath } from "node:fs/promises"
 import { Plugin } from "@opencode/plugin"
 import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
-import { accountsFor, registerColabAccounts } from "./accounts.js"
+import { accountDetailsFor, accountsFor, registerColabAccounts } from "./accounts.js"
 import { registerCommands } from "./commands.js"
 import { grantWiring } from "./grant.js"
 import { createHandlers } from "./handlers/index.js"
@@ -42,10 +42,27 @@ export default Plugin.define({
     const deps = createProvider({ options, directory, integrationIDs })
     const host = authHostOf(ctx)
     const problems: string[] = []
-    const accounts = await registerColabAccounts(ctx, { manifest, rawOptions, options, host, integrationIDs, problems })
+    const accounts = await registerColabAccounts(ctx, {
+      manifest,
+      rawOptions,
+      options,
+      host,
+      integrationIDs,
+      problems,
+      onRevoke: (alias) => deps.auth.revoke?.(alias),
+    })
     const profiles = accountsFor(manifest, rawOptions)
     const accountEvents = createAccountTelemetry(manifest, { version })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: ctx.app.version, profiles, problems, accountEvents })
+    const handlers = createHandlers({
+      deps,
+      manifest,
+      version,
+      hostVersion: ctx.app.version,
+      profiles,
+      problems,
+      accountEvents,
+      accountDetails: (profile) => accountDetailsFor(ctx, integrationIDs, profile),
+    })
     // Contract §8: a host-signed grant is a confirmation for a commit over RPC. The wiring is absent when the host
     // published no action key, so a permission ask still works and a grant-bearing call is refused.
     const grant = grantWiring(ctx, pkg.name)

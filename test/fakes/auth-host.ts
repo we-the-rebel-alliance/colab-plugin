@@ -35,6 +35,7 @@ export interface RecordedMethod {
   readonly method: { readonly id: string; readonly type: "oauth"; readonly label: string; readonly form: readonly Record<string, unknown>[] }
   readonly authorize: (answer: Record<string, unknown>) => Promise<unknown>
   readonly refresh: (credential: HostCredential) => Promise<HostCredential>
+  readonly revoke?: () => Promise<void>
   readonly label?: (credential: HostCredential) => string | undefined
 }
 

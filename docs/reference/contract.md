@@ -31,8 +31,8 @@ Nothing is published to npm. A person installs the tag as
 
 ## Consumes
 
-- `@we-the-rebel-alliance/plugin-contract` at tag `v0.6.0`, git commit
-  `b3af392c48abf670a85706b13230af0db119d63e`, as a development dependency for the manifest, the register and the
+- `@we-the-rebel-alliance/plugin-contract` at tag `v0.8.0`, git commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff`, as a development dependency for the manifest, the register and the
   conformance suite.
 - Google's Colab API `v1` and `v1beta`, Drive API `v3`, Cloud Storage JSON API `v1` and Vertex AI API `v1`, and Google
   Cloud's Agent Platform MCP notebook server at `https://aiplatform.googleapis.com/mcp/notebook`. These are remote
