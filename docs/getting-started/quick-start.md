@@ -3,7 +3,7 @@
 1. Install the plugin and start OpenCode:
 
    ```sh
-   opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.5
+   opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.6
    opencode
    ```
 

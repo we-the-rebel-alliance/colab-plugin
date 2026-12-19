@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- OpenCode `>=2.4.5 <2.6.0`; the tested release is `2.5.1`.
+- OpenCode `>=2.5.1 <2.7.0`; the tested release is `2.5.1`.
 - Node.js 24 for the plugin host; the plugin itself has no runtime dependency.
 - A Google account with Colab. For Colab Enterprise, a Google Cloud project with the Vertex AI API and the permissions
   the account needs.
@@ -12,10 +12,10 @@
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.5
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.6
 ```
 
-`v0.0.5` is the current release on plugin-contract v0. The committed bundle in `dist/` is what the tag installs, so
+`v0.0.6` is the current release on plugin-contract v0. The committed bundle in `dist/` is what the tag installs, so
 there is no build and no install script.
 
 ## Sign in
@@ -26,7 +26,7 @@ there is no build and no install script.
    {
      "plugins": [
        {
-         "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.5",
+         "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.6",
          "options": { "accounts": { "work": {}, "personal": {} } }
        }
      ]

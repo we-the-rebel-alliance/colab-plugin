@@ -49,7 +49,7 @@ function setupContext(runtime: { current?: Installed }): Record<string, unknown>
   const agent = { id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" as const }] }
   const integration = async () => ({ dispose: async () => undefined })
   return {
-    app: { version: "2.5.1" },
+    app: { version: "2.6.4" },
     location: { directory },
     options: {},
     storage: storage(),
