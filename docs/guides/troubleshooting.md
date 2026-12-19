@@ -13,7 +13,7 @@ Application Default Credentials; one with `mode: "token"` needs the variable nam
 
 ## `HOST_UNTESTED`
 
-The running OpenCode is outside `>=2.4.5 <2.6.0`. Install a tested release, or set `allowUntestedHost: true` for an
+The running OpenCode is outside `>=2.5.1 <2.7.0`. Install a tested release, or set `allowUntestedHost: true` for an
 untested one.
 
 ## A write is refused with `PERMISSION_DENIED`

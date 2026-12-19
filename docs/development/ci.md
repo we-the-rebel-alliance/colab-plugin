@@ -9,10 +9,10 @@ at the commit reviewed for the org standard.
 `.github/workflows/ci.yml` runs on a pull request, on a push to `master` and on the merge queue. It has six
 jobs:
 
-- `plugin` calls `reusable-plugin-ci.yml` at `master` with `opencode-version: "2.5.1"`, which has its own jobs: `check`
+- `plugin` calls `reusable-plugin-ci.yml` at `master` with `opencode-version: "2.6.4"`, which has its own jobs: `check`
   (`npm ci --ignore-scripts`, lint, typecheck, the committed `dist/` that the sources produce, the tests,
   `plugin-kit check` and `plugin-kit docs --check`), `docs` (the MkDocs site with `mkdocs build --strict`), `actionlint`
-  over every workflow with the org's runner labels, and `install` (the pushed commit installed in OpenCode 2.5.1 in an
+  over every workflow with the org's runner labels, and `install` (the pushed commit installed in OpenCode 2.6.4 in an
   isolated `HOME`). GitHub reports them as `plugin / check`, `plugin / docs`, `plugin / actionlint`, `plugin / install`
   and `plugin / ci`.
 - `pack` runs `npm run test:pack`, the one step of the old `check` script the reusable does not run: it packs the

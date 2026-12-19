@@ -2,7 +2,7 @@ name: CI
 
 # The org's reusable plugin CI, the one step it does not run, and the required check.
 #
-# `plugin` calls `reusable-plugin-ci.yml` from we-the-rebel-alliance/.github at `master`, and installs OpenCode 2.5.1:
+# `plugin` calls `reusable-plugin-ci.yml` from we-the-rebel-alliance/.github at `master`, and installs OpenCode 2.6.4:
 # `check` (lint, typecheck, the committed bundle, the tests, plugin-kit's conformance and docs checks), `docs`,
 # `actionlint` and the `install` smoke test. A called workflow reports its jobs as `plugin / check`, and the branch
 # rule requires a check named exactly `ci`, so `ci` is a top-level job here: it needs every job and fails unless each
@@ -47,7 +47,7 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
   pack:
     name: pack

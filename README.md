@@ -78,9 +78,9 @@ server offers no preview, cost or cursor, and its create, update and delete meth
   contract, and OpenCode and Google's Colab and Vertex AI hold the host and the services.
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
-  `>=2.4.5 <2.6.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.8.0`, commit
-  `97fdf34a7deb0aebacf364b94174312a9ed41eff`, for the manifest, register and conformance; Google's Colab `v1` and
+  `>=2.5.1 <2.7.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.9.0`, commit
+  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -101,10 +101,10 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 
 ## 30-second start
 
-OpenCode `>=2.4.5 <2.6.0`; the tested release is `2.5.1`.
+OpenCode `>=2.5.1 <2.7.0`; the tested release is `2.5.1`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.5
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.6
 opencode
 ```
 
