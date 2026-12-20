@@ -209,7 +209,7 @@
     ],
     "status": {
       "name": "colab",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "host": {
         "version": "2.6.4",
         "range": ">=2.5.1 <2.7.0",

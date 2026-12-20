@@ -364,7 +364,7 @@ describe("the repository style", () => {
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.6")
+    expect(manifest.version).toBe("0.0.7")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)
