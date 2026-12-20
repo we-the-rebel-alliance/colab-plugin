@@ -1,6 +1,7 @@
 // §15.1 auth: the desktop flow end to end on a loopback listener (or the host's relay), the code exchange's PKCE, the
 // refresh, the session-control mapping, the ID token's claims, and the endpoint allow-list. No request leaves the
 // machine: the token endpoint is a recording fake.
+import { readFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import { describe, expect, it } from "vitest"
@@ -77,6 +78,11 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(credential.refresh).toBe("1//new-refresh")
   })
 
+  it("explains the consumer and Enterprise scopes", () => {
+    const descriptions = JSON.parse(readFileSync(new URL("../../presentation.v1.json", import.meta.url), "utf8")).connection.scopeDescriptions
+    expect(Object.keys(descriptions).sort()).toEqual(Object.values(SCOPES).sort())
+  })
+
   it("§15.1 auth: every callback answer is the one neutral sign-in page", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ refresh: "1//brand-page" }))
@@ -87,15 +93,19 @@ describe("the Google sign-in flow (design §4)", () => {
     const waitingPage = await waiting.text()
     expect(waiting.status).toBe(400)
     expect(waitingPage).toContain("Waiting for Google sign-in")
-    expect(waitingPage).not.toContain('class="mark')
+    expect(waitingPage).toContain('data-stage="waiting"')
+    expect(waitingPage).toContain('src="data:image/png;base64,')
     expect(waitingPage).not.toContain("<script")
     expect(waitingPage).not.toMatch(/(?:src|href)=["']https?:/i)
 
     const answer = await fetch(`${redirectUri}/?state=${encodeURIComponent(state)}&code=4%2Fbrand-page`)
     const page = await answer.text()
     expect(answer.status).toBe(200)
-    expect(page).toContain("Colab connected")
-    expect(page).not.toContain('class="mark')
+    expect(page).toContain("<title>Approval received · Colab</title>")
+    expect(page).toContain('data-stage="received"')
+    expect(page).toContain('src="data:image/png;base64,')
+    expect(page).not.toMatch(/connected|OpenCode|brand-page/i)
+    expect(page).not.toContain('class="brand')
     expect(page).not.toContain("<script")
     expect(page).not.toMatch(/(?:src|href)=["']https?:/i)
     await flow.callback

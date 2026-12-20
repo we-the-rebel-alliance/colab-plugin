@@ -167,6 +167,7 @@ describe("the packed tarball", () => {
       .map((entry) => entry.replace(/^package\//, ""))
     expect(entries).toContain("dist/index.js")
     expect(entries).toContain("NOTICE")
+    for (const path of ["presentation.v1.json", "assets/icon.svg", "assets/icon-128.png", "assets/icon-256.png"]) expect(entries).toContain(path)
     expect(entries.some((entry) => entry.startsWith("skills/"))).toBe(true)
     expect(entries.some((entry) => entry.startsWith("docs/"))).toBe(false)
     expect(entries).not.toContain("CHANGELOG.md")
@@ -182,7 +183,7 @@ describe("the packed tarball", () => {
       capabilities: { plugin: { name: string }; methods: Record<string, unknown> }
     }
     expect(pkg.exports["./server"]).toBe("./dist/index.js")
-    expect([...pkg.files].sort()).toEqual(["LICENSE", "NOTICE", "README.md", "assets", "dist", "skills"].sort())
+    expect([...pkg.files].sort()).toEqual(["LICENSE", "NOTICE", "README.md", "assets", "dist", "presentation.v1.json", "skills"].sort())
     expect(pkg.dependencies).toBeUndefined()
     expect(pkg.peerDependencies).toBeUndefined()
     expect(Object.keys(pkg.capabilities.methods)).toHaveLength(40)
