@@ -36,7 +36,7 @@ describe("the built plugin in the real host", () => {
     if (!answer.ok) return
     expect(answer.output).toMatchObject({
       name: "colab",
-      version: "0.0.6",
+      version: "0.0.7",
       host: { version: "2.6.4", range: ">=2.5.1 <2.7.0", tested: ["2.6.4", "2.5.1"] },
       state: "needs_sign_in",
       accounts: [{ alias: "default", state: "needs_sign_in" }],

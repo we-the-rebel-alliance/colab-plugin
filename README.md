@@ -112,7 +112,7 @@ Show only the scopes the current connection requests, then the scopes the provid
 OpenCode `>=2.5.1 <2.7.0`; the tested release is `2.5.1`.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.6
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.7
 opencode
 ```
 
