@@ -21,7 +21,7 @@
  */
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
-import { signInPage } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { respond } from "../../callback-page.js"
 import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError } from "../../domain/errors.js"
 import { redact, withoutSecret } from "../../redact.js"
@@ -259,19 +259,6 @@ export interface AuthorizeInput {
   readonly signal?: AbortSignal
 }
 
-function respond(response: ServerResponse, status: number, title: string, body: string): void {
-  if (response.writableEnded) return
-  response.writeHead(status, {
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store",
-    Connection: "close",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-  })
-  response.end(signInPage({ title, body }))
-}
-
 function stateMatches(actual: string, expected: string): boolean {
   const left = Buffer.from(actual)
   const right = Buffer.from(expected)
@@ -373,44 +360,44 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
       if (request.method !== "GET") {
-        respond(response, 405, "Method not allowed", "Use the sign-in link from OpenCode.")
+        respond(response, 405, "failed", "Method not allowed", "Use the sign-in link from your app.")
         return
       }
       const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1")
       if (!input.redirect.paths.includes(requestUrl.pathname)) {
-        respond(response, 404, "Not found", "This is not the OAuth callback.")
+        respond(response, 404, "failed", "Not found", "This is not the OAuth callback.")
         return
       }
       if (finished) {
-        respond(response, 409, "Sign-in already finished", "This sign-in attempt has already completed.")
+        respond(response, 409, "failed", "Sign-in already finished", "This sign-in attempt has already completed.")
         return
       }
       const stateParam = requestUrl.searchParams.get("state") ?? ""
       const oauthError = requestUrl.searchParams.get("error")
       const code = requestUrl.searchParams.get("code")
       if (!stateParam && !oauthError && !code) {
-        respond(response, 400, "Waiting for Google sign-in", "Open the sign-in link from OpenCode.")
+        respond(response, 400, "waiting", "Waiting for Google sign-in", "Open the sign-in link from your app.")
         return
       }
       if (!stateMatches(stateParam, state)) {
-        respond(response, 400, "Sign-in failed", "The OAuth state did not match. Start the sign-in again.")
+        respond(response, 400, "failed", "Sign-in failed", "The OAuth state did not match. Start the sign-in again.")
         await finish(new ColabError("AUTH_REQUIRED", "The sign-in callback's OAuth state did not match, so it was refused.", { next: `Run /connect and choose ${input.name} again.` }))
         return
       }
       if (oauthError) {
         const named = /^[A-Za-z0-9_.-]{1,80}$/.test(oauthError) ? oauthError : "an error"
-        respond(response, 400, "Sign-in failed", `Google returned: ${named}.`)
+        respond(response, 400, named === "access_denied" ? "cancelled" : "failed")
         const next = named === "access_denied" ? "Approve the consent screen to sign in." : `Run /connect and choose ${input.name} again.`
         await finish(new ColabError("AUTH_REQUIRED", `Google refused the sign-in (${named}).`, { next }))
         return
       }
       if (!code) {
-        respond(response, 400, "Sign-in failed", "The callback did not include an authorization code.")
+        respond(response, 400, "failed", "Sign-in failed", "The callback did not include an authorisation code.")
         await finish(new ColabError("AUTH_REQUIRED", "The sign-in callback carried no authorization code.", { next: `Run /connect and choose ${input.name} again.` }))
         return
       }
       if (processing) {
-        respond(response, 409, "Sign-in already in progress", "This sign-in attempt is already being completed.")
+        respond(response, 409, "verifying", "Sign-in already in progress", "This sign-in attempt is already being completed.")
         return
       }
       processing = true
@@ -439,14 +426,14 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
           expires: Math.floor(now() + tokens.expiresIn * 1000),
           metadata: signInMetadata({ client: input.client, access: input.access, requestedScopes: scopes, grantedScopes: granted, ...(identity ? { identity } : {}) }) as unknown as Record<string, unknown>,
         }
-        if (!finished) respond(response, 200, "Colab connected", "Authentication is complete. You can close this window.")
+        if (!finished) respond(response, 200, "received")
         await finish(undefined, credential)
       } catch (error) {
-        if (!finished) respond(response, 500, "Sign-in failed", "OpenCode could not complete the Google token exchange. Check the terminal for the next step.")
+        if (!finished) respond(response, 500, "failed")
         await finish(error instanceof ColabError ? error : new ColabError("UNAVAILABLE", "The sign-in's token exchange failed."))
       }
     } catch {
-      if (!finished) respond(response, 500, "Sign-in failed", "OpenCode could not process the local OAuth callback.")
+      if (!finished) respond(response, 500, "failed")
       await finish(new ColabError("UNAVAILABLE", "The sign-in callback could not be processed."))
     }
   }

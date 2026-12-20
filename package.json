@@ -21,12 +21,18 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./server": "./dist/index.js"
+    "./server": "./dist/index.js",
+    "./package.json": "./package.json",
+    "./presentation.v1.json": "./presentation.v1.json",
+    "./icon.svg": "./assets/icon.svg",
+    "./icon-128.png": "./assets/icon-128.png",
+    "./icon-256.png": "./assets/icon-256.png"
   },
   "files": [
     "dist",
     "skills",
     "assets",
+    "presentation.v1.json",
     "README.md",
     "LICENSE",
     "NOTICE"
@@ -34,7 +40,7 @@
   "scripts": {
     "check": "npm run lint && npm run typecheck && npm run bundle && npm run test && npx plugin-kit check && npm run test:pack",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run test/unit test/conformance test/host",
+    "test": "node scripts/check-presentation.mjs && vitest run test/unit test/conformance test/host",
     "test:pack": "vitest run test/pack",
     "docs": "plugin-kit docs",
     "bundle": "node scripts/build.mjs",
@@ -47,7 +53,7 @@
     "@opencode/plugin": "2.6.4",
     "@opencode/sdk": "2.6.4",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.9.0",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.10.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",

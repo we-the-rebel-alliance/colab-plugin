@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "provider": {
+    "id": "colab",
+    "label": "Colab"
+  },
+  "artwork": [
+    {
+      "iconIndex": 0,
+      "purpose": "provider",
+      "background": "light"
+    },
+    {
+      "iconIndex": 1,
+      "purpose": "provider",
+      "background": "light",
+      "size": 128
+    },
+    {
+      "iconIndex": 2,
+      "purpose": "provider",
+      "background": "light",
+      "size": 256
+    }
+  ],
+  "connection": {
+    "accountLabel": "Google account",
+    "instructions": "Choose your Google account and check the Colab service and Drive access requested. Enterprise notebooks require Google Cloud access.",
+    "setup": {
+      "kind": "provider_registration",
+      "audience": "admin"
+    },
+    "scopeDescriptions": {
+      "openid": "Confirm which Google account you choose.",
+      "https://www.googleapis.com/auth/userinfo.email": "See the email address of that Google account.",
+      "https://www.googleapis.com/auth/colaboratory": "Use and manage Colab runtimes.",
+      "https://www.googleapis.com/auth/colaboratory.readonly": "View Colab runtime information.",
+      "https://www.googleapis.com/auth/drive.file": "Read, edit and delete Drive files that you open with this app or that it creates.",
+      "https://www.googleapis.com/auth/cloud-platform": "Access Google Cloud resources within your account permissions, including Colab Enterprise.",
+      "https://www.googleapis.com/auth/aiplatform": "Use Vertex AI resources allowed by your account.",
+      "https://www.googleapis.com/auth/devstorage.read_only": "Read objects and metadata in Google Cloud Storage."
+    }
+  }
+}
