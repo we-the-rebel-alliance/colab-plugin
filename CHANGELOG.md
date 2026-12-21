@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Pending changes:** move the `plugin-contract` pin from `v0.10.0` to `v0.0.0-beta`, commit
+  `06404083bb6a9f201e05c95410afefcbee0ca570`, and widen the pin's tag assertion so a prerelease suffix is accepted.
+
 ## 0.0.7 (2026-12-20)
 
 - Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.
