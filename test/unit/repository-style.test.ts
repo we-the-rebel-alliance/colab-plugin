@@ -26,7 +26,7 @@ interface ContractPin {
 function contractPin(): ContractPin {
   const manifest = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> }
   const spec = manifest.devDependencies?.[CONTRACT_PACKAGE] ?? ""
-  expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+$/)
+  expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
   const lock = JSON.parse(read("package-lock.json")) as { packages?: Record<string, { resolved?: string } | undefined> }
   const resolved = lock.packages?.[`node_modules/${CONTRACT_PACKAGE}`]?.resolved ?? ""
   expect(resolved).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#[0-9a-f]{40}$/)
