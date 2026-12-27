@@ -1,6 +1,6 @@
 # Release
 
-An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. `v0.0.0-beta.2` is a beta release for
+An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. `v0.0.0-beta.3` is a beta release for
 OpenCode 2.6.7.
 
 ## The tag
@@ -11,7 +11,7 @@ carry a current `dist/`, because the tag is what a person installs and there is 
 ## What the workflow publishes
 
 `.github/workflows/release.yml` calls the organisation's `reusable-plugin-release.yml`, pinned to the commit reviewed
-for the org standard, `df619fa03ec7fcd69cf0c415170edc204c6418b9`. Its `build` job:
+for the org standard, `676c58ee37ae4d3661ffca68150f37bfe84adabc`. Its `build` job:
 
 1. Checks out the tag with full history and installs the tooling.
 2. Fails unless the tagged commit is on `master` and the tag names `package.json`'s version.
@@ -33,7 +33,7 @@ Nothing is published to npm. The package installs as a git dependency and its `d
 A person pins the tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.2
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.3
 ```
 
 The plugin loads the committed bundle, so the tag runs the code CI checked.

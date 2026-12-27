@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- OpenCode `2.6.7`. `v0.0.0-beta.2` is a beta release for OpenCode 2.6.7.
+- OpenCode `2.6.7`. `v0.0.0-beta.3` is a beta release for OpenCode 2.6.7.
 - Node.js 24 for the plugin host; the plugin itself has no runtime dependency.
 - A Google account with Colab. For Colab Enterprise, a Google Cloud project with the Vertex AI API and the permissions
   the account needs.
@@ -12,7 +12,7 @@
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.2
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.3
 ```
 
 The committed bundle in `dist/` is what the plugin loads, so there is no build and no install script.
@@ -25,7 +25,7 @@ The committed bundle in `dist/` is what the plugin loads, so there is no build a
    {
      "plugins": [
        {
-         "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.2",
+         "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.3",
          "options": { "accounts": { "work": {}, "personal": {} } }
        }
      ]

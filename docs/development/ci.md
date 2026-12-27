@@ -43,7 +43,7 @@ Pages on is a repository setting.
 ## The `release` workflow
 
 `.github/workflows/release.yml` calls `reusable-plugin-release.yml` at
-`df619fa03ec7fcd69cf0c415170edc204c6418b9` on a `v*` tag. It checks that the tag is on `master`
+`676c58ee37ae4d3661ffca68150f37bfe84adabc` on a `v*` tag. It checks that the tag is on `master`
 and names the package's version, writes the conformance report and the packed tarball from the committed `dist/`,
 writes `SHA256SUMS` with bare filenames, checks the files against `SHA256SUMS` and creates a non-draft GitHub Release.
 See [release](release.md).

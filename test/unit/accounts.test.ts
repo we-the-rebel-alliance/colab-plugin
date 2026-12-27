@@ -36,7 +36,7 @@ describe("accounts", () => {
     ])
     const answer = statusAnswer({
       manifest,
-      version: "0.0.0-beta.2",
+      version: "0.0.0-beta.3",
       hostVersion: "2.6.7",
       accounts: statuses,
       problems: [],
@@ -44,12 +44,12 @@ describe("accounts", () => {
     })
     expect(answer).toMatchObject({
       name: "colab",
-      version: "0.0.0-beta.2",
+      version: "0.0.0-beta.3",
       host: { version: "2.6.7", range: "2.6.7", tested: [] },
       state: "needs_sign_in",
       accounts: statuses,
       unguardedAgents: [],
-      nextStep: "Sign in to the account that needs it, then read status again.",
+      nextStep: "Open /mcps, choose colab-personal and sign in, or run: opencode mcp auth colab-personal",
     })
   })
 
