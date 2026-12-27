@@ -2,7 +2,7 @@
  * PKCE (S256) and the authorization URL (design §4, Google's "OAuth 2.0 for desktop apps").
  *
  * Google's document fixes both shapes:
- * - the verifier is 43–128 unreserved characters; the challenge is `BASE64URL(SHA256(ASCII(verifier)))` with the
+ * - the verifier is 43-128 unreserved characters; the challenge is `BASE64URL(SHA256(ASCII(verifier)))` with the
  *   method `S256`;
  * - the authorization endpoint is `https://accounts.google.com/o/oauth2/v2/auth`, with `response_type=code`,
  *   `client_id`, `redirect_uri`, `scope` (space-delimited), `state`, `code_challenge` and

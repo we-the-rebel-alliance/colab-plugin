@@ -57,6 +57,7 @@ describe("plan and commit", () => {
 
   test("write commits the plan, creates the runtime and emits changed", async () => {
     const { deps, fakes } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+    fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
     const plan = (await planWriteHandler(deps).run({ action: "runtime.create", params: { spec: CPU } }, call("work").call)) as Record<string, unknown>
     const committed = call("work", plan)
     const answer = (await writeHandler(deps).run({ planId: "minted-by-the-register" }, committed.call)) as Record<string, unknown>

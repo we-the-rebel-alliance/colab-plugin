@@ -3,10 +3,9 @@
  * by another OpenCode process, apply the Jupyter idle rule and harvest-then-release. It is not a tool call, so it
  * cannot ask; it follows the person's choice instead (design §8.3 step 4, boxd §C.3 step 6):
  *
- * - `access: "all"` (the default): on;
- * - `access: "ask-changes"` and `"read-only"`: off (`off (access)`), unless the person set `automation: "on"` — their
- *   standing yes, at any access level;
- * - `automation: "off"`: off.
+ * - `automation: "off"` (the default): off, so no background release happens without an explicit choice;
+ * - `automation: "auto"`: on at `access: "all"`, off (`off (access)`) at `"ask-changes"` and `"read-only"`;
+ * - `automation: "on"`: on (`on (consent)`) at any access level when this process owns the lock.
  *
  * One automation owner per machine, as boxd does: a heartbeat lock beside the ledger, `<ledger>/automation/lock`, taken
  * with an atomic `mkdir`, refreshed every 30 s and stale after two minutes. A second OpenCode process reports
@@ -202,7 +201,7 @@ export async function runAutomationOnce(input: AutomationInput): Promise<Automat
     }
     // An account with access read changes nothing, and the automation cannot ask (ruling 6, review LOW 3).
     if (readAccount(input.options, record.account)) {
-      attention.push(`Runtime ${record.id}: its account is read, so the automation does not release it; /colab-cleanup may.`)
+      attention.push(`Runtime ${record.id}: its account is read, so the automation does not release it; plan_cleanup may.`)
       continue
     }
     let runs: readonly { readonly runtime?: string; readonly startedAt: string }[] = []

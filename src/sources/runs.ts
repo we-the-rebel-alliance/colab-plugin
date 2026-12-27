@@ -129,6 +129,15 @@ export function eventOf(run: RunRecord & { readonly endedAt: string }, account: 
   if (run.errorCode) labels.push(`code:${run.errorCode}`)
   if (runtime) labels.push(`accelerator:${runtime.spec.accelerator}`)
   if (run.runtime) labels.push(`runtime:${short(run.runtime, 55)}`)
+  const ids: Record<string, string> = { runId: run.runId }
+  for (const [key, value] of [
+    ["runtime", run.runtime],
+    ["notebook", run.notebook],
+    ["job", run.job],
+    ["session", run.session],
+  ] as const) {
+    if (typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value)) ids[key] = value
+  }
   return makeEvent({
     source: RUNS,
     account,
@@ -140,6 +149,7 @@ export function eventOf(run: RunRecord & { readonly endedAt: string }, account: 
     text: "",
     url: null,
     labels,
+    ids,
   })
 }
 

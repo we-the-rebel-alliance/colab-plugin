@@ -91,10 +91,21 @@ describe("colab_status", () => {
     const worldOf = await world()
     const result = await statusOf(worldOf.ctx)
     expect(result.cost).toMatchObject({
-      consumer: { runtimeHoursToday: 2, running: 1, ratesKnown: false },
-      enterprise: { usdPerHour: 0.19, jobsToday: { complete: true } },
+      consumer: { runtimeHoursToday: 2, running: 1, ratesKnown: false, basis: "ledger-timestamps", measured: true, billed: false, pricing: { status: "unknown", source: null, asOf: null } },
+      enterprise: {
+        usdPerHour: 0.19,
+        jobsToday: {
+          complete: true,
+          basis: "list-price-estimate",
+          measured: false,
+          settled: false,
+          billed: false,
+          pricing: { source: "unverified test table", asOf: "unverified", region: "us-central1", verified: false },
+          reconciliation: expect.stringContaining("Google Cloud Billing"),
+        },
+      },
     })
-    expect(result.automation).toBe("on")
+    expect(result.automation).toBe("off")
     expect(result.cleanup).toHaveLength(2)
     // Priced savings rank first; each entry is one call and carries what it costs.
     expect(result.cleanup[0]!.call).toContain('"runtime.stop"')

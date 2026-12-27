@@ -47,7 +47,7 @@ describe("colab_specs", () => {
     fakes.vertex.templates = [{ name: "projects/p/locations/l/notebookRuntimeTemplates/t1", machineType: "e2-standard-4", acceleratorType: "NONE" }]
     const answer = (await tool(deps, "specs", { account: "work" }).result) as { state: string; pricesAsOf: string; specs: { template?: string; usdPerHour?: number; verdict: string }[] }
     expect(answer.state).toBe("ok")
-    expect(answer.pricesAsOf).toBe("2026-11-17")
+    expect(answer.pricesAsOf).toBe("unverified")
     expect(answer.specs[0]!.usdPerHour).toBe(0.19)
     expect(answer.specs[1]).toMatchObject({ template: "projects/p/locations/l/notebookRuntimeTemplates/t1", usdPerHour: 0.19 })
     Object.assign(deps, { prices: { asOf: "", source: "", region: "us-central1", usdPerHour: () => undefined } })

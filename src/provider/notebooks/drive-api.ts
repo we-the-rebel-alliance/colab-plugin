@@ -1,7 +1,7 @@
 /**
  * Drive API v3 over `fetch` (design D2, Q5): `files.list`, `files.get` (`alt=media` for content), `files.create`,
  * `files.update`, `files.generateIds`, `revisions.update` (`keepForever`) and `revisions.list` (the kept count), with
- * the one scope `drive.file` — the plugin reaches only notebooks it created or was given.
+ * the one scope `drive.file`; the plugin reaches only notebooks it created or was given.
  *
  * Shapes, from Google's Drive API v3 reference and guides:
  * - `files.list`: `q`, `pageSize` (at most 1000), `spaces`, `fields`; it returns trashed files unless asked otherwise
@@ -11,7 +11,7 @@
  *   for "a small file (5 MB or less)", while a resumable upload is "for large files (greater than 5 MB)"
  *   (guides/manage-uploads; reference/rest/v3/files/create).
  * - `files.generateIds` pre-generates a file id: "You can safely retry uploads with pre-generated IDs … If the file
- *   action is successful, subsequent retries return a 409 Conflict … and duplicate files aren't created"
+ *   action is successful, subsequent retries return a 409 Conflict … and duplicate files are not created"
  *   (guides/manage-uploads; reference/rest/v3/files/generateIds). This client retries a failed create with the same id
  *   and joins a 409 by reading the file back.
  * - `files.update` with `uploadType=media` replaces a file's bytes, a resumable `PATCH` does so above 5 MB, and a

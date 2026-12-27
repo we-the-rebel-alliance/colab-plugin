@@ -1,6 +1,7 @@
 // Package D's file tests (design §15.1 uploads, §6 upload/download, §7.5): secret names and contents, the host's read
 // and edit, path refusals, a folder upload's all-or-nothing screen, chunked streaming through package B's real protocol
 // and its proxy-in-front-of-Jupyter fake, and the Drive/GCS seams called with this call's providerRead. No Google call.
+import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -10,6 +11,8 @@ import type { PortEnv } from "../../src/provider/index.js"
 import { loadOptions } from "../../src/options.js"
 import { createColabApi } from "../../src/provider/runtime/api.js"
 import { createRuntimeProtocol } from "../../src/provider/runtime/protocol.js"
+import { upload } from "../../src/provider/execution/upload.js"
+import { providerContext } from "../../src/handlers/context.js"
 import { FakeAuth, FakeClock, fakeDeps, MemoryLedger } from "../fakes/index.js"
 import { createFakeColabApi } from "../fakes/runtime-api.js"
 import { createFakeJupyter } from "../fakes/runtime-jupyter.js"
@@ -53,7 +56,40 @@ describe("colab_upload", () => {
     expect(answer.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(chunks).toBe(1)
     expect(fakes.colab.calls).toHaveLength(0)
-    expect(Buffer.from(runtime.contents.get(record.id)!.get("/content/data.csv")!).toString()).toBe("a,b\n1,2\n")
+    const written = Buffer.from(runtime.contents.get(record.id)!.get("/content/data.csv")!)
+    expect(Buffer.from(written).toString()).toBe("a,b\n1,2\n")
+    // The hash the answer reports is the hash of the exact bytes written.
+    expect(answer.sha256).toBe(createHash("sha256").update(written).digest("hex"))
+  })
+
+  it("refuses a commit whose bytes no longer match the planned upload hash, writing nothing", async () => {
+    const directory = await workspace()
+    await writeFile(join(directory, "data.csv"), "before\n")
+    const { deps, record, runtime } = await prepared({ directory })
+    const account = deps.options.accounts[0]!
+    const call = { sessionID: "s1", agent: "build", messageID: "m1", id: "c1", signal: new AbortController().signal, account: account.alias } as never
+    const ctx = {
+      ...providerContext(deps, account, call),
+      expected: { upload: { kind: "file" as const, files: { "data.csv": `sha256:${"0".repeat(64)}` } } },
+    }
+    await expect(upload.run({ account: account.alias, runtime: record.id, path: "data.csv" }, ctx)).rejects.toMatchObject({ code: "PLAN_CHANGED" })
+    expect(runtime.contents.get(record.id)).toBeUndefined()
+  })
+
+  it("refuses a commit whose file or folder kind no longer matches the preview, writing nothing", async () => {
+    const directory = await workspace()
+    await mkdir(join(directory, "data"), { recursive: true })
+    await writeFile(join(directory, "data", "data"), "same\n")
+    const { deps, record, runtime } = await prepared({ directory })
+    const account = deps.options.accounts[0]!
+    const call = { sessionID: "s1", agent: "build", messageID: "m1", id: "c1", signal: new AbortController().signal, account: account.alias } as never
+    const hash = `sha256:${createHash("sha256").update("same\n").digest("hex")}`
+    const ctx = {
+      ...providerContext(deps, account, call),
+      expected: { upload: { kind: "file" as const, files: { data: hash } } },
+    }
+    await expect(upload.run({ account: account.alias, runtime: record.id, path: "data", to: "/content/data" }, ctx)).rejects.toMatchObject({ code: "PLAN_CHANGED" })
+    expect(runtime.contents.get(record.id)).toBeUndefined()
   })
 
   it("streams a large file in more than one slice", async () => {
@@ -160,6 +196,10 @@ describe("colab_download", () => {
   it("passes providerRead to the Drive and GCS seams, and never a runtime call", async () => {
     const directory = await workspace()
     const { deps, fakes } = await prepared({ directory })
+    fakes.drive.files.set("file-1", {
+      file: { id: "file-1", name: "drive.ipynb", mimeType: "application/x-ipynb+json", headRevisionId: "rev-1" },
+      bytes: new Uint8Array([1]),
+    })
     const { result } = tool(deps, "download", { drive: "file-1", to: "drive.ipynb" })
     await result
     expect(fakes.driveSync.calls).toHaveLength(1)

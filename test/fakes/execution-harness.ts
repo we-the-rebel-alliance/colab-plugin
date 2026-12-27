@@ -29,6 +29,7 @@ export function runtimeRecord(overrides: Partial<RuntimeRecord> = {}): RuntimeRe
     keep: ["/content/outputs/**"],
     lease: { releaseAfterIdleMinutes: 20, maxHours: 4 },
     state: "ready",
+    tier: "SUBSCRIPTION_TIER_FREE",
     calibration: {
       hiddenPathsVisible: false,
       baselineConnections: {},

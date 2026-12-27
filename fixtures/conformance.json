@@ -59,7 +59,12 @@
                   "accelerator:T4",
                   "runtime:oc-work"
                 ],
-                "hash": "sha256:fa1b93ca0c22579ddf0319d436f3d929f032c374d7e15267ee9675874ce0f711"
+                "ids": {
+                  "runId": "run-work-1",
+                  "runtime": "oc-work",
+                  "notebook": "analysis.ipynb"
+                },
+                "hash": "sha256:876e33a18227e805e2190bb910c65424d6639f352b7c814472f469f90d67e667"
               }
             ],
             "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiI0Y2I4ZWY5ZDRlNTRhYzNmIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIn0",
@@ -99,7 +104,12 @@
                   "accelerator:T4",
                   "runtime:oc-personal"
                 ],
-                "hash": "sha256:ad3c48c7de8aed6894df6ef772e7fc8787ea901766dc2f6fffbeec71d325beb4"
+                "ids": {
+                  "runId": "run-personal-1",
+                  "runtime": "oc-personal",
+                  "notebook": "analysis.ipynb"
+                },
+                "hash": "sha256:f164c582d58e37a29e214a67038acdde0cb4fc9c35fd609ec2dd267f78fe6701"
               }
             ],
             "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiJlNzA0ZWRjOGM1YzI5NzZkIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIn0",
@@ -209,14 +219,12 @@
     ],
     "status": {
       "name": "colab",
-      "version": "0.0.7",
+      "version": "0.0.0-beta",
       "host": {
-        "version": "2.6.4",
-        "range": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4",
-          "2.5.1"
-        ]
+        "version": "2.6.7",
+        "range": "2.6.7",
+        "tested": [],
+        "note": "OpenCode 2.6.7 is the supported target for colab, and has not been recorded as tested yet."
       },
       "state": "error",
       "accounts": [
@@ -250,7 +258,7 @@
             "spec": "CPU/standard",
             "accelerator": "NONE",
             "eligible": true,
-            "tier": "SUBSCRIPTION_TIER_PRO",
+            "tier": "SUBSCRIPTION_TIER_FREE",
             "verdict": "eligible for this tier",
             "accelerators": [
               "NONE",
@@ -260,19 +268,40 @@
             "runtimesOurs": [],
             "maxRuntimes": 1,
             "reuse": null,
-            "lease": {
-              "releaseAfterIdleMinutes": 20,
-              "maxHours": 4
-            },
+            "autoRelease": false,
+            "autoReleaseNote": "Nothing releases this runtime by itself. It uses compute until you release it.",
             "keep": [
               "/content/outputs/**"
             ],
             "release": "Files outside keep and all variables in memory are lost when this runtime is released; save results to /content/outputs.",
-            "budget": "ok"
+            "budget": "ok",
+            "cost": {
+              "class": "free",
+              "basis": "free-tier",
+              "pricing": {
+                "status": "free",
+                "ratesKnown": true
+              },
+              "payable": true,
+              "measured": false,
+              "settled": true,
+              "unknown": [],
+              "tier": "SUBSCRIPTION_TIER_FREE",
+              "bound": {
+                "unit": "runtime-hours",
+                "kind": "manual",
+                "enforceable": false
+              },
+              "note": "Nothing releases this runtime by itself. It uses compute until you release it."
+            }
           },
           "changes": [
-            "Create a CPU/standard runtime."
+            "Create a CPU/standard runtime. Nothing releases this runtime by itself. It uses compute until you release it."
           ],
+          "cost": {
+            "usd_micros": 0,
+            "kind": "bound"
+          },
           "trust": "untrusted"
         }
       },
@@ -284,10 +313,8 @@
             "runtime": "oc-record",
             "state": "ready",
             "spec": "CPU/standard",
-            "lease": {
-              "releaseAfterIdleMinutes": 20,
-              "maxHours": 4
-            },
+            "autoRelease": false,
+            "autoReleaseNote": "Nothing releases this runtime by itself. It uses compute until you release it.",
             "keep": [
               "/content/outputs/**"
             ],
@@ -300,16 +327,35 @@
                 "rttMs": 180
               }
             },
-            "release": "Files outside keep and all variables in memory are lost when this runtime is released; save results to /content/outputs."
+            "release": "Files outside keep and all variables in memory are lost when this runtime is released; save results to /content/outputs.",
+            "costStatus": "free",
+            "measured": false,
+            "cost": {
+              "class": "free",
+              "basis": "free-tier",
+              "pricing": {
+                "status": "free",
+                "ratesKnown": true
+              },
+              "payable": true,
+              "measured": false,
+              "settled": true,
+              "unknown": [],
+              "tier": "SUBSCRIPTION_TIER_FREE",
+              "bound": {
+                "unit": "runtime-hours",
+                "kind": "manual",
+                "enforceable": false
+              },
+              "note": "Nothing releases this runtime by itself. It uses compute until you release it."
+            }
           },
           "output": {
             "runtime": "oc-record",
             "state": "ready",
             "spec": "CPU/standard",
-            "lease": {
-              "releaseAfterIdleMinutes": 20,
-              "maxHours": 4
-            },
+            "autoRelease": false,
+            "autoReleaseNote": "Nothing releases this runtime by itself. It uses compute until you release it.",
             "keep": [
               "/content/outputs/**"
             ],
@@ -322,7 +368,32 @@
                 "rttMs": 180
               }
             },
-            "release": "Files outside keep and all variables in memory are lost when this runtime is released; save results to /content/outputs."
+            "release": "Files outside keep and all variables in memory are lost when this runtime is released; save results to /content/outputs.",
+            "costStatus": "free",
+            "measured": false,
+            "cost": {
+              "class": "free",
+              "basis": "free-tier",
+              "pricing": {
+                "status": "free",
+                "ratesKnown": true
+              },
+              "payable": true,
+              "measured": false,
+              "settled": true,
+              "unknown": [],
+              "tier": "SUBSCRIPTION_TIER_FREE",
+              "bound": {
+                "unit": "runtime-hours",
+                "kind": "manual",
+                "enforceable": false
+              },
+              "note": "Nothing releases this runtime by itself. It uses compute until you release it."
+            }
+          },
+          "cost": {
+            "usd_micros": 0,
+            "kind": "bound"
           },
           "trust": "untrusted"
         }
@@ -478,13 +549,40 @@
                 "sha256": "sha256:d287bb7f9d15abdc5b6e98536263815744b6ef21c8f3c839fc434ca70d8efe99"
               }
             ],
-            "timeoutSec": null,
+            "timeoutSec": 1800,
+            "maxRunSeconds": 21600,
+            "cost": {
+              "class": "free",
+              "basis": "free-tier",
+              "pricing": {
+                "status": "free",
+                "ratesKnown": true
+              },
+              "payable": true,
+              "measured": false,
+              "settled": true,
+              "unknown": [],
+              "tier": "SUBSCRIPTION_TIER_FREE",
+              "bound": {
+                "unit": "runtime-hours",
+                "seconds": 1800,
+                "maxRuntimeHours": 0.5,
+                "maxRunSeconds": 21600,
+                "kind": "kernel-watchdog",
+                "enforceable": true
+              }
+            },
             "binding": "the sha256 of every selected cell; the run refuses when the notebook or the code moved",
             "trust": "untrusted"
           },
           "changes": [
-            "Run code on runtime oc-record."
+            "Run code on runtime oc-record.",
+            "Code: print(1)"
           ],
+          "cost": {
+            "usd_micros": 0,
+            "kind": "bound"
+          },
           "trust": "untrusted"
         }
       },
@@ -507,6 +605,21 @@
           "files": [
             ".colab/runs/01mrecord00000000000000000/outputs.jsonl"
           ],
+          "costStatus": "free",
+          "measured": false,
+          "cost": {
+            "usd_micros": 0,
+            "kind": "bound"
+          },
+          "usage": {
+            "unit": "runtime-hours",
+            "elapsedSeconds": 0,
+            "runtimeHours": 0,
+            "measured": true,
+            "charged": false,
+            "source": "plugin-clock",
+            "settled": true
+          },
           "output": {
             "state": "ok",
             "runId": "01mrecord00000000000000000",
@@ -524,7 +637,39 @@
             ],
             "files": [
               ".colab/runs/01mrecord00000000000000000/outputs.jsonl"
-            ]
+            ],
+            "costStatus": "free",
+            "measured": false,
+            "cost": {
+              "class": "free",
+              "basis": "free-tier",
+              "pricing": {
+                "status": "free",
+                "ratesKnown": true
+              },
+              "payable": true,
+              "measured": false,
+              "settled": true,
+              "unknown": [],
+              "tier": "SUBSCRIPTION_TIER_FREE",
+              "bound": {
+                "unit": "runtime-hours",
+                "seconds": 1800,
+                "maxRuntimeHours": 0.5,
+                "maxRunSeconds": 21600,
+                "kind": "kernel-watchdog",
+                "enforceable": true
+              }
+            },
+            "usage": {
+              "unit": "runtime-hours",
+              "elapsedSeconds": 0,
+              "runtimeHours": 0,
+              "measured": true,
+              "charged": false,
+              "source": "plugin-clock",
+              "settled": true
+            }
           },
           "trust": "untrusted"
         }
@@ -791,7 +936,8 @@
         "path": "analysis.ipynb",
         "ops": [
           {
-            "op": "clearOutputs"
+            "op": "create",
+            "cells": []
           }
         ]
       },

@@ -8,6 +8,7 @@ import type { Backend, Operation, PlanAction } from "../domain/actions.js"
 import type { InputOf, OutputOf, PLAN_PARAMS, ToolName } from "../domain/contract.js"
 import type { WarningCode } from "../domain/errors.js"
 import type { Deps } from "./index.js"
+import type { SpendAuthority } from "./cost/metering.js"
 import type { ResolvedAccount } from "../options.js"
 
 /** The call a handler runs for: the host's tool call or an RPC call, reduced to what the provider needs. */
@@ -25,13 +26,24 @@ export interface CallContext {
   readonly deps: Deps
 }
 
+/** What a commit's re-check bound before dispatch: the exact bytes, source revision or runtime ids it verified. */
+export interface PlanExpectation {
+  readonly upload?: { readonly kind: "file" | "directory"; readonly files: Readonly<Record<string, string>> }
+  readonly download?: { readonly sourceRev: string; readonly sourceSha256?: string; readonly targetSha256: string | null }
+  readonly cleanup?: { readonly release: readonly string[] }
+}
+
 /**
  * A handler's context. `providerRead` only checks the call's signal: the register asserts the method's declared
  * operations once, through `ctx.permission.assert`, before the handler runs.
  */
 export interface HandlerContext extends CallContext {
   readonly account: ResolvedAccount
+  /** Stock OpenCode's plugin-local path allows an unknown-price bound; a hosted or signed-grant path stays strictly USD-bounded. */
+  readonly spendAuthority?: SpendAuthority
   providerRead(operation: Operation): Promise<void>
+  /** Present on a plan commit: the commit must use these exact verified bytes or revisions. */
+  readonly expected?: PlanExpectation
 }
 
 /** A tool's handler: the parsed input in, the tool's result out. Throw a ColabError for a refusal or failure. */
@@ -47,6 +59,10 @@ export type PlanParams<A extends PlanAction> = z.output<(typeof PLAN_PARAMS)[A]>
 export interface PlanPreview {
   /** What the person sees: secret-screened; no token, runtime URL or notebook text beyond the screened excerpts. */
   readonly preview: Readonly<Record<string, unknown>>
+  /** The structured cost, bound, ceiling and estimate/measured status the host can render with the preview. */
+  readonly cost?: Readonly<Record<string, unknown>>
+  /** The spend bound the plan answer carries to the register: exact USD micros or the unhosted unknown-price shape. */
+  readonly spend?: Readonly<Record<string, unknown>>
   /** What commit needs; never shown to the person, kept in the register's plan. */
   readonly payload: Readonly<Record<string, unknown>>
   /** What commit re-reads and compares: a difference is PLAN_CHANGED. */

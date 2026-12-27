@@ -54,13 +54,18 @@ Colab Enterprise runs and want them beside their agent.
 - **Moves files both ways.** Upload a file or folder to a runtime, and download a runtime file, a Drive notebook or a
   Cloud Storage object into the project.
 - **Says what it costs.** `status`, `usage` and `/colab` show the accounts, the runtimes, the runs in flight and the
-  spend, with a cost cap and idle release.
+  spend, with a cost cap and optional idle release. Enterprise estimates carry exact microdollar bounds and explicitly
+  unverified pricing provenance, stay marked estimate versus measured, and never claim to be a Google bill. On stock
+  OpenCode a paid consumer runtime or run preview carries the contract's unknown-price cost in runtime-hours or
+  seconds, never `usd_micros: 0`, and its commit asks freshly with `metadata: { required: true, input }` and no saved
+  answer; a hosted or signed-grant path stays strictly USD-bounded and refuses paid consumer compute without it. Every
+  configured option ceiling still refuses over-limit work.
 
 ### Google's MCP servers
 
 Google publishes two MCP servers that touch Colab. Google's [Colab
 MCP server](https://github.com/googlecolab/colab-mcp), checked 28 November 2026, bridges a local agent to a notebook
-open in a Colab browser tab: it offers `open_colab_browser_connection` and proxies the rest from the page, so its tools
+open in a Colab browser tab: it offers "open_colab_browser_connection" and proxies the rest from the page, so its tools
 are neither fixed nor documented, and it holds no credentials of its own. Google Cloud's [Agent Platform MCP
 server](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/mcp), checked the same day, carries
 the Colab Enterprise reads under `/mcp/notebook`, and this plugin builds on it: it registers the server once per alias,
@@ -77,10 +82,10 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 - **Not for:** an OpenCode host, a notebook service or runtime, or the plugin contract; `plugin-contract` holds the
   contract, and OpenCode and Google's Colab and Vertex AI hold the host and the services.
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
-  committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 1, OpenCode plugin API
-  `>=2.5.1 <2.7.0`), `conformance.json` and `SHA256SUMS`; nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` at tag `v0.0.0-beta`, commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570`, for the manifest, register and conformance; Google's Colab `v1` and
+  committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 2, targeting the
+  OpenCode beta release 2.6.7; other releases start and report untested status), `conformance.json` and `SHA256SUMS`;
+  nothing is published to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.1`, at commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -90,7 +95,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.1/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -109,10 +114,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ## 30-second start
 
-OpenCode `>=2.5.1 <2.7.0`; the tested release is `2.5.1`.
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.7
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta
 opencode
 ```
 
@@ -146,7 +151,7 @@ packed entry. Commit the rebuilt `dist/` with a source change, and run `npm run 
 
 ## Release
 
-The owner cuts a `v<version>` tag on a `master` commit whose CI passed. The release workflow re-runs the checks, checks
+An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. The release workflow re-runs the checks, checks
 that the tag names `package.json`'s version, packs the tarball with the conformance report and `SHA256SUMS`, and
 publishes them on [GitHub Releases](https://github.com/we-the-rebel-alliance/colab-plugin/releases). Nothing is published
 to npm. The steps are on the [release page](https://we-the-rebel-alliance.github.io/colab-plugin/development/release/).
@@ -166,7 +171,7 @@ MIT. See [LICENSE](LICENSE).
 |---|---|---|---|
 | `status` | read | none | none |
 | `accounts_list` | read | none | none |
-| `probe` | read | optional | none |
+| `probe` | read | optional | `colab.probe` |
 | `usage` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `specs` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
 | `runtimes` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
@@ -178,16 +183,16 @@ MIT. See [LICENSE](LICENSE).
 | `schedules` | read | optional | `aiplatform.projects.locations.schedules.list` |
 | `events_list` | read | optional | `colab.ledger.list` |
 | `runtimes_read` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
-| `plan_write` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get` |
+| `plan_write` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get`, `drive.files.generateIds` |
 | `plan_delete` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get` |
-| `mcp:colab_enterprise_get_notebook_runtime` | read | optional | none |
-| `mcp:colab_enterprise_list_notebook_runtime_templates` | read | optional | none |
-| `mcp:colab_enterprise_list_notebook_runtimes` | read | optional | none |
-| `mcp:get_notebook_execution_schedule` | read | optional | none |
-| `mcp:get_operation` | read | optional | none |
-| `mcp:list_notebook_execution_schedules` | read | optional | none |
-| `mcp:notebook_execution_get_job` | read | optional | none |
-| `mcp:notebook_execution_list_jobs` | read | optional | none |
+| `mcp:colab_enterprise_get_notebook_runtime` | read | optional | `aiplatform.projects.locations.notebookRuntimes.get` |
+| `mcp:colab_enterprise_list_notebook_runtime_templates` | read | optional | `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
+| `mcp:colab_enterprise_list_notebook_runtimes` | read | optional | `aiplatform.projects.locations.notebookRuntimes.list` |
+| `mcp:get_notebook_execution_schedule` | read | optional | `aiplatform.projects.locations.schedules.get` |
+| `mcp:get_operation` | read | optional | `aiplatform.projects.locations.operations.get` |
+| `mcp:list_notebook_execution_schedules` | read | optional | `aiplatform.projects.locations.schedules.list` |
+| `mcp:notebook_execution_get_job` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.get` |
+| `mcp:notebook_execution_list_jobs` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.list` |
 | `plan_edit` | read | optional | `notebook.local.edit` |
 | `edit` | write | optional | `notebook.local.edit` |
 | `plan_run` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list` |
@@ -200,30 +205,30 @@ MIT. See [LICENSE](LICENSE).
 | `download` | export | optional | `jupyter.contents.get`, `drive.files.get`, `storage.objects.get` |
 | `plan_pause` | read | optional | `aiplatform.projects.locations.schedules.get` |
 | `pause` | write | optional | `aiplatform.projects.locations.schedules.pause`, `aiplatform.projects.locations.schedules.get` |
-| `write` | write | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
-| `delete` | delete | optional | `colaboratory.runtimes.create`, `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `aiplatform.projects.locations.schedules.delete`, `drive.files.create`, `drive.files.update`, `drive.revisions.update` |
+| `write` | write | optional | `colaboratory.runtimes.create`, `aiplatform.projects.locations.notebookRuntimes.stop`, `aiplatform.projects.locations.notebookExecutionJobs.create`, `aiplatform.projects.locations.schedules.create`, `aiplatform.projects.locations.schedules.patch`, `aiplatform.projects.locations.schedules.resume`, `drive.files.create`, `drive.files.update`, `drive.files.generateIds`, `drive.revisions.update` |
+| `delete` | delete | optional | `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.delete`, `aiplatform.projects.locations.notebookExecutionJobs.delete`, `aiplatform.projects.locations.schedules.delete`, `drive.files.update` |
 | `plan_cleanup` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
 | `cleanup` | write | optional | `colaboratory.runtimes.delete`, `aiplatform.projects.locations.notebookRuntimes.delete`, `jupyter.contents.list`, `colaboratory.runtimes.get` |
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
-| `colab.runs` | events | `x-colab/run` | `events_list` | free |
-| `colab.runtimes` | snapshot | `table` | `runtimes_read` | free |
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
+| `colab.runs` | events | `x-colab/run` | `events_list` | work | true | `colab.ledger.list` | free |
+| `colab.runtimes` | snapshot | `table` | `runtimes_read` | work | true | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list` | free |
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `colab.write` | spend | `plan_write` | `write` |
 | `colab.delete` | irreversible | `plan_delete` | `delete` |
 | `colab.edit` | local | `plan_edit` | `edit` |
 | `colab.run` | spend | `plan_run` | `run` |
 | `colab.cancel` | local | `plan_cancel` | `cancel` |
-| `colab.upload` | notify | `plan_upload` | `upload` |
+| `colab.upload` | local | `plan_upload` | `upload` |
 | `colab.download` | local | `plan_download` | `download` |
-| `colab.pause` | spend | `plan_pause` | `pause` |
+| `colab.pause` | local | `plan_pause` | `pause` |
 | `colab.cleanup` | irreversible | `plan_cleanup` | `cleanup` |
 
 ### Bus events

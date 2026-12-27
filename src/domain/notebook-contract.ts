@@ -25,7 +25,7 @@ export function result<S extends z.ZodRawShape>(shape: S, states: readonly [stri
   return z.union([z.object({ state: z.enum(states), ...common, ...shape }), Failure])
 }
 
-/** Cells by nbformat id, index, or a range; ids missing in v4.0–4.4 are derived in memory and never written by reads. */
+/** Cells by nbformat id, index, or a range; ids missing in v4.0-4.4 are derived in memory and never written by reads. */
 export const CellSelector = z.union([
   z.literal("all"),
   z.array(z.union([z.string().min(1), z.number().int().nonnegative()])).min(1).max(500),

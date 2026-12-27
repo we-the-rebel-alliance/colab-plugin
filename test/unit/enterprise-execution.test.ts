@@ -4,7 +4,7 @@
  * `operations.cancel`, and `colab_download({ gcs })` writes an object into the workspace.
  *
  * These prove the plugin's side only: the request shape, the per-job output folder, the capture path, the LRO cancel and
- * its bad answer, and that the read keeps no local history. The live checks they prepare for — L10, L11 and L13 — remain
+ * its bad answer, and that the read keeps no local history. The live checks they prepare for; L10, L11 and L13; remain
  * unrun, and this file does not stand in for them.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
@@ -204,6 +204,20 @@ describe("colab_download with a gcs source", () => {
     await expect(runs.downloadGcs("work", { gcs: "gs://results/data.csv", to: "../outside.csv" }, new AbortController().signal, read)).rejects.toMatchObject({ code: "PATH_REFUSED" })
     const overwritten = (await runs.downloadGcs("work", { gcs: "gs://results/data.csv", overwrite: true }, new AbortController().signal, read)) as Record<string, unknown>
     expect(overwritten.state).toBe("ok")
+  })
+
+  it("refuses a newly present object when the preview bound it as missing", async () => {
+    const { runs, gcs, directory } = setup()
+    gcs.put("gs://results/later.csv", new Uint8Array(Buffer.from("a,b\n1,2\n")))
+    await expect(
+      runs.downloadGcs(
+        "work",
+        { gcs: "gs://results/later.csv", expected: { sourceRev: "missing:gs://results/later.csv", targetSha256: null } },
+        new AbortController().signal,
+        read,
+      ),
+    ).rejects.toMatchObject({ code: "PLAN_CHANGED" })
+    expect(existsSync(join(directory, ".colab/files/later.csv"))).toBe(false)
   })
 })
 

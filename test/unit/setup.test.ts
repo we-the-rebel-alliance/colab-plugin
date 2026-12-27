@@ -1,10 +1,11 @@
 /**
  * The plugin's own `Plugin.setup`, not just `register`: `src/index.ts` builds the grant wiring from the host's published
- * key and `ctx.storage` and passes it to `register`. This suite drives the real setup, so removing `{ grant }` there
- * fails here even though `register` itself still verifies a grant it is given.
+ * key and injected trusted journal and passes it to `register`. This suite drives the real setup, so removing
+ * `{ grant }` there fails here even though `register` itself still verifies a grant it is given.
  *
- * The context is the smallest real one setup needs: the account registration, the handler table's doors, the storage,
- * and a fake RPC core that resolves a call to the handler `register` installed under the plugin's id.
+ * The context is the smallest real one setup needs: the account registration, the handler table's doors, plugin
+ * storage (never a grant ledger), an injected host journal and a fake RPC core that resolves a call to the handler
+ * `register` installed under the plugin's id.
  */
 import { generateKeyPairSync } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -13,6 +14,7 @@ import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { GrantJournal } from "../../src/grant.js"
 import { manifest, pkg } from "../../src/manifest.js"
 
 const directory = mkdtempSync(join(tmpdir(), "colab-setup-"))
@@ -44,15 +46,16 @@ interface Installed {
   readonly handlers: Readonly<Record<string, (input: unknown, context: { readonly signal: AbortSignal; readonly error: (type: string, message: string, data: unknown) => Error }) => Promise<unknown>>>
 }
 
-/** The setup context: enough of the real 2.5.1 surface for `src/index.ts`, and a recording RPC core. */
-function setupContext(runtime: { current?: Installed }): Record<string, unknown> {
+/** The setup context: enough of the real 2.6.7 surface for `src/index.ts`, and a recording RPC core. */
+function setupContext(runtime: { current?: Installed }, journal?: GrantJournal): Record<string, unknown> {
   const agent = { id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" as const }] }
   const integration = async () => ({ dispose: async () => undefined })
   return {
-    app: { version: "2.6.4" },
+    app: { version: "2.6.7" },
     location: { directory },
     options: {},
     storage: storage(),
+    ...(journal === undefined ? {} : { journal }),
     event: { subscribe: async () => () => undefined },
     integration: {
       transform: integration,
@@ -77,7 +80,7 @@ function setupContext(runtime: { current?: Installed }): Record<string, unknown>
     },
     tool: {
       transform: async (callback: (editor: unknown) => void) => {
-        callback({ namespace: () => undefined, add: () => undefined })
+        callback({ namespace: () => undefined, add: () => undefined, list: () => [], update: () => undefined })
         return { dispose: async () => undefined }
       },
     },
@@ -125,21 +128,29 @@ async function call(runtime: { current?: Installed }, method: string, envelope: 
 }
 
 describe("Plugin.setup wires the grant verifier", () => {
-  test("a host key published to setup lets a grant commit a plan, so removing the wiring fails here", async () => {
+  test("a host key and trusted journal published to setup let a grant commit a plan", async () => {
     const { privateKey, publicKey } = generateKeyPairSync("ed25519")
+    const seen = new Set<string>()
+    const journal: GrantJournal = {
+      async consume(claims) {
+        if (seen.has(claims.jti)) return false
+        seen.add(claims.jti)
+        return true
+      },
+    }
     const host = globalThis as Record<PropertyKey, unknown>
     host[ACTION_KEY] = { kid: KID, publicKey: publicKey.export({ type: "spki", format: "pem" }) }
     const runtime: { current?: Installed } = {}
     try {
       const { default: plugin } = await import("../../src/index.js")
-      const cleanup = await plugin.setup(setupContext(runtime) as never)
+      const cleanup = await plugin.setup(setupContext(runtime, journal) as never)
       expect(runtime.current?.id).toBe("colab")
 
       // A plan the plugin does not hold is refused by the handler; a valid one is what the grant commits.
       const notHeld = await call(runtime, "plan_delete", { sessionID: "s1", input: { action: "runtime.delete", params: { runtime: "oc-setup" } } }).catch((error: unknown) => error)
       expect((notHeld as { data?: { code?: string } }).data?.code).toBe("INPUT_INVALID")
       // A local edit is the one plan that needs no Google sign-in, so it proves the whole setup path.
-      const planned = (await call(runtime, "plan_edit", { sessionID: "s1", input: { path: "setup.ipynb", ops: [{ op: "create", cells: [] }] } })) as { planId: string; method: string }
+      const planned = (await call(runtime, "plan_edit", { sessionID: "s1", input: { path: "setup.ipynb", ops: [{ op: "create", cells: [] }] }, consumer: "consumer:colab" })) as { planId: string; method: string }
       expect(planned.method).toBe("edit")
       const input = { planId: planned.planId }
       const token = signGrant({
@@ -153,7 +164,7 @@ describe("Plugin.setup wires the grant verifier", () => {
         manifest: HASH,
         iat: NOW - 5,
         exp: NOW + 55,
-        jti: "setup_valid_1",
+        jti: `setup_valid_${Math.random().toString(36).slice(2)}`,
         input,
         cfm: true,
       })
@@ -161,6 +172,40 @@ describe("Plugin.setup wires the grant verifier", () => {
       const committed = (await call(runtime, "edit", { sessionID: "s1", input, grant: token, consumer: "consumer:colab" })) as { state?: string; output?: { path?: string } }
       expect(committed.state).toBe("ok")
       expect(committed.output?.path).toContain("setup.ipynb")
+      expect(seen.size, "the legacy grant journal is not consulted; the plugin-local journal records single use").toBe(0)
+      await cleanup?.()
+    } finally {
+      delete host[ACTION_KEY]
+    }
+  })
+
+  test("a published key with only plugin-owned storage refuses the grant before dispatch", async () => {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519")
+    const host = globalThis as Record<PropertyKey, unknown>
+    host[ACTION_KEY] = { kid: KID, publicKey: publicKey.export({ type: "spki", format: "pem" }) }
+    const runtime: { current?: Installed } = {}
+    try {
+      const { default: plugin } = await import("../../src/index.js")
+      const cleanup = await plugin.setup(setupContext(runtime) as never)
+      const planned = (await call(runtime, "plan_edit", { sessionID: "s1", input: { path: "no-journal.ipynb", ops: [{ op: "create", cells: [] }] } })) as { planId: string }
+      const input = { planId: planned.planId }
+      const token = signGrant({
+        key: privateKey,
+        kid: KID,
+        audience: pkg.name,
+        consumer: "consumer:colab",
+        capability: "colab.edit",
+        account: "default",
+        act: "colab.edit",
+        manifest: HASH,
+        iat: NOW - 5,
+        exp: NOW + 55,
+        jti: "setup_no_journal_1",
+        input,
+        cfm: true,
+      })
+      const failure = await call(runtime, "edit", { sessionID: "s1", input, grant: token, consumer: "consumer:colab" }).catch((error: unknown) => error)
+      expect((failure as { data?: { code?: string } }).data?.code).toBe("GRANT_INVALID")
       await cleanup?.()
     } finally {
       delete host[ACTION_KEY]

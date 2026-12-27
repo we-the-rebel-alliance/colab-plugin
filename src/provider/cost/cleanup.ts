@@ -1,7 +1,7 @@
 /**
  * The cleanup read side: every live runtime of ours, whatever it has run, tainted or still creating, with what it costs
- * and whether a run still blocks its release. The `cleanup` method and `/colab-cleanup` release them through the one
- * release function; Enterprise runtimes are listed by `runtimes_read` and stopped by a plan.
+ * and whether a run still blocks its release. The `cleanup` method releases them through the one release function;
+ * `/colab-cleanup` reports only; Enterprise runtimes are listed by `runtimes_read` and stopped by a plan.
  */
 import type { Access } from "../../constants.js"
 import type { ResolvedAccount } from "../../options.js"

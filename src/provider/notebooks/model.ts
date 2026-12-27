@@ -1,6 +1,6 @@
 /**
  * The nbformat 4 model (design §5, §15.1): parse and validate a notebook, address cells by id or index, derive the ids
- * missing in a 4.0–4.4 notebook in memory, apply the `colab_edit` operations, merge a run's outputs back by cell id,
+ * missing in a 4.0-4.4 notebook in memory, apply the `colab_edit` operations, merge a run's outputs back by cell id,
  * and serialize.
  *
  * Sources and text mime values are rejoined on read and split on write exactly as nbformat's JSON reader and writer do
@@ -10,7 +10,7 @@
  * them back untouched.
  *
  * Ids: nbformat 4.5 requires `id` on every cell (nbformat.v4.5.schema.json, `cell_id`: `^[a-zA-Z0-9-_]+$`, at most 64
- * characters); 4.0–4.4 have none. An absent id is derived from the cell's index and source when the notebook is read
+ * characters); 4.0-4.4 have none. An absent id is derived from the cell's index and source when the notebook is read
  * and kept for the life of that model, so a call's references stay stable across inserts; `colab_edit` persists the ids
  * and raises `nbformat_minor` to 5, and no read ever writes.
  */
@@ -128,7 +128,7 @@ function splitOutput(output: JsonValue): JsonValue {
 
 /**
  * Python's `str.splitlines(True)` for the line endings notebooks use: `\n`, `\r\n` and `\r`. Python also breaks on
- * `\v`, `\f`, `\x1c`–`\x1e`, `\x85`, `\u2028` and `\u2029`; those stay inside one line here, which rejoins to the
+ * `\v`, `\f`, `\x1c`-`\x1e`, `\x85`, `\u2028` and `\u2029`; those stay inside one line here, which rejoins to the
  * same text, so a file that is not rewritten keeps its bytes and a rewrite only differs in line grouping.
  */
 export function splitLines(text: string): string[] {
@@ -224,7 +224,7 @@ function stableStringify(value: unknown): string {
 }
 
 /**
- * Parses nbformat 4.0–4.5. `nbformat` must be 4 and `nbformat_minor` 0–5; a newer minor is refused rather than
+ * Parses nbformat 4.0-4.5. `nbformat` must be 4 and `nbformat_minor` 0-5; a newer minor is refused rather than
  * guessed at. A missing cell `metadata`, a code cell's missing `outputs`/`execution_count` and a missing notebook
  * `metadata` take their schema defaults, so a hand-written or old notebook still opens; a present value of the wrong
  * type is refused.

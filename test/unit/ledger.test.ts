@@ -89,6 +89,17 @@ for (const [kind, make] of kinds) {
       expect((await ledger.eventsSince(0, 100)).events.some((event) => event.id === "run-g")).toBe(false)
     })
 
+    it("keeps a durable schedule create reservation and filters it by account", async () => {
+      const ledger = make(new FakeClock())
+      const first = ["abc", "def", "gh"].join("")
+      const second = ["ijk", "lmn", "op"].join("")
+      await ledger.putScheduleReservation({ token: first, account: "work", displayName: "nightly", createdAt: "2026-11-17T09:00:00.000Z", state: "uncertain", errorCode: "UNAVAILABLE" })
+      await ledger.putScheduleReservation({ token: second, account: "other", displayName: "other", createdAt: "2026-11-17T09:00:00.000Z", state: "created", schedule: "schedules/1" })
+      expect(await ledger.getScheduleReservation(first)).toMatchObject({ state: "uncertain", errorCode: "UNAVAILABLE" })
+      expect((await ledger.listScheduleReservations({ account: "work" })).map((entry) => entry.token)).toEqual([first])
+      expect(await ledger.listScheduleReservations()).toHaveLength(2)
+    })
+
     it("keeps an Enterprise job's USD estimate, so the daily budget can price the day", async () => {
       const ledger = make(new FakeClock())
       await ledger.putRun(run("job-1", { backend: "enterprise", job: "jobs/oc-job-1", estimatedUsd: 4.9 }))

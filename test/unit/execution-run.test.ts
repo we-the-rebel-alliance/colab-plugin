@@ -91,7 +91,7 @@ describe("colab_run", () => {
     await providerRun("run", input, call, { deps })
     expect(metadata.timeoutSec).toBe(1800)
     expect(metadata.cells[0]!.id).toBe("code")
-    expect(metadata.cells[0]!.lines).toHaveLength(6)
+    expect(metadata.cells[0]!.lines).toHaveLength(8)
     expect(metadata.cells[0]!.sha256).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(metadata.cells[0]!.lines.join("\n")).not.toContain("0123456789abcdef")
     expect(metadata.cells[0]!.flags?.map((flag) => flag.flag)).toEqual(expect.arrayContaining(["install", "shell", "network"]))

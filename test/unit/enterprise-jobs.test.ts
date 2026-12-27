@@ -78,7 +78,7 @@ describe("job.create", () => {
     const planned = (await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path } } }, call(), runner)) as { plan: unknown; preview: Record<string, any> }
     const jobId = planned.preview.jobId as string
     const committed = (await runTool("write", { plan: planned.plan }, call(), runner)) as { state: string; result: Record<string, unknown> }
-    expect(committed).toMatchObject({ state: "ok", action: "job.create", result: { id: jobId, state: "JOB_STATE_RUNNING", estimateUsd: 0.22, pricesAsOf: "2026-11-17" } })
+    expect(committed).toMatchObject({ state: "ok", action: "job.create", result: { id: jobId, state: "JOB_STATE_RUNNING", estimateUsd: 0.22, pricesAsOf: "unverified" } })
     expect(vertex.jobBodies).toHaveLength(1)
     const body = vertex.jobBodies[0]!.body
     expect(body).toMatchObject({
@@ -115,6 +115,16 @@ describe("job.create", () => {
     expect(vertex.jobBodies[0]!.body.customEnvironmentSpec).toBeUndefined()
     expect(await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path }, template: "tpl-1", machine: "e2-standard-4" } }, call(), runner)).toMatchObject({ error: "INPUT_INVALID" })
     expect(await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path }, template: "missing" } }, call(), runner)).toMatchObject({ error: "INPUT_INVALID" })
+  })
+
+  it("reprices a multi-accelerator template at commit with its acceleratorCount", async () => {
+    const { directory, path } = workspace()
+    const { runner, vertex } = setup(OPTIONS, directory)
+    vertex.templates = [{ name: "projects/proj/locations/us-central1/notebookRuntimeTemplates/tpl-2", machineSpec: { machineType: "n1-standard-4", acceleratorType: "NVIDIA_TESLA_T4", acceleratorCount: 2 } }]
+    const planned = (await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path }, template: "tpl-2" } }, call(), runner)) as { plan: unknown; preview: Record<string, any> }
+    expect(planned.preview.compute).toMatchObject({ source: "template", machine: "n1-standard-4", accelerator: "T4", usdPerHour: 1.28 })
+    const committed = (await runTool("write", { plan: planned.plan }, call(), runner)) as { state: string; result: Record<string, unknown> }
+    expect(committed).toMatchObject({ state: "ok", action: "job.create", result: { usdPerHour: 1.28 } })
   })
 
   it("reads a GCS notebook for the preview and sends gcsNotebookSource", async () => {

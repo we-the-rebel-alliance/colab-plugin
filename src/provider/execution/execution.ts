@@ -1,6 +1,6 @@
 /**
  * `colab_execution` (design §6, §9): a run's state and outputs. Consumer runs come from this process's registry while
- * it collects them, and from `.colab/runs/<runId>/outputs.jsonl` after a restart — where the honest answer for a run
+ * it collects them, and from `.colab/runs/<runId>/outputs.jsonl` after a restart; where the honest answer for a run
  * whose stream did not outlive the process is `state: "detached"` (design §9.4: output is not replayed to a new
  * connection). Enterprise jobs are package E's branch, reached through `deps.enterprise` with this call's
  * `ctx.providerRead`, so a person's `colab.read` rule fences every read it makes.

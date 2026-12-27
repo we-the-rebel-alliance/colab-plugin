@@ -24,8 +24,9 @@ export function costAttention(input: { readonly runtimes: readonly RuntimeRecord
     const run = running.find((entry) => entry.runtime === record.id)
     if (run !== undefined) lines.push(`Runtime ${record.id}: a run has been running since ${run.startedAt}; colab_cancel or plan with force.`)
     else if (record.tainted) lines.push(`Runtime ${record.id}: tainted; only a plan releases it, keep files lost.`)
+    else if (record.uncertain !== undefined) lines.push(`Runtime ${record.id}: its create outcome is uncertain (${record.uncertain.code}); check colab_runtimes and release it by plan if it exists, do not retry automatically.`)
     else if (staleCreate(record, input.now)) lines.push(`Runtime ${record.id}: its create never finished; release it by plan.`)
-    else if (readAccount(input.options, record.account)) lines.push(`Runtime ${record.id}: its account is read; automation leaves it, /colab-cleanup may release it.`)
+    else if (readAccount(input.options, record.account)) lines.push(`Runtime ${record.id}: its account is read; automation leaves it, plan_cleanup may release it.`)
   }
   return lines
 }

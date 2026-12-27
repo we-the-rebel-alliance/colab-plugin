@@ -39,13 +39,22 @@ plan_write({ "action": "job.create", "params": { "notebook": { "path": "analysis
 ```
 
 The notebook is a local path or a `gs://` URI. `template` names an existing runtime template instead of a machine. The
-preview names the compute, the timeout and the estimated cost; `write` commits it with its `planId`.
+preview names the compute, the timeout, the unverified bundled price table and assumed region, exact whole-microdollar
+estimate, bound, cap and ceiling, and marks the figure as an unverified list-price estimate (`measured: false`,
+`settled: false`, `pricing.verified: false`); `write` commits it with its `planId` and asks first through
+`effect: "ask"`.
 
 The estimate is checked against `maxJobUsd` (default 5) and the hard ceiling `maxJobUsdCeiling` (default 50); a plan
-over the cap is refused with `COST_CAP`. `enterpriseMachine` (default `e2-standard-4`) and `jobTimeoutMinutes` (default
-60) fill in what the plan leaves out.
+over the cap is refused with `COST_CAP`. Caps, ceilings and positive rates must convert exactly to whole USD
+microdollars. The commit revalidates the bound against the current ceiling and the account region before dispatch. The
+estimate excludes provisioning time, a template's own disk and Google's actual billed amount; the bundled table has no
+pricing source artifact or verified retrieval date in this repository. Google Cloud Billing is the reconciliation
+authority, and the commit result keeps the estimate unsettled rather than claiming a measured charge. A lost answer
+leaves a durable uncertain reservation that blocks a duplicate create. `enterpriseMachine` (default `e2-standard-4`) and
+`jobTimeoutMinutes` (default 60) fill in what the plan leaves out.
 
-`execution` reports a job's state and can fetch its output notebook. `cancel` cancels a job by id.
+`execution` reports a job's state and can fetch its output notebook; when a job finishes, the ledger keeps its
+provider-reported elapsed seconds alongside the estimate. `cancel` cancels a job by id.
 
 ## Schedule a notebook
 
@@ -54,13 +63,22 @@ plan_write({ "action": "schedule.create", "params": { "notebook": { "path": "ana
 ```
 
 `cron` and `timeZone` set the cadence; `maxRunCount` and `endTime` bound it. `schedule.update` changes the cron, the time
-zone or the bounds, `schedule.resume` starts a paused one again, and `schedule.delete` removes it. `pause` pauses a
-schedule immediately and loses no run.
+zone or the bounds, schedule.resume starts a paused one again, and schedule.delete removes it. `pause` pauses a
+schedule immediately and loses no run. Create, update and resume all check the account budget before preview and
+commit, return the same structured unverified list-price cost with per-run/per-month bounds, and mark schedules'
+future charges as unsettled estimates. A schedule create keeps a durable reservation before dispatch; a lost answer,
+provider cancellation or failed reconciliation stays uncertain and does not invite an automatic retry.
 
 `provisioningMarginMinutes` (default 10) is added to a job's timeout when the plugin checks a schedule's cron gap.
 
 ## Costs
 
-The price table gives each machine and accelerator an hourly rate. A region outside the table needs every component
-in `rates`; inside it, an override replaces the table's rate. A schedule's `worstCaseUsdPerRun` and
-`worstCaseUsdPerMonth` use the timeout and the cron, so a person sees the ceiling before committing.
+The bundled price table gives each machine and accelerator an illustrative hourly estimate. Its provenance is
+explicitly unverified because no pricing source artifact or retrieval record is present in this repository; every
+estimate carries `pricing.status: "unverified"`, `pricing.verified: false` and the evidence gap. A region outside the
+table's assumed region needs every component in `rates`; inside it, an override replaces the table's rate. A schedule's
+`worstCaseUsdPerRun` and `worstCaseUsdPerMonth` use the timeout and the cron, so a person sees the estimate before
+committing. The structured `cost` object keeps exact whole microdollars (`usdMicros`, `usdPerHourMicros`) separate from
+rounded display dollars, labels `estimate` versus `measured`, and records `measured: false`, `settled: false`,
+`chargeStatus: "unsettled"` and the unverified provenance. Actual Google billed currency is still unknown until
+reconciled in Google Cloud Billing.

@@ -1,5 +1,5 @@
 /**
- * The one handler table `register` wires through doors 1–3. Every declared method has exactly one entry; the register
+ * The one handler table `register` wires through doors 1-3. Every declared method has exactly one entry; the register
  * refuses a missing or an undeclared one. Provider work lives in `./provider.ts`, sources in `./sources.ts`, plans in
  * `./plan.ts`, and the two contract-wide answers in `./status.ts` and `./probe.ts`.
  */
@@ -8,6 +8,7 @@ import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/regist
 import type { AccountListEntry } from "../accounts.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
+import type { SpendAuthority } from "../provider/cost/metering.js"
 import type { ResolvedAccount } from "../options.js"
 import { accountsHandler } from "./accounts.js"
 import { DIRECT_TOOLS, directCommitHandler, directPlanHandler } from "./direct.js"
@@ -26,28 +27,31 @@ export interface HandlerParts {
   readonly problems: readonly string[]
   readonly accountEvents: AccountTelemetry
   readonly accountDetails?: ((profile: ResolvedAccount) => Promise<AccountListEntry>) | undefined
+  /** Stock OpenCode's plugin-local path allows an unknown-price bound; a hosted or signed-grant path stays strictly USD-bounded. */
+  readonly spendAuthority?: SpendAuthority | undefined
 }
 
 export function createHandlers(parts: HandlerParts): HandlerTable {
-  const direct = Object.fromEntries(DIRECT_TOOLS.map((tool) => [`plan_${tool}`, directPlanHandler(tool, parts.deps)]))
+  const authority = parts.spendAuthority
+  const direct = Object.fromEntries(DIRECT_TOOLS.map((tool) => [`plan_${tool}`, directPlanHandler(tool, parts.deps, authority)]))
   return {
     status: statusHandler(parts),
     accounts_list: accountsHandler({ profiles: parts.profiles, accountDetails: parts.accountDetails }),
     probe: probeHandler(parts.deps),
-    ...providerHandlers(parts.deps),
+    ...providerHandlers(parts.deps, authority),
     events_list: eventsListHandler(parts.deps),
     runtimes_read: runtimesReadHandler(parts.deps),
-    plan_write: planWriteHandler(parts.deps),
-    plan_delete: planDeleteHandler(parts.deps),
-    write: writeHandler(parts.deps),
-    delete: deleteHandler(parts.deps),
+    plan_write: planWriteHandler(parts.deps, authority),
+    plan_delete: planDeleteHandler(parts.deps, authority),
+    write: writeHandler(parts.deps, authority),
+    delete: deleteHandler(parts.deps, authority),
     ...direct,
-    edit: directCommitHandler("edit", parts.deps),
-    run: directCommitHandler("run", parts.deps),
-    cancel: directCommitHandler("cancel", parts.deps),
-    upload: directCommitHandler("upload", parts.deps),
-    download: directCommitHandler("download", parts.deps),
-    pause: directCommitHandler("pause", parts.deps),
-    cleanup: directCommitHandler("cleanup", parts.deps),
+    edit: directCommitHandler("edit", parts.deps, authority),
+    run: directCommitHandler("run", parts.deps, authority),
+    cancel: directCommitHandler("cancel", parts.deps, authority),
+    upload: directCommitHandler("upload", parts.deps, authority),
+    download: directCommitHandler("download", parts.deps, authority),
+    pause: directCommitHandler("pause", parts.deps, authority),
+    cleanup: directCommitHandler("cleanup", parts.deps, authority),
   }
 }

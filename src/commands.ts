@@ -11,7 +11,8 @@ import type { Options, ResolvedAccount } from "./options.js"
 import type { Deps } from "./provider/index.js"
 import { DOCTOR_COMMAND, registerDoctor, type AuthEnv } from "./provider/auth/index.js"
 import type { AuthHost } from "./provider/auth/host.js"
-import { cleanupHandler } from "./handlers/cleanup.js"
+import { cleanupDeps } from "./handlers/cleanup.js"
+import { cleanupActions, cleanupReport } from "./provider/cost/cleanup.js"
 import { providerHandlers } from "./handlers/provider.js"
 
 const CLEANUP_COMMAND = "colab-cleanup"
@@ -103,23 +104,23 @@ export async function registerCommands(ctx: CommandContext, input: CommandsInput
       await ctx.command.transform((editor) => {
         editor.add({
           name: CLEANUP_COMMAND,
-          description: `List what ${DISPLAY_NAME} costs now and release the idle runtimes of the plugin's own`,
+          description: `List what ${DISPLAY_NAME} costs now and show which idle runtimes plan_cleanup would release; release nothing`,
           execute: async ({ sessionID, delivery }) => {
             const aliases = input.profiles.length > 0 ? input.profiles.map((account) => account.alias) : ["default"]
             const lines: string[] = []
+            const now = input.deps.clock.now()
+            const deps = cleanupDeps(input.deps)
             for (const alias of aliases) {
               try {
-                // The method door has the register's ask; a command has no door, so it asks here once per alias.
-                if (input.options.access === "ask-changes" && input.profiles.length > 0) {
-                  await ctx.permission.assert({ sessionID, action: "colab.cleanup", resources: [alias], metadata: { account: alias } } as never)
-                }
-                const answer = (await cleanupHandler(input.deps).run({}, call(sessionID, alias))) as Record<string, unknown>
-                lines.push(`${alias}: ${String(answer.report)}\nReleased: ${(answer.released as string[]).join(", ") || "none"}.`)
+                // A command has no register door and no planId: it reports only. Releasing runtimes goes through
+                // plan_cleanup and cleanup, where the host confirms the exact preview.
+                const actions = (await cleanupActions(deps, now)).filter((action) => action.record.account === alias)
+                lines.push(`${alias}: ${cleanupReport(deps, actions, now)}`)
               } catch (error) {
                 lines.push(`${alias}: ${error instanceof Error ? error.message.split("\n", 1)[0] : String(error)}`)
               }
             }
-            await ctx.session.synthetic({ sessionID, delivery, text: lines.join("\n\n"), description: `${DISPLAY_NAME} cleanup`, resume: false })
+            await ctx.session.synthetic({ sessionID, delivery, text: lines.join("\n\n"), description: `${DISPLAY_NAME} cleanup report`, resume: false })
           },
         })
       }),

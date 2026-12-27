@@ -10,12 +10,14 @@
  *
  * A delete's preview carries the age, Jupyter's idle state, the files on `/content` outside `keep`, and that memory is
  * lost; a run active on the runtime is RUNTIME_BUSY unless `force`. The commit re-reads the same facts and calls
- * package F's one release function through the `Release` port — never a second delete path of its own.
+ * package F's one release function through the `Release` port; never a second delete path of its own.
  */
 import { OPERATIONS } from "../../domain/actions.js"
-import { ColabError, type WarningCode } from "../../domain/errors.js"
-import type { RuntimeRecord, RuntimeSpecKey, StoredPlan } from "../ports.js"
+import { ColabError, type ErrorCode, type WarningCode } from "../../domain/errors.js"
+import type { RuntimeRecord, RuntimeSpecKey, StoredPlan, SubscriptionTier } from "../ports.js"
 import type { HandlerContext, PlanHandler, PlanParams, PlanPreview } from "../types.js"
+import { consumerRuntimeCost, consumerRuntimeUnknownCost, FREE_TIER, NO_AUTO_RELEASE_NOTE, refusePaidConsumerPath, type SpendAuthority } from "../cost/metering.js"
+import { automationRuns, automationState } from "../cost/automation.js"
 import { oursRunning, specLabel } from "./views.js"
 import { runsOn } from "./runs.js"
 import { bareRuntimeId, kept , nonce, requestId, runtimeId } from "./support.js"
@@ -23,6 +25,8 @@ import { bareRuntimeId, kept , nonce, requestId, runtimeId } from "./support.js"
 /** The LRO wait a create's commit may use (design §9.1's `B`, 4 minutes until the host measurement lands). */
 const CREATE_WAIT_MS = 240_000
 const SOLO_LOSS = "Files outside keep and all variables in memory are lost when this runtime is released; save results to /content/outputs."
+
+const authorityOf = (ctx: HandlerContext): SpendAuthority => ctx.spendAuthority ?? "plugin-local"
 
 const keyOf = (spec: RuntimeSpecKey) => `${spec.variant}|${spec.shape}|${spec.accelerator}`
 const allowed = (spec: RuntimeSpecKey, ctx: HandlerContext) => ctx.deps.options.accelerators.some((entry) => entry.toUpperCase() === spec.accelerator.toUpperCase())
@@ -42,7 +46,7 @@ interface CreatePayload {
 }
 
 /** The facts a create's preview and commit both read: eligibility, tier, the allow-list, and the runtimes of ours. */
-async function createFacts(spec: RuntimeSpecKey, ctx: HandlerContext, read: boolean): Promise<{ readonly eligible: boolean; readonly tier: string; readonly ours: readonly RuntimeRecord[]; readonly verdict: string }> {
+async function createFacts(spec: RuntimeSpecKey, ctx: HandlerContext, read: boolean): Promise<{ readonly eligible: boolean; readonly tier: SubscriptionTier; readonly ours: readonly RuntimeRecord[]; readonly verdict: string }> {
   if (read) await ctx.providerRead(OPERATIONS.runtimeSpecsList)
   if (read) await ctx.providerRead(OPERATIONS.subscriptionGet)
   const [specs, tier, ours] = await Promise.all([
@@ -73,8 +77,20 @@ const CREATE: PlanHandler<"runtime.create"> = {
     if (running.length >= ctx.deps.options.maxRuntimes) {
       throw new ColabError("RUNTIME_CAP", `The plugin already runs ${running.length} runtime(s) of its own, its maxRuntimes.`, { next: `Reuse ${running[0]!.id}, or release one by plan.` })
     }
+    const authority = authorityOf(ctx)
+    if (facts.tier !== FREE_TIER && authority === "host") refusePaidConsumerPath("runtime.create")
+    const paidLocal = facts.tier !== FREE_TIER && authority === "plugin-local"
+    const autoRelease = automationRuns(automationState({ automation: ctx.deps.options.automation, access: ctx.deps.options.access, owner: true }))
+    const costBlock = consumerRuntimeCost({
+      tier: facts.tier,
+      spec,
+      maxHours: ctx.deps.options.maxRuntimeHours,
+      autoReleaseMinutes: ctx.deps.options.autoReleaseMinutes,
+      autoRelease,
+      authority,
+    })
     const warnings: WarningCode[] = [...budget.warnings]
-    if (facts.tier === "SUBSCRIPTION_TIER_FREE") warnings.push("FREE_TIER_PRIORITY")
+    if (facts.tier === FREE_TIER) warnings.push("FREE_TIER_PRIORITY")
     return {
       preview: {
         spec: specLabel(spec),
@@ -86,11 +102,16 @@ const CREATE: PlanHandler<"runtime.create"> = {
         runtimesOurs: running.map((record) => record.id),
         maxRuntimes: ctx.deps.options.maxRuntimes,
         reuse: running[0]?.id ?? null,
-        lease: { releaseAfterIdleMinutes: ctx.deps.options.autoReleaseMinutes, maxHours: ctx.deps.options.maxRuntimeHours },
+        ...(autoRelease
+          ? { lease: { releaseAfterIdleMinutes: ctx.deps.options.autoReleaseMinutes, maxHours: ctx.deps.options.maxRuntimeHours }, autoRelease: true }
+          : { autoRelease: false, autoReleaseNote: NO_AUTO_RELEASE_NOTE }),
         keep: [...keeps],
         release: SOLO_LOSS,
         budget: budget.verdict,
+        cost: costBlock,
       },
+      cost: costBlock,
+      ...(paidLocal ? { spend: { ...consumerRuntimeUnknownCost(ctx.deps.options.maxRuntimeHours, autoRelease) } } : {}),
       payload: { spec, keep: [...keeps], runtimeId: runtimeId(), requestId: requestId(), nonce: nonce() } satisfies CreatePayload,
       fingerprint: {
         spec: keyOf(spec),
@@ -117,40 +138,75 @@ const CREATE: PlanHandler<"runtime.create"> = {
       planChanged("The spec's eligibility, the tier, the runtimes of ours, or the budget check differs from the preview.")
     }
     if (running.length >= ctx.deps.options.maxRuntimes) throw new ColabError("RUNTIME_CAP", `The plugin already runs ${running.length} runtime(s) of its own, its maxRuntimes.`, { next: `Reuse ${running[0]!.id}, or release one by plan.` })
-    const answer = await ctx.deps.colab.createRuntime(ctx.account.alias, { runtimeId: payload.runtimeId, spec: payload.spec, requestId: payload.requestId, waitMs: CREATE_WAIT_MS }, ctx.call.signal)
-    const id = bareRuntimeId(answer.runtime?.name ?? payload.runtimeId)
+    const authority = authorityOf(ctx)
+    // A hosted or signed-grant path needs an enforceable USD ceiling: refuse a paid consumer runtime before the create call.
+    if (facts.tier !== FREE_TIER && authority === "host") refusePaidConsumerPath("runtime.create")
+    const autoRelease = automationRuns(automationState({ automation: ctx.deps.options.automation, access: ctx.deps.options.access, owner: true }))
+    const costBlock = consumerRuntimeCost({
+      tier: facts.tier,
+      spec: payload.spec,
+      maxHours: ctx.deps.options.maxRuntimeHours,
+      autoReleaseMinutes: ctx.deps.options.autoReleaseMinutes,
+      autoRelease,
+      authority,
+    })
+    const costStatus = facts.tier === FREE_TIER ? "free" : "estimate-unsettled"
+    const createdAt = ctx.deps.clock.now().toISOString()
     const base: RuntimeRecord = {
-      id,
+      id: payload.runtimeId,
       account: ctx.account.alias,
       backend: "colab",
       spec: payload.spec,
-      createdAt: ctx.deps.clock.now().toISOString(),
+      createdAt,
       nonce: payload.nonce,
       keep: [...payload.keep],
       lease: { releaseAfterIdleMinutes: ctx.deps.options.autoReleaseMinutes, maxHours: ctx.deps.options.maxRuntimeHours },
-      state: answer.done ? "ready" : "creating",
+      state: "creating",
+      tier: facts.tier,
     }
+    // The reservation is durable before dispatch: a lost answer leaves a creating record that blocks a duplicate.
+    await ctx.deps.ledger.putRuntime(base)
+    let answer: Awaited<ReturnType<typeof ctx.deps.colab.createRuntime>>
+    try {
+      answer = await ctx.deps.colab.createRuntime(ctx.account.alias, { runtimeId: payload.runtimeId, spec: payload.spec, requestId: payload.requestId, waitMs: CREATE_WAIT_MS }, ctx.call.signal)
+    } catch (error) {
+      const code: ErrorCode = ColabError.is(error) ? error.code : error instanceof Error && error.name === "AbortError" ? "CANCELLED" : "UNAVAILABLE"
+      const definitive = ["PERMISSION_DENIED", "AUTH_REQUIRED", "AUTH_SCOPE_MISSING", "COLAB_API_UNAVAILABLE", "API_DISABLED", "CAPACITY_UNAVAILABLE", "USAGE_LIMIT", "TOO_MANY_RUNTIMES", "SPEC_NOT_ELIGIBLE", "ACCELERATOR_NOT_ALLOWED", "INPUT_INVALID", "OPTIONS_INVALID", "RUNTIME_CAP"].includes(code)
+      if (definitive) {
+        await ctx.deps.ledger.putRuntime({ ...base, state: "gone", releasedAt: ctx.deps.clock.now().toISOString() })
+        throw error
+      }
+      await ctx.deps.ledger.putRuntime({ ...base, state: "creating", uncertain: { code, at: ctx.deps.clock.now().toISOString() } })
+      throw new ColabError("UNCERTAIN", `The runtime create's outcome is uncertain after dispatch (${code}); the reservation is kept and no retry is safe.`, {
+        next: "Do not retry automatically; read colab_runtimes, and release the runtime by plan if it exists.",
+      })
+    }
+    const id = bareRuntimeId(answer.runtime?.name ?? payload.runtimeId)
+    const recordBase: RuntimeRecord = { ...base, id, state: answer.done ? "ready" : "creating", ...(answer.operation !== undefined ? { operation: answer.operation } : {}) }
     if (!answer.done) {
-      await ctx.deps.ledger.putRuntime(base)
-      return { runtime: id, state: "creating", operation: answer.operation, spec: specLabel(payload.spec), lease: base.lease, keep: base.keep, release: SOLO_LOSS }
+      await ctx.deps.ledger.putRuntime(recordBase)
+      return { runtime: id, state: "creating", operation: answer.operation, spec: specLabel(payload.spec), ...(autoRelease ? { lease: recordBase.lease } : { autoRelease: false, autoReleaseNote: NO_AUTO_RELEASE_NOTE }), keep: recordBase.keep, release: SOLO_LOSS, costStatus, measured: false, cost: costBlock }
     }
     // Calibration runs on the fresh runtime before any agent code (design §7.4 step 2); a finding taints it at birth.
     try {
       const calibration = await ctx.deps.check.calibrate({ account: ctx.account.alias, runtimeId: id }, payload.nonce, ctx.call.signal)
-      const record: RuntimeRecord = { ...base, calibration }
+      const record: RuntimeRecord = { ...recordBase, state: "ready", calibration }
       await ctx.deps.ledger.putRuntime(record)
       return {
         runtime: id,
         state: "ready",
         spec: specLabel(payload.spec),
-        lease: record.lease,
+        ...(autoRelease ? { lease: record.lease } : { autoRelease: false, autoReleaseNote: NO_AUTO_RELEASE_NOTE }),
         keep: record.keep,
         calibration: { hiddenPathsVisible: calibration.hiddenPathsVisible, probeKernel: calibration.probeKernel },
         release: SOLO_LOSS,
+        costStatus,
+        measured: false,
+        cost: costBlock,
       }
     } catch (error) {
       const code = ColabError.is(error) && (error.code === "RUNTIME_HAS_CREDENTIALS" || error.code === "RUNTIME_SHARED") ? error.code : undefined
-      await ctx.deps.ledger.putRuntime({ ...base, ...(code ? { tainted: { code, at: ctx.deps.clock.now().toISOString() } } : {}) })
+      await ctx.deps.ledger.putRuntime({ ...recordBase, state: "ready", ...(code ? { tainted: { code, at: ctx.deps.clock.now().toISOString() } } : {}) })
       if (code) {
         return {
           runtime: id,
@@ -158,6 +214,9 @@ const CREATE: PlanHandler<"runtime.create"> = {
           error: code,
           message: "The runtime was tainted by its first check, before any code ran, so it will not run code.",
           next: `Release it by plan (runtime.delete), then plan a fresh runtime.create.`,
+          costStatus,
+          measured: false,
+          cost: costBlock,
         }
       }
       return {
@@ -166,6 +225,9 @@ const CREATE: PlanHandler<"runtime.create"> = {
         error: ColabError.is(error) ? error.code : "RUNTIME_UNVERIFIED",
         message: "The runtime was created but its first check did not complete, so it has no calibration and will not run code.",
         next: "Release it by plan (runtime.delete) and plan a fresh runtime.create.",
+        costStatus,
+        measured: false,
+        cost: costBlock,
       }
     }
   },
@@ -187,8 +249,8 @@ interface DeleteFacts {
 }
 
 /**
- * The facts a release plan reads. A runtime this plugin cannot use — tainted, never calibrated, or a create whose LRO
- * has not finished — is still releasable: its plan reads only the ledger and the Colab API, never Jupyter, because the
+ * The facts a release plan reads. A runtime this plugin cannot use; tainted, never calibrated, or a create whose LRO
+ * has not finished; is still releasable: its plan reads only the ledger and the Colab API, never Jupyter, because the
  * transport refuses those runtimes and every one of them keeps billing until it is deleted (review M3).
  */
 async function deleteFacts(id: string, ctx: HandlerContext, read: boolean): Promise<DeleteFacts> {

@@ -4,14 +4,14 @@
  *
  * Shapes are Google's, from the v1 discovery document revision 20261107
  * (https://aiplatform.googleapis.com/$discovery/rest?version=v1) and the API reference:
- * - `projects.locations.notebookExecutionJobs` — create (query `notebookExecutionJobId`, body `NotebookExecutionJob`,
+ * - `projects.locations.notebookExecutionJobs`; create (query `notebookExecutionJobId`, body `NotebookExecutionJob`,
  *   returns a long-running operation), get, list (filter, orderBy, pageToken), delete; the create LRO is cancelled with
  *   `operations.cancel` (`POST v1/{operation}:cancel`), and `notebookExecutionJobs.operations.list`
  *   (`GET v1/{job}/operations`) finds a job's create operation. No `cancel` method exists on the job itself (design
  *   §9.4, L11). https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1/projects.locations.notebookExecutionJobs
- * - `projects.locations.schedules` — create, get, list (filter, pageToken), patch (`updateMask` required), pause,
+ * - `projects.locations.schedules`; create, get, list (filter, pageToken), patch (`updateMask` required), pause,
  *   resume, delete. https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1/projects.locations.schedules
- * - `projects.locations.notebookRuntimes` — list, get, stop (LRO), delete; `notebookRuntimeTemplates.list` is
+ * - `projects.locations.notebookRuntimes`; list, get, stop (LRO), delete; `notebookRuntimeTemplates.list` is
  *   read-only. https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1/projects.locations.notebookRuntimes
  *
  * The host is the account region's locational endpoint (`<region>-aiplatform.googleapis.com`); see `vertexHost` in
@@ -219,7 +219,7 @@ export function createVertex(env: PortEnv, options: VertexOptions = {}): VertexA
           if (operations.some((operation) => !operation.done)) {
             // The create is in flight: its job is not readable yet, but the id is taken. Report it as unresolved rather
             // than letting a new plan pick a new id and create a second job.
-            throw new ColabError("UNCERTAIN", "The job's create operation is still running.", { next: "colab_jobs lists the account's jobs before planning again." })
+            throw new ColabError("UNCERTAIN", "The job's create operation is still running.", { next: "Do not retry automatically; check colab_jobs and reconcile the job before any new create." })
           }
           return undefined
         } catch (error) {
@@ -235,7 +235,7 @@ export function createVertex(env: PortEnv, options: VertexOptions = {}): VertexA
         const operation = await raw(account, "POST", `${parent}/notebookExecutionJobs?notebookExecutionJobId=${encodeURIComponent(input.jobId)}`, { body: input.body, retry: create, signal })
         const created = record(operation.response)
         const job = created ? jobOf(created) : await getJob(account, name, signal)
-        if (!job) throw new ColabError("UNCERTAIN", "The create answered without the job it created.", { next: "colab_jobs lists the account's jobs before planning again." })
+        if (!job) throw new ColabError("UNCERTAIN", "The create answered without the job it created.", { next: "Do not retry automatically; check colab_jobs and reconcile the job before any new create." })
         const operationName = text(operation.name)
         return { job, ...(operationName !== undefined ? { operation: operationName } : {}) }
       } catch (error) {
@@ -244,11 +244,15 @@ export function createVertex(env: PortEnv, options: VertexOptions = {}): VertexA
         const joined = await reconcile(aborted)
         if (aborted) {
           throw new ColabError("CANCELLED", joined ? `The call stopped, and the job ${input.jobId} was created before it did.` : "The call stopped before the job's create was confirmed.", {
-            next: joined ? `colab_jobs lists the job; colab_execution({ job: "${input.jobId}" }) reads it, and a job.delete plan removes it.` : "colab_jobs lists the account's jobs before planning again.",
+            next: joined
+              ? `Do not retry automatically; colab_execution({ job: "${input.jobId}" }) reads the joined job, and a job.delete plan removes it.`
+              : "Do not retry automatically; check colab_jobs and reconcile the job before any new create.",
           })
         }
         if (joined) return { job: joined }
-        throw new ColabError("UNCERTAIN", "The job create's answer was lost, and no job with its id exists.", { next: "colab_jobs lists the account's jobs before planning again." })
+        throw new ColabError("UNCERTAIN", "The job create's answer was lost, and no job with its id exists.", {
+          next: "Do not retry automatically; check colab_jobs and reconcile the job before any new create.",
+        })
       }
     },
 

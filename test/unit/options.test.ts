@@ -28,6 +28,8 @@ describe("options", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ColabError)
       expect((error as ColabError).code).toBe("OPTIONS_INVALID")
+      expect((error as ColabError).next).toContain("github:we-the-rebel-alliance/colab-plugin")
+      expect((error as ColabError).next).not.toContain("#beta-")
     }
   })
 

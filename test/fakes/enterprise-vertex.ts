@@ -1,6 +1,6 @@
 /**
  * Package E's Vertex AI fake: Day 0's `FakeVertex` (test/fakes/index.ts), with what the Enterprise plans and the
- * `colab_execution` path need and the Day 0 fake does not model — the job body a create sent, client-chosen ids joining
+ * `colab_execution` path need and the Day 0 fake does not model; the job body a create sent, client-chosen ids joining
  * on ALREADY_EXISTS, a create LRO that `operations.cancel` can stop (or not, for L11's other answer), schedules that keep
  * their embedded job request, and configurable failures for the uncertain-answer paths.
  *
@@ -91,8 +91,8 @@ export class ScriptedVertex extends FakeVertex {
   }
 
   /**
-   * Google answers 404 NOT_FOUND — its documented envelope, `{ "error": { "code": 404, "message", "status":
-   * "NOT_FOUND" } }` (API Design Guide, errors: https://cloud.google.com/apis/design/errors) — for a job that does not
+   * Google answers 404 NOT_FOUND; its documented envelope, `{ "error": { "code": 404, "message", "status":
+   * "NOT_FOUND" } }` (API Design Guide, errors: https://cloud.google.com/apis/design/errors); for a job that does not
    * exist, and so for the operations under it. The port answers NOT_FOUND, not an empty list.
    */
   override async listJobOperations(account: string, job: string) {

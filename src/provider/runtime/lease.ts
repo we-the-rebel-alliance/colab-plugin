@@ -3,7 +3,7 @@
  *
  * The ledger is shared by every OpenCode process on the machine, and with `maxRuntimes: 1` two sessions using "the"
  * runtime is ordinary use. Without a lease the second process's socket reads as another client and the first probe
- * taints the runtime for good — an outage of exactly the kind the guarantee exists to prevent, caused by the plugin
+ * taints the runtime for good; an outage of exactly the kind the guarantee exists to prevent, caused by the plugin
  * itself. So a runtime has one owner process at a time:
  *
  * - the lease is a small JSON file beside the ledger, `{ pid, at, sessions }`, written once and refreshed by a

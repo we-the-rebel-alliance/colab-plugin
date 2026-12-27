@@ -13,7 +13,7 @@
  *
  * Write-back (design §9.3) goes through `deps.notebooks.mergeRun` under package C's per-path lock, after the host's
  * `edit`; a notebook that moved during the run answers NOTEBOOK_CHANGED with nothing written, and the outputs stay under
- * `.colab/runs/<runId>` — the result names that folder, so it says what landed.
+ * `.colab/runs/<runId>`; the result names that folder, so it says what landed.
  */
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
@@ -25,6 +25,7 @@ import { capture, outputsLine, screened, type CapturedCell } from "./capture.js"
 import { resolveLocal, writeAtomic } from "./paths.js"
 import { beginRun, runOnSession, runsOn } from "./runs.js"
 import { calibrated, cut, oursById, PROBE_SESSION_SUFFIX, safeText, sessionName, sha256, shownPath, ulid } from "./support.js"
+import { consumerRunCost, FREE_TIER, refusePaidConsumerPath, type SpendAuthority } from "../cost/metering.js"
 
 /** The longest a call waits for output (design §9.1: `B`; 4 minutes until the host measurement lands). */
 export const WAIT_SECONDS = 240
@@ -86,10 +87,18 @@ export function selectCells(cells: readonly SourceCell[], selector: Input["cells
 /** Code the tool was given, as the one cell a run has; its id is `code`, and it never writes back. */
 export const codeCells = (code: string): { cell: SourceCell; index: number }[] => [{ cell: { id: "code", type: "code", source: code }, index: 0 }]
 
-/** Shell, package-install and network lines: what the person's ask shows before code runs (design §7.3). */
-export function flagged(line: string): readonly ("shell" | "install" | "network")[] {
+/** The longest line-count and character-width shown per cell in a preview. */
+export const PREVIEW_LINE_LIMIT = 200
+export const PREVIEW_LINE_CHARS = 1000
+export const PREVIEW_CELL_LIMIT = 20
+const MAX_CHANGE_CHARS = 500
+
+export type CodeFlag = "shell" | "install" | "network" | "delete"
+
+/** Shell, package-install, network and delete lines: what the person's ask shows before code runs (design §7.3). */
+export function flagged(line: string): readonly CodeFlag[] {
   const text = line.trim()
-  const flags: ("shell" | "install" | "network")[] = []
+  const flags: CodeFlag[] = []
   if (
     /^!/.test(text) ||
     /^%%(?:bash|sh|shell|script)\b/.test(text) ||
@@ -102,16 +111,119 @@ export function flagged(line: string): readonly ("shell" | "install" | "network"
     flags.push("shell")
   if (/^(?:%pip|%conda|!pip|!conda)\b/.test(text) || /\bpip\s+install\b/.test(text) || /\bconda\s+install\b/.test(text)) flags.push("install")
   if (/\b(?:requests|urllib|httpx|http\.client|socket|curl|wget)\b/.test(text) || /\bfrom\s+(?:requests|urllib|http)\b/.test(text)) flags.push("network")
+  if (
+    /^!\s*(?:sudo\s+)?rm\b/.test(text) ||
+    /^%%(?:bash|sh|shell|script)\b/.test(text) && /\brm\b/.test(text) ||
+    /\brm\s+-[a-zA-Z]*[rf]/.test(text) ||
+    /(?:subprocess|os\.system|os\.popen)[\s\S]*\brm\b/.test(text) ||
+    /\bshutil\.rmtree\b/.test(text) ||
+    /\bos\.(?:remove|unlink|rmdir|removedirs)\b/.test(text) ||
+    /\.(?:unlink|rmdir)\s*\(/.test(text) ||
+    /(?:\/content\/drive|MyDrive)\b[\s\S]*\b(?:rm|rmtree|remove|unlink|rmdir|delete)\b/i.test(text) ||
+    /\b(?:rm|rmtree|remove|unlink|rmdir|delete)\b[\s\S]*(?:\/content\/drive|MyDrive)\b/i.test(text)
+  )
+    flags.push("delete")
   return flags
 }
 
-/** One cell's preview: its first 6 lines, the source's sha256 and the flagged lines; secret-shaped text is withheld. */
-export function previewOf(cell: SourceCell): Readonly<Record<string, unknown>> {
-  const lines = cell.source.split("\n").slice(0, 6).map((line) => screened(cut(line, 240)))
-  const flags = cell.source
-    .split("\n")
-    .flatMap((line, index) => flagged(line).map((flag) => ({ line: index + 1, flag })))
-  return { id: cell.id, lines, sha256: `sha256:${sha256(cell.source)}`, ...(flags.length ? { flags } : {}) }
+/** One cell's preview: up to `PREVIEW_LINE_LIMIT` lines, the source's sha256, hidden line count, and all flagged lines. */
+export function previewOf(cell: SourceCell, lineLimit = PREVIEW_LINE_LIMIT): Readonly<Record<string, unknown>> {
+  const allLines = cell.source.split("\n")
+  const lines = allLines.slice(0, lineLimit).map((line) => screened(cut(line, PREVIEW_LINE_CHARS)))
+  const moreLines = Math.max(0, allLines.length - lines.length)
+  const flags = allLines.flatMap((line, index) => flagged(line).map((flag) => ({ line: index + 1, flag })))
+  return {
+    id: cell.id,
+    lines,
+    ...(moreLines > 0 ? { moreLines, moreLinesNote: `${moreLines} more line${moreLines === 1 ? "" : "s"} not shown.` } : {}),
+    sha256: `sha256:${sha256(cell.source)}`,
+    ...(flags.length ? { flags } : {}),
+  }
+}
+
+export interface FlaggedEntry {
+  readonly cell: string
+  readonly line: number
+  readonly flags: readonly CodeFlag[]
+  readonly text: string
+}
+
+export interface CellPreviewSummary {
+  readonly cells: readonly Readonly<Record<string, unknown>>[]
+  readonly allCells: readonly { readonly id: string; readonly sha256: string; readonly flags?: readonly CodeFlag[] }[]
+  readonly moreCells?: number
+  readonly moreBytes?: number
+  readonly moreNote?: string
+  readonly moreLines: number
+  readonly moreLinesNote?: string
+  readonly flaggedLines: readonly FlaggedEntry[]
+  readonly distinctFlags: readonly CodeFlag[]
+}
+
+/** Preview a list of cells with generous limits while scanning ALL lines of ALL cells for flags and hidden counts. */
+export function previewCells(sourceCells: readonly SourceCell[]): CellPreviewSummary {
+  const shown = sourceCells.slice(0, PREVIEW_CELL_LIMIT)
+  const rest = sourceCells.slice(PREVIEW_CELL_LIMIT)
+  const perCell = Math.floor(PREVIEW_LINE_LIMIT / Math.max(1, shown.length))
+  const cells = shown.map((cell) => previewOf(cell, perCell))
+  const allCells = sourceCells.map((cell) => {
+    const flags = [...new Set(cell.source.split("\n").flatMap((line) => flagged(line)))]
+    return { id: cell.id, sha256: `sha256:${sha256(cell.source)}`, ...(flags.length ? { flags } : {}) }
+  })
+  const moreLinesShown = shown.reduce((total, cell) => total + Math.max(0, cell.source.split("\n").length - perCell), 0)
+  const moreLinesRest = rest.reduce((total, cell) => total + cell.source.split("\n").length, 0)
+  const moreLines = moreLinesShown + moreLinesRest
+  const moreBytes = rest.reduce((total, cell) => total + Buffer.byteLength(cell.source), 0)
+  const flaggedLines: FlaggedEntry[] = []
+  const distinct = new Set<CodeFlag>()
+  for (const cell of sourceCells) {
+    const lines = cell.source.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      const found = flagged(lines[i]!)
+      if (!found.length) continue
+      for (const flag of found) distinct.add(flag)
+      flaggedLines.push({ cell: cell.id, line: i + 1, flags: found, text: screened(cut(lines[i]!.trim(), 120)) })
+    }
+  }
+  return {
+    cells,
+    allCells,
+    ...(rest.length
+      ? {
+          moreCells: rest.length,
+          moreBytes,
+          moreNote: `${rest.length} more cell(s), ${moreBytes} source bytes: their sha256 and flags are in allCells; their lines are not shown.`,
+        }
+      : {}),
+    moreLines,
+    ...(moreLines > 0 ? { moreLinesNote: `${moreLines} more line${moreLines === 1 ? "" : "s"} not shown.` } : {}),
+    flaggedLines: flaggedLines.slice(0, 40),
+    distinctFlags: [...distinct],
+  }
+}
+
+const clampLine = (text: string, max = MAX_CHANGE_CHARS) => (text.length <= max ? text : `${text.slice(0, max - 3)}...`)
+
+/** Build concise confirmation `changes` lines carrying hidden-line count, flags, and opening code lines. */
+export function summarizeCellsForChanges(lead: string, sourceCells: readonly SourceCell[], summary: CellPreviewSummary): string[] {
+  const details: string[] = []
+  if (summary.moreLines > 0) details.push(`${summary.moreLines} more line${summary.moreLines === 1 ? "" : "s"} not shown`)
+  if (summary.distinctFlags.length > 0) details.push(`flags: ${summary.distinctFlags.join(", ")}`)
+  const first = clampLine(details.length > 0 ? `${lead} (${details.join("; ")}).` : `${lead}.`)
+  const lines = [first]
+  const codeText = sourceCells
+    .flatMap((cell) => cell.source.split("\n").map((line) => screened(line.replace(/\s+/gu, " ").trim())).filter(Boolean))
+    .join(" | ")
+  if (codeText) lines.push(clampLine(`Code: ${codeText}`))
+  if (summary.flaggedLines.length > 0) {
+    const flaggedText = summary.flaggedLines
+      .slice(0, 6)
+      .map((entry) => `L${entry.line}[${entry.flags.join("/")}] ${entry.text}`)
+      .join("; ")
+    const extra = summary.flaggedLines.length > 6 ? " (and more)" : ""
+    lines.push(clampLine(`Flagged: ${flaggedText}${extra}`))
+  }
+  return lines
 }
 
 /**
@@ -125,6 +237,8 @@ interface Asked {
   readonly cells: readonly { readonly id: string; readonly sha256: string }[]
   readonly at: number
 }
+const authorityOf = (ctx: HandlerContext): SpendAuthority => ctx.spendAuthority ?? "plugin-local"
+
 const asks = new Map<string, Asked>()
 /** How many unanswered asks are kept: small, because a run consumes its own and a missing ask refuses, never falls back. */
 const ASK_LIMIT = 256
@@ -145,26 +259,37 @@ function takeAsk(callId: string): Asked | undefined {
   return entry
 }
 
-/** The ask's metadata: every cell's sha256 and flags, the first 20 cells' lines, and how much is not shown. */
+/** The ask's metadata: every cell's sha256 and flags, up to 20 cells' lines (200 lines each), and how much is not shown. */
 async function metadata(input: Input, ctx: HandlerContext): Promise<Readonly<Record<string, unknown>>> {
   const selected =
     input.code !== undefined ? codeCells(input.code) : selectCells((await ctx.deps.notebooks.read(input.notebook!.path, ctx.call.signal)).cells, input.cells)
-  const hashed = selected.map(({ cell }) => ({ id: cell.id, sha256: `sha256:${sha256(cell.source)}`, flags: [...new Set(cell.source.split("\n").flatMap((line) => flagged(line)))] }))
+  const sourceCells = selected.map(({ cell }) => cell)
+  const summary = previewCells(sourceCells)
   rememberAsk(ctx.call.id, {
     runtime: input.runtime,
     ...(input.notebook ? { notebook: input.notebook.path } : {}),
-    cells: hashed.map(({ id, sha256 }) => ({ id, sha256 })),
+    cells: summary.allCells.map(({ id, sha256 }) => ({ id, sha256 })),
     at: Date.now(),
   })
-  const limit = 20
-  const rest = selected.slice(limit)
-  const moreBytes = rest.reduce((total, { cell }) => total + Buffer.byteLength(cell.source), 0)
+  const record = await ctx.deps.ledger.getRuntime(input.runtime)
+  const timeoutSec = boundTimeout(input.timeoutSec, ctx.deps.options.maxRunSeconds)
+  const cost = consumerRunCost({
+    tier: record?.tier ?? "SUBSCRIPTION_TIER_PRO",
+    timeoutSec,
+    maxRunSeconds: ctx.deps.options.maxRunSeconds,
+    runtimeSpec: record ? specLabel(record.spec) : undefined,
+    authority: authorityOf(ctx),
+  })
   return {
-    cells: selected.slice(0, limit).map(({ cell }) => previewOf(cell)),
-    allCells: hashed.map(({ id, sha256, flags }) => ({ id, sha256, ...(flags.length ? { flags } : {}) })),
-    ...(rest.length ? { moreCells: rest.length, moreBytes, moreNote: `${rest.length} more cell(s), ${moreBytes} source bytes: their sha256 and flags are in allCells; their lines are not shown.` } : {}),
+    cells: summary.cells,
+    allCells: summary.allCells,
+    ...(summary.moreCells !== undefined ? { moreCells: summary.moreCells, moreBytes: summary.moreBytes, moreNote: summary.moreNote } : {}),
+    ...(summary.moreLines > 0 ? { moreLines: summary.moreLines, moreLinesNote: summary.moreLinesNote } : {}),
+    ...(summary.flaggedLines.length > 0 ? { flaggedLines: summary.flaggedLines } : {}),
     binding: "the sha256 of every cell; the run refuses if the notebook changes while this ask is open",
-    timeoutSec: input.timeoutSec ?? DEFAULT_TIMEOUT_SECONDS,
+    timeoutSec,
+    maxRunSeconds: ctx.deps.options.maxRunSeconds,
+    cost,
   }
 }
 
@@ -177,7 +302,7 @@ function summaryOf(input: Input, cells: readonly CapturedCell[], spec: string, s
   const what = input.notebook ? `${cells.length} cell${cells.length === 1 ? "" : "s"} of the notebook` : "code"
   const failed = cells.find((cell) => cell.state === "error")
   const outcome = failed ? `failed at a cell (${safeText(failed.error?.ename ?? "error")})` : "finished"
-  return `Ran ${what} on ${spec} — ${outcome}, ${elapsed(endedAt - startedAt)}`
+  return `Ran ${what} on ${spec}; ${outcome}, ${elapsed(endedAt - startedAt)}`
 }
 
 /** A probe that refuses; a finding taints the record here as well as in package B (a test's fake check does not). */
@@ -249,6 +374,14 @@ export const run: ToolHandler<"run"> = {
     if (name.endsWith(PROBE_SESSION_SUFFIX)) throw new ColabError("INPUT_INVALID", "The session name collides with the plugin's probe session.", { next: "Use another session name." })
     if (runOnSession(found.record.id, name)) throw new ColabError("KERNEL_BUSY", "That kernel session is already running a run in this process.")
     if (runsOn(found.record.id) >= RUNS_PER_RUNTIME) throw new ColabError("RUNTIME_BUSY", `This runtime already runs ${RUNS_PER_RUNTIME} runs in this process.`)
+    const timeoutSec = boundTimeout(input.timeoutSec, ctx.deps.options.maxRunSeconds)
+    const authority = authorityOf(ctx)
+    const tier = found.record.tier ?? "SUBSCRIPTION_TIER_PRO"
+    // A hosted or signed-grant path needs an enforceable USD ceiling: refuse a paid consumer run before any provider call.
+    if (tier !== FREE_TIER && authority === "host") refusePaidConsumerPath("run")
+    const paid = tier !== FREE_TIER
+    const runCostStatus = paid ? "estimate-unsettled" : "free"
+    const costBlock = consumerRunCost({ tier, timeoutSec, maxRunSeconds: ctx.deps.options.maxRunSeconds, runtimeSpec: specLabel(found.record.spec), authority })
 
     // The cells are read once here; the ask's sha256s bound what runs to what the person saw (review M2).
     const selected = input.code !== undefined ? codeCells(input.code) : selectCells((await ctx.deps.notebooks.read(input.notebook!.path, ctx.call.signal)).cells, input.cells)
@@ -281,7 +414,6 @@ export const run: ToolHandler<"run"> = {
       )
     }
 
-    const timeoutSec = boundTimeout(input.timeoutSec, ctx.deps.options.maxRunSeconds)
     const waitMs = Math.min(input.wait ?? 60, WAIT_SECONDS) * 1000
 
     const runId = ulid()
@@ -303,6 +435,7 @@ export const run: ToolHandler<"run"> = {
       state: "running",
       outputPaths: [],
       session: name,
+      costStatus: runCostStatus,
       summary: `${input.notebook ? `Running ${selected.length} cell(s) of the notebook` : "Running code"} on ${spec}`,
     }
     await ctx.deps.ledger.putRun(record)
@@ -324,16 +457,18 @@ export const run: ToolHandler<"run"> = {
       await writeAtomic(join(dir, "outputs.jsonl"), Buffer.from(text, "utf8"))
     }
 
-    const finishRecord = async (finalState: RunRecord["state"], errorCode?: ErrorCode) => {
+    const finishRecord = async (finalState: RunRecord["state"], errorCode?: ErrorCode, costStatus: RunRecord["costStatus"] = runCostStatus) => {
       const endedAt = ctx.deps.clock.now().getTime()
       if (captured.length) outputPaths.add(join(dir, "outputs.jsonl"))
       await ctx.deps.ledger
         .putRun({
           ...record,
+          costStatus,
           endedAt: new Date(endedAt).toISOString(),
           state: finalState,
           outputPaths: [...outputPaths].map((path) => shownPath(path, ctx.deps.directory)),
           ...(errorCode ? { errorCode } : {}),
+          measuredSeconds: Math.max(0, Math.round((endedAt - startedAtMs) / 1000)),
           summary: summaryOf(input, captured, spec, startedAtMs, endedAt),
         })
         .catch(() => undefined)
@@ -407,11 +542,16 @@ export const run: ToolHandler<"run"> = {
               break
             }
             if (streamError !== undefined) {
-              // A Stop ends the run as cancelled; anything else is a transport failure.
+              // A Stop ends the run as cancelled; anything else is a transport failure whose outcome is uncertain.
               if (isAbort(streamError) || handle.live.controller.signal.aborted) throw new ColabError("CANCELLED")
-              throw streamError
+              if (ColabError.is(streamError)) throw streamError
+              throw new ColabError("UNAVAILABLE", "The run's stream failed after dispatch, so its outcome and measured usage are uncertain.", {
+                next: "Do not retry automatically; read colab_execution and the runtime's files to reconcile before a new run.",
+              })
             }
-            if (!sawIdle) throw new ColabError("KERNEL_DIED", "The kernel's stream ended before it went idle, which often means the kernel died.")
+            if (!sawIdle) throw new ColabError("KERNEL_DIED", "The kernel's stream ended before it went idle, which often means the kernel died.", {
+              next: "Do not retry automatically; read colab_execution and the runtime's files to reconcile before a new run.",
+            })
             if (result.state === "error" && !input.continueOnError) {
               for (const later of selected.slice(position + 1)) captured.push(skippedCell(later.cell))
               break
@@ -474,11 +614,19 @@ export const run: ToolHandler<"run"> = {
         await finishRecord(captured.some((cell) => cell.state === "error") ? "error" : "ok")
         return { ...(message ? { message } : {}), ...(writeBack ? { writeBack } : {}) }
       } catch (error) {
-        failure = error
-        const code = ColabError.is(error) ? error.code : undefined
         const aborted = isAbort(error) || handle.live.controller.signal.aborted
-        await finishRecord(aborted ? "cancelled" : timedOut ? "timeout" : "failed", code)
-        throw error
+        const normalized = ColabError.is(error)
+          ? error
+          : aborted
+            ? new ColabError("CANCELLED")
+            : new ColabError("UNAVAILABLE", "The run failed after dispatch, so its outcome and measured usage are uncertain.", {
+                next: "Do not retry automatically; read colab_execution and the runtime's files to reconcile before a new run.",
+              })
+        failure = normalized
+        const code = normalized.code
+        const uncertain = !aborted && !timedOut && (code === "UNAVAILABLE" || code === "KERNEL_DIED" || code === "UNCERTAIN")
+        await finishRecord(aborted ? "cancelled" : timedOut ? "timeout" : "failed", code, uncertain ? "uncertain" : runCostStatus)
+        throw normalized
       } finally {
         // The after-probe runs on every path, including a Stop, KERNEL_DIED and a transport failure.
         await afterProbe()
@@ -504,7 +652,29 @@ export const run: ToolHandler<"run"> = {
 
     const cells = captured.map(cellResult)
     const files = [...outputPaths].map((path) => shownPath(path, ctx.deps.directory))
-    if (!settled) return { state: "running", runId, runtime: found.record.id, cells, files, next: `colab_execution({ runId: "${runId}", wait: 60 })` }
+    const elapsedSeconds = Math.max(0, Math.round((ctx.deps.clock.now().getTime() - startedAtMs) / 1000))
+    const usage = {
+      unit: "runtime-hours",
+      elapsedSeconds,
+      runtimeHours: elapsedSeconds / 3600,
+      measured: true,
+      charged: paid,
+      source: "plugin-clock",
+    }
+    if (!settled) {
+      return {
+        state: "running",
+        runId,
+        runtime: found.record.id,
+        cells,
+        files,
+        next: `colab_execution({ runId: "${runId}", wait: 60 })`,
+        costStatus: runCostStatus,
+        measured: false,
+        cost: costBlock,
+        usage: { ...usage, settled: false },
+      }
+    }
     if (failure !== undefined) throw failure
     const outcome = await task
     const finalState = handle.live.state()
@@ -514,6 +684,10 @@ export const run: ToolHandler<"run"> = {
       runtime: found.record.id,
       cells,
       files,
+      costStatus: runCostStatus,
+      measured: false,
+      cost: costBlock,
+      usage: { ...usage, settled: true },
       ...(outcome?.message ? { message: outcome.message } : {}),
       ...(outcome?.writeBack ? { writeBack: outcome.writeBack } : {}),
     }

@@ -4,7 +4,13 @@
 import * as z from "zod"
 import { ACCESS_VALUES } from "./constants.js"
 import { ColabError } from "./domain/errors.js"
+import { positiveUsdMicros, usdMicros } from "./provider/cost/micros.js"
 import type { AccountConfig } from "./provider/ports.js"
+
+/** A positive USD amount that converts exactly to whole safe integer microdollars. */
+const ExactUsd = z.number().positive().refine((value) => positiveUsdMicros(value) !== undefined, "must convert exactly to whole USD microdollars")
+/** A non-negative USD rate that converts exactly to whole microdollars; zero is allowed only as an explicit override. */
+const ExactRate = z.number().nonnegative().refine((value) => value === 0 || usdMicros(value) !== undefined, "must convert exactly to whole USD microdollars")
 
 /** "32KiB", "1MiB", "2GiB" or a number of bytes. */
 const Bytes = z.union([
@@ -34,7 +40,7 @@ export const AccountSchema = z
     tokenEnv: z.string().regex(/^[A-Z_][A-Z0-9_]*$/, "name an environment variable").optional(),
     impersonate: z.string().email().optional(),
     budget: z
-      .strictObject({ enterpriseUsdDaily: z.number().positive().optional(), runtimeHoursDaily: z.number().positive().optional(), action: z.enum(["warn", "refuse"]).default("warn") })
+      .strictObject({ enterpriseUsdDaily: ExactUsd.optional(), runtimeHoursDaily: z.number().positive().optional(), action: z.enum(["warn", "refuse"]).default("warn") })
       .optional(),
   })
   .refine((account) => account.mode !== "adc" || account.backend === "enterprise", { message: "mode adc is for enterprise accounts only" })
@@ -55,10 +61,10 @@ export const OptionsSchema = z.strictObject({
   maxRuntimeHours: z.number().min(0.5).max(24).default(4),
   enterpriseMachine: z.string().min(1).default("e2-standard-4"),
   jobTimeoutMinutes: z.number().int().min(1).max(1440).default(60),
-  maxJobUsd: z.number().positive().default(5),
-  maxJobUsdCeiling: z.number().positive().default(50),
-  rates: z.record(z.string(), z.number().nonnegative()).optional(),
-  automation: z.enum(["auto", "on", "off"]).default("auto"),
+  maxJobUsd: ExactUsd.default(5),
+  maxJobUsdCeiling: ExactUsd.default(50),
+  rates: z.record(z.string(), ExactRate).optional(),
+  automation: z.enum(["auto", "on", "off"]).default("off"),
   maxOutputBytesPerCell: Bytes.default(1024 * 1024),
   maxRunSeconds: z.number().int().min(60).max(86_400).default(21_600),
   maxUploadBytes: Bytes.default(512 * 1024 ** 2),
@@ -79,7 +85,7 @@ type Parsed = z.output<typeof OptionsSchema>
 export type Options = Omit<Parsed, "accounts"> & { readonly accounts: readonly ResolvedAccount[] }
 export type ResolvedAccount = AccountConfig & { readonly oauthClient?: string; readonly scopes?: readonly string[]; readonly budget?: NonNullable<Parsed["accounts"]>[string]["budget"] }
 
-const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.7", "options": { "access": "ask-changes" } }]`
+const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin", "options": { "access": "ask-changes" } }]`
 
 /** The defaults, with no options at all: one `default` account, backend colab, interactive (design §4). */
 export function loadOptions(raw: unknown): Options {

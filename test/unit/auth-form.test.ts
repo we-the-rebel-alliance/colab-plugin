@@ -10,7 +10,7 @@ const account = (raw: unknown, alias: string) => resolveAccount(loadOptions(raw)
 const field = (form: SignInForm, key: string): FormField => form.find((entry) => entry.key === key)!
 
 describe("the sign-in form (design §4)", () => {
-  it("§15.1 auth — the default consumer account shows both levels and each option lists its exact scope URLs", () => {
+  it("§15.1 auth; the default consumer account shows both levels and each option lists its exact scope URLs", () => {
     const form = signInForm("default", account({}, "default"), undefined)
     const access = field(form, "access")
     expect(access.default).toBe("write")
@@ -25,7 +25,7 @@ describe("the sign-in form (design §4)", () => {
     expect(field(form, "callbackPort").hidden).toBe(true)
   })
 
-  it("§15.1 auth — a read account does not offer write, so the config's access is the fence", () => {
+  it("§15.1 auth; a read account does not offer write, so the config's access is the fence", () => {
     const home = account({ accounts: { home: {} } }, "home")
     const form = signInForm("home", home, undefined)
     const options = field(form, "access").options as readonly FormOption[]
@@ -33,7 +33,7 @@ describe("the sign-in form (design §4)", () => {
     expect(form.some((entry) => entry.key === "confirmWrite")).toBe(false)
   })
 
-  it("§15.1 auth — an Enterprise account shows both levels, the same scopes, and no write acknowledgment", () => {
+  it("§15.1 auth; an Enterprise account shows both levels, the same scopes, and no write acknowledgment", () => {
     const work = account({ accounts: { work: { backend: "enterprise", access: "write", project: "p", region: "us-central1" } } }, "work")
     const form = signInForm("work", work, undefined)
     const options = field(form, "access").options as readonly FormOption[]
@@ -45,7 +45,7 @@ describe("the sign-in form (design §4)", () => {
     expect(String(field(form, "access").description)).toContain("no read-only scope")
   })
 
-  it("§15.1 auth — a configured client hides both client fields and puts no secret in the form", () => {
+  it("§15.1 auth; a configured client hides both client fields and puts no secret in the form", () => {
     const form = signInForm("default", account({}, "default"), { client: { clientId: "123456789012-abc.apps.googleusercontent.com", clientSecret: invented("GOCSPX-", "top-secret") }, source: "plugin" })
     expect(field(form, "clientId").hidden).toBe(true)
     expect(field(form, "clientSecret").hidden).toBe(true)
@@ -53,7 +53,7 @@ describe("the sign-in form (design §4)", () => {
     expect(JSON.stringify(form)).not.toContain(invented("GOCSPX-", "top-secret"))
   })
 
-  it("§15.1 auth — a half-entered client, an unacknowledged write and a redirect without its port are refused before any call", () => {
+  it("§15.1 auth; a half-entered client, an unacknowledged write and a redirect without its port are refused before any call", () => {
     const home = account({ accounts: { home: { access: "write" } } }, "home")
     expect(() => readAnswer({ clientId: "123456789012-abc.apps.googleusercontent.com" }, home)).toThrow(/^AUTH_CLIENT_INVALID: /)
     expect(() => readAnswer({ access: "write", confirmWrite: false }, home)).toThrow(/^AUTH_WRITE_UNCONFIRMED: Write access was chosen without the acknowledgment/)
@@ -67,7 +67,7 @@ describe("the sign-in form (design §4)", () => {
     expect(signInRedirect(answered.redirect, { callbackPort: 8080 })).toMatchObject({ uri: "https://host.example/oauth/return", port: 8080 })
   })
 
-  it("§15.1 auth — an answer's client and level are read, and the host's redirect wins over its option", () => {
+  it("§15.1 auth; an answer's client and level are read, and the host's redirect wins over its option", () => {
     const home = account({ accounts: { home: { access: "write" } } }, "home")
     const answer = readAnswer(
       {

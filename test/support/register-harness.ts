@@ -1,5 +1,5 @@
 /**
- * A synthetic OpenCode 2.6.4 context for the register's grant tests: agents, tools, sessions and the one RPC
+ * A synthetic OpenCode 2.6.7 context for the register's grant tests: agents, tools, sessions and the one RPC
  * registration, with a fake RPC core that resolves a call to the handler the register installed.
  *
  * It follows the host where the contract depends on it: agent rules are the agent's own followed by the session's, and
@@ -34,21 +34,39 @@ interface Registration {
   readonly handlers: Readonly<Record<string, (input: unknown, call: { readonly signal: AbortSignal; error: DeclaredFailure["data"] extends never ? never : (type: string, message: string, data: { readonly code: string; readonly next: string }) => unknown }) => Promise<unknown>>>
 }
 
+export interface HarnessAsk {
+  readonly action: string
+  readonly resources: readonly string[]
+  readonly metadata?: Readonly<Record<string, unknown>>
+  readonly save?: readonly string[] | boolean
+}
+
 export interface GrantHarness {
   readonly ctx: RegisterContext
   /** Call one registered RPC method; a refusal is raised as the declared failure the register answered. */
   readonly call: (method: string, envelope: unknown) => Promise<unknown>
   /** Every ask the register made, as `action` and `resources`. */
   readonly asks: readonly { readonly action: string; readonly resources: readonly string[] }[]
+  /** Every ask the register made, with its metadata and save field. */
+  readonly requests: readonly HarnessAsk[]
   readonly dispose: () => Promise<void>
 }
 
 const ALLOW: PermissionRule = { action: "*", resource: "*", effect: "allow" }
 
-export function grantHarness(options: { readonly access?: string; readonly accounts?: Readonly<Record<string, unknown>>; readonly sessionRules?: readonly PermissionRule[] } = {}): GrantHarness {
+export function grantHarness(
+  options: {
+    readonly access?: string
+    readonly accounts?: Readonly<Record<string, unknown>>
+    readonly sessionRules?: readonly PermissionRule[]
+    /** A test's real answer to an ask: throw to decline, resolve to approve. */
+    readonly decide?: (input: HarnessAsk) => void | Promise<void>
+  } = {},
+): GrantHarness {
   const registration: { current?: Registration } = {}
   let disposed = false
   const asks: { action: string; resources: readonly string[] }[] = []
+  const requests: HarnessAsk[] = []
   const session = { agent: "build", permissions: [...(options.sessionRules ?? [])] }
   const agent = { id: "build", permissions: [ALLOW] as PermissionRule[] }
 
@@ -73,8 +91,8 @@ export function grantHarness(options: { readonly access?: string; readonly accou
       },
     },
     tool: {
-      async transform(callback: (editor: { namespace(value: unknown): void; add(tool: unknown): void }) => void) {
-        callback({ namespace: () => undefined, add: () => undefined })
+      async transform(callback: (editor: { namespace(value: unknown): void; add(tool: unknown): void; list(): unknown[]; update(): void }) => void) {
+        callback({ namespace: () => undefined, add: () => undefined, list: () => [], update: () => undefined })
         return { dispose: async () => undefined }
       },
     },
@@ -85,8 +103,10 @@ export function grantHarness(options: { readonly access?: string; readonly accou
       },
     },
     permission: {
-      async assert(input: { readonly action: string; readonly resources: readonly string[] }) {
+      async assert(input: HarnessAsk) {
         asks.push({ action: input.action, resources: input.resources })
+        requests.push(input)
+        if (options.decide !== undefined) await options.decide(input)
       },
       async hook() {
         return { dispose: async () => undefined }
@@ -109,6 +129,7 @@ export function grantHarness(options: { readonly access?: string; readonly accou
   return {
     ctx,
     asks,
+    requests,
     async call(method, envelope) {
       if (disposed || registration.current === undefined) throw new Error("the fake core holds no registration")
       const handler = registration.current.handlers[method]

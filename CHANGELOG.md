@@ -1,9 +1,53 @@
 # Changelog
 
-## Unreleased
+## 0.0.0-beta (2026-12-27)
 
-- **Pending changes:** move the `plugin-contract` pin from `v0.10.0` to `v0.0.0-beta`, commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570`, and widen the pin's tag assertion so a prerelease suffix is accepted.
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
+
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7.
+
+- **Beta baseline 2.6.7:** targets OpenCode `2.6.7` (`@opencode/client`, `@opencode/plugin` and `@opencode/sdk` pinned
+  to `2.6.7`). An untested OpenCode release starts and reports untested status instead of being refused, and only a
+  missing required host API is refused.
+- **Manifest v2:** `capabilities.version` is 2 and the package version is `0.0.0-beta`.
+- **Paid compute on stock OpenCode:** paid consumer `runtime.create` and `run` ask freshly on stock OpenCode with the contract's
+  unknown-price bound (`runtime-hours` or `seconds`), never `usd_micros: 0`, and then dispatch. A hosted or
+  signed-grant path stays strictly USD-bounded and refuses without an enforceable USD ceiling, and every configured
+  option ceiling still refuses over-limit work.
+- **Previews, release and schedules:** direct run, job and schedule previews show code cells up to 200 lines total
+  with hidden-line counts and scan all lines for `shell`, `install`, `network` and `delete` flags. When `automation` is
+  `off` (the default), `runtime.create` omits `lease` and `limit` and states that nothing releases the runtime
+  automatically. A schedule's confirmation question carries the estimated total for all its runs, or says that the total is
+  unknown when they cannot be counted; update and resume use the monthly estimate.
+- **Metering:** mark the bundled Enterprise estimate table as explicitly unverified with no fabricated
+  source URL or retrieval date; forbid retry advice on post-dispatch `KERNEL_DIED`, cancelled create, uncertain job
+  create and failed schedule reconciliation; keep a durable schedule create reservation with no-retry guidance; pass the
+  account region into commit repricing; and guard every registered description and namespace against length or newline
+  overflow. Remove an unused test binding and clean punctuation and contractions from prose and generated output.
+- **Operations, plans and cleanup:** declare explicit operations for `probe` and all eight pass-through `mcp:` methods, separate the
+  `write` and `delete` operation sets, and add `drive.files.generateIds` to `plan_write` and `write`. Make
+  `/colab-cleanup` report only (it releases nothing), and default `automation` to `off` so no background loop releases
+  runtimes without an explicit choice. Replace the plugin-owned grant get-then-set store with a host-injected trusted
+  journal; with no journal a grant-bearing call is refused before dispatch. Bind `plan_download` and its commit to the
+  source revision and the exact existing target bytes, and make `plan_upload` verify and write the same bytes it
+  hashed. Add real-decline and grant-replay dispatch-count tests, and pack the exact prebuilt `dist/` unchanged.
+  Bind a missing GCS plan so it never writes a newly present object, re-read Drive metadata after download and bind
+  both revision and bytes, release only cleanup runtimes the preview named, and bind upload file or folder kind.
+- **Source classification:** declare `category: "work"` for both sources and mark `colab.runtimes` `private: true`, so
+  both the run feed and runtime snapshot are personal to the account. Both declare the `bus` signal, backed by the
+  existing `changed` emitter for their capability areas.
+- **Truthful action metadata:** add titles, descriptions, `reversible: false` and combined `effects` to all nine
+  actions, and title every rendered form field. `colab.write` and `colab.run` spend; `colab.delete` and
+  `colab.cleanup` are irreversible; `colab.edit`, `colab.cancel`, `colab.upload`, `colab.download` and `colab.pause` are
+  local. Uploading a file and pausing a schedule were previously labelled notify and spend; neither reaches a person or
+  spends money. No action claims an undo action it does not have.
+- **Skills, screens and docs:** skills describe the plan and commit pairs, effects, personal sources, account aliases
+  and host-owned sign-in truthfully; the presentation sidecar stays v1 and neutral; generated docs, installation copy
+  and the CI host pin follow the new host and version.
+- **Tests:** add a synthetic MCP account and notebook runtime test for the `colab-work` alias server name, upload,
+  run, cancel and wrong-account refusal, plus changed-target refusal for upload, run and cancel plans, and manifest v2
+  classification and action-effect assertions. Local checks use the shared resource guard and the isolated fake
+  runtime; no provider, real runtime, credential or `opencode` invocation is used.
 
 ## 0.0.7 (2026-12-20)
 
@@ -50,7 +94,7 @@ changes, and no behaviour change other than the specific error codes named below
 - **Dead docs and dead code:** every comment that pointed at `docs/auth.md`, `docs/errors.md` or `docs/v1-design.md`,
   all deleted in the v0 rebuild, now stands on its own. Removed, all unreferenced by a scan of `src/`, `test/` and
   `scripts/`: the unused `STATUS_COMMAND`, `SUPPORTED_HOST` and `TESTED_HOSTS` constants (the manifest's
-  `capabilities.plugin.host` is the one host authority `assertHost` reads), `COLAB_DISCOVERY_REVISION` (the revision
+  `capabilities.plugin.host` is the host declaration `assertHost` reads), `COLAB_DISCOVERY_REVISION` (the revision
   stays in the `discovery.ts` module comment), `integrationIDFor`, `machineRows`, `outputsHash`, `PROBE_CONFIG_DIR`,
   `PINNED_DISCOVERY_REVISION`, `PROXY_TOKEN_HEADER`, `GCLOUD_GCE_FILE`, `absolutePath`, `ENTERPRISE_NARROW_SCOPES` and
   the `Scope` type, the two unused `insideProject` helpers, the unused

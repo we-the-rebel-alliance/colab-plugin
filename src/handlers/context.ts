@@ -6,7 +6,8 @@ import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/r
 import { ColabError } from "../domain/errors.js"
 import { resolveAccount, type ResolvedAccount } from "../options.js"
 import type { Deps } from "../provider/index.js"
-import type { HandlerContext, ToolCall } from "../provider/types.js"
+import type { HandlerContext, PlanExpectation, ToolCall } from "../provider/types.js"
+import type { SpendAuthority } from "../provider/cost/metering.js"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 
 /** The provider's account for a contract alias. The register has already resolved the alias. */
@@ -28,13 +29,16 @@ export function assertWritable(account: Pick<ResolvedAccount, "alias" | "access"
 }
 
 /** The provider's handler context for one call. Permission and operation assertions are the register's. */
-export function providerContext(deps: Deps, account: ResolvedAccount, call: MethodCall): HandlerContext {
+export function providerContext(deps: Deps, account: ResolvedAccount, call: MethodCall, spendAuthority?: SpendAuthority): HandlerContext {
+  const expected = (call as MethodCall & { readonly planExpectation?: PlanExpectation }).planExpectation
   return {
     call: { sessionID: call.sessionID, agent: call.agent, messageID: call.messageID, id: call.id, signal: call.signal } satisfies ToolCall,
     deps,
     account,
+    spendAuthority: spendAuthority ?? "plugin-local",
     async providerRead() {
       call.signal.throwIfAborted()
     },
+    ...(expected === undefined ? {} : { expected }),
   }
 }

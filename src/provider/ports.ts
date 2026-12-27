@@ -1,5 +1,5 @@
 /**
- * The ports: every boundary a package builds against, so packages A–G build in parallel without editing each other's
+ * The ports: every boundary a package builds against, so packages A-G build in parallel without editing each other's
  * files. Types only. Each port has a fake in test/fakes/, and the tools receive all of them through `Deps`
  * (src/provider/index.ts), never by importing another package's module.
  *
@@ -386,6 +386,12 @@ export interface RuntimeRecord {
   readonly calibration?: Calibration
   readonly tainted?: Taint
   readonly releasedAt?: string
+  /** The subscription tier read when the runtime was created; absent legacy records are treated as unverified. */
+  readonly tier?: SubscriptionTier
+  /** The create LRO's name, when the create answered before it finished. */
+  readonly operation?: string
+  /** Set when a create was dispatched and its outcome could not be confirmed; the reservation stays in place. */
+  readonly uncertain?: { readonly code: ErrorCode; readonly at: string }
 }
 
 /** One run or Enterprise job. Never cell text. */
@@ -411,12 +417,33 @@ export interface RunRecord {
    */
   readonly session?: string
   /**
-   * An Enterprise job's USD estimate at commit, from the dated price table (package E), so the daily budget and
-   * `cost.enterprise.jobsToday` are complete; never a consumer figure.
+   * An Enterprise job's USD estimate at commit, from the unverified bundled price table (package E), so the daily budget and
+   * `cost.enterprise.jobsToday` are complete; never a consumer figure. This is an estimate, not a bill.
    */
   readonly estimatedUsd?: number
+  /** The same estimate as exact whole microdollars. */
+  readonly estimatedUsdMicros?: number
+  /** The unverified list-price provenance of `estimatedUsd`. */
+  readonly pricesSource?: string
+  readonly pricesAsOf?: string
+  /** Whether the record's cost is free, an unsettled estimate, or uncertain after dispatch. */
+  readonly costStatus?: "free" | "estimate-unsettled" | "uncertain"
+  /** Provider-reported elapsed seconds when the job finished (still a list-price estimate, not a bill). */
+  readonly measuredSeconds?: number
   /** For the colab.runs title: plugin words only, never notebook text. */
   readonly summary?: string
+}
+
+/** A schedule create reserved before dispatch, so a lost answer stays reconcilable across a restart. */
+export interface ScheduleReservation {
+  readonly token: string
+  readonly account: string
+  readonly displayName: string
+  readonly createdAt: string
+  readonly state: "pending" | "created" | "failed" | "uncertain"
+  readonly schedule?: string
+  readonly resolvedAt?: string
+  readonly errorCode?: ErrorCode
 }
 
 export interface LedgerEvent {
@@ -429,8 +456,9 @@ export interface LedgerEvent {
 }
 
 /**
- * `$XDG_STATE_HOME/colab/ledger/`: one JSON file per runtime and per run, written copy-on-write (temp, then
- * rename), plus `events.jsonl`, under a cross-process lock, pruned after `ledgerDays` (src/provider/ledger/store.ts).
+ * `$XDG_STATE_HOME/colab/ledger/`: one JSON file per runtime, run and schedule reservation, written copy-on-write
+ * (temp, then rename), plus `events.jsonl`, under a cross-process lock, pruned after `ledgerDays`
+ * (src/provider/ledger/store.ts).
  */
 export interface Ledger {
   putRuntime(record: RuntimeRecord): Promise<void>
@@ -441,6 +469,9 @@ export interface Ledger {
   putRun(record: RunRecord): Promise<void>
   getRun(runId: string): Promise<RunRecord | undefined>
   listRuns(filter?: { readonly account?: string; readonly since?: string; readonly state?: RunRecord["state"] }): Promise<readonly RunRecord[]>
+  putScheduleReservation(record: ScheduleReservation): Promise<void>
+  getScheduleReservation(token: string): Promise<ScheduleReservation | undefined>
+  listScheduleReservations(filter?: { readonly account?: string }): Promise<readonly ScheduleReservation[]>
   append(event: Omit<LedgerEvent, "seq" | "at">): Promise<LedgerEvent>
   /** Events after `seq`, oldest first; `expired` when `seq` is older than the oldest kept event. */
   eventsSince(seq: number, limit: number): Promise<{ readonly events: readonly LedgerEvent[]; readonly expired: boolean; readonly oldest: number }>
@@ -487,10 +518,21 @@ export type ProviderRead = (operation: Operation) => Promise<void>
  * `storageObjectsGet`, `jobOperationsList`), so a person's deny rule fences them (design §10). `operations.cancel` is a
  * change, already asserted by colab_cancel's own action.
  */
+export interface DownloadExpectation {
+  readonly sourceRev: string
+  readonly sourceSha256?: string
+  readonly targetSha256: string | null
+}
+
 export interface EnterpriseRuns {
   execution(account: string, input: { readonly job: string; readonly wait?: number; readonly cell?: string; readonly full?: boolean }, signal: AbortSignal, read: ProviderRead): Promise<Readonly<Record<string, unknown>>>
   cancel(account: string, job: string, signal: AbortSignal, read: ProviderRead): Promise<Readonly<Record<string, unknown>>>
-  downloadGcs(account: string, input: { readonly gcs: string; readonly to?: string; readonly overwrite?: boolean }, signal: AbortSignal, read: ProviderRead): Promise<Readonly<Record<string, unknown>>>
+  downloadGcs(
+    account: string,
+    input: { readonly gcs: string; readonly to?: string; readonly overwrite?: boolean; readonly expected?: DownloadExpectation },
+    signal: AbortSignal,
+    read: ProviderRead,
+  ): Promise<Readonly<Record<string, unknown>>>
 }
 
 /**
@@ -500,7 +542,7 @@ export interface EnterpriseRuns {
 export interface Budget {
   check(
     account: string,
-    input: { readonly action: "runtime.create" | "job.create" | "schedule.create" | "schedule.resume"; readonly usd?: number; readonly runtimeHours?: number },
+    input: { readonly action: "runtime.create" | "job.create" | "schedule.create" | "schedule.update" | "schedule.resume"; readonly usd?: number; readonly runtimeHours?: number },
     signal: AbortSignal,
   ): Promise<{
     readonly verdict: "ok" | "warn" | "refuse"
@@ -512,13 +554,14 @@ export interface Budget {
 }
 
 /**
- * Package E: the dated Enterprise price table, so D (`colab_specs`, `colab_runtimes`) and F (the cost block) show
+ * Package E: the unverified bundled Enterprise price table, so D (`colab_specs`, `colab_runtimes`) and F (the cost block) show
  * $/h without importing E. `undefined` means not priced: the caller answers ESTIMATE_UNKNOWN or shows no figure.
  * `region` is the table's region; a price for another region is undefined unless the table or `rates` holds it.
  */
 export interface Prices {
   readonly asOf: string
   readonly source: string
+  readonly verified: boolean
   readonly region: string
   usdPerHour(input: { readonly machine: string; readonly accelerator?: string; readonly acceleratorCount?: number; readonly diskGb?: number; readonly region?: string }): number | undefined
 }
@@ -529,7 +572,12 @@ export interface Prices {
  * The destination's path rules are package D's; the contract's method action is the one permission gate.
  */
 export interface DriveSync {
-  pull(account: string, input: { readonly drive: string; readonly to?: string; readonly overwrite?: boolean }, signal: AbortSignal, read: ProviderRead): Promise<Readonly<Record<string, unknown>>>
+  pull(
+    account: string,
+    input: { readonly drive: string; readonly to?: string; readonly overwrite?: boolean; readonly expected?: DownloadExpectation },
+    signal: AbortSignal,
+    read: ProviderRead,
+  ): Promise<Readonly<Record<string, unknown>>>
 }
 
 /**

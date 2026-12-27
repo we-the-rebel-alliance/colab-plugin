@@ -226,7 +226,7 @@ export async function createFakeJupyter(options: FakeJupyterOptions = {}): Promi
   }
 
   /**
-   * What the probe snippet would print, computed from this fake's filesystem, mounts and per-kernel globals — including
+   * What the probe snippet would print, computed from this fake's filesystem, mounts and per-kernel globals; including
    * a restart, which clears them and resets the execution count the way ipykernel does (review M1).
    */
   const baselines = new Map<string, FakeBaseline>()

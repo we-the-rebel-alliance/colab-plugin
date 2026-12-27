@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/colab-plugin",
-  "version": "0.0.7",
+  "version": "0.0.0-beta",
   "private": true,
   "description": "OpenCode plugin for Google Colab: local notebooks, runtimes, execution and Colab Enterprise jobs and schedules",
   "keywords": [
@@ -49,11 +49,11 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
-    "@opencode/client": "2.6.4",
-    "@opencode/plugin": "2.6.4",
-    "@opencode/sdk": "2.6.4",
+    "@opencode/client": "2.6.7",
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",
@@ -64,7 +64,7 @@
     "cross-spawn": "7.1.2"
   },
   "capabilities": {
-    "version": 1,
+    "version": 2,
     "plugin": {
       "name": "colab",
       "title": "Colab",
@@ -89,11 +89,8 @@
         }
       ],
       "host": {
-        "opencode": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4",
-          "2.5.1"
-        ]
+        "opencode": "2.6.7",
+        "tested": []
       }
     },
     "accounts": {
@@ -287,7 +284,7 @@
         },
         "maxRuntimeHours": {
           "title": "Runtime lifetime hours",
-          "description": "The longest a runtime may live before cleanup releases it, from 0.5 to 24 hours (default 4).",
+          "description": "The runtime lease and the longest a runtime may live before cleanup releases it, from 0.5 to 24 hours (default 4). It is not a USD price or a provider-enforced hard stop, so it does not make paid consumer compute billable in dollars.",
           "default": 4,
           "type": "number",
           "minimum": 0.5,
@@ -310,21 +307,21 @@
         },
         "maxJobUsd": {
           "title": "Job budget USD",
-          "description": "The default per-job cost ceiling in USD (default 5). A plan may raise it up to maxJobUsdCeiling.",
+          "description": "The default per-job list-price estimate cap in USD (default 5). A plan may raise it up to maxJobUsdCeiling. Amounts must convert exactly to whole USD microdollars; the bundled table has unverified provenance and the estimate is not an actual Google bill.",
           "default": 5,
           "type": "number",
           "exclusiveMinimum": 0
         },
         "maxJobUsdCeiling": {
           "title": "Hard job budget USD",
-          "description": "The hard per-job cost ceiling in USD (default 50). A plan's maxUsd may not exceed it.",
+          "description": "The hard per-job estimate ceiling in USD (default 50). A plan's maxUsd may not exceed it; the commit revalidates against the current ceiling before dispatch. Amounts must convert exactly to whole USD microdollars; the bundled table remains unverified.",
           "default": 50,
           "type": "number",
           "exclusiveMinimum": 0
         },
         "rates": {
           "title": "Price overrides",
-          "description": "USD-per-hour overrides by machine name, accelerator type or short name, and disk (per GiB-hour). Outside the price table's region every component must be given; inside it an override replaces the table's rate.",
+          "description": "USD-per-hour overrides by machine name, accelerator type or short name, and disk (per GiB-hour). Outside the bundled table's assumed region every component must be given; inside it an override replaces the table's rate. The table has unverified provenance and gives list-price estimates only; positive rates must convert exactly to whole USD microdollars.",
           "type": "object",
           "propertyNames": {
             "type": "string"
@@ -336,8 +333,8 @@
         },
         "automation": {
           "title": "Automation",
-          "description": "Whether the plugin runs its background idle-release loop: auto when it owns the lock and access is all, on whenever it owns the lock, off never (default auto).",
-          "default": "auto",
+          "description": "Whether the plugin runs its background idle-release loop: off never (default off), auto when it owns the lock and access is all, on whenever it owns the lock. Setting auto or on is an explicit choice to release idle runtimes.",
+          "default": "off",
           "type": "string",
           "enum": [
             "auto",
@@ -468,7 +465,7 @@
         },
         "allowUntestedHost": {
           "title": "Allow untested host",
-          "description": "Allow the plugin to load on an OpenCode version outside >=2.4.5 <2.6.0 (off by default).",
+          "description": "Accepted for configuration compatibility; an untested OpenCode release starts and reports untested status, and only a missing required host API is refused.",
           "default": false,
           "type": "boolean"
         }
@@ -486,7 +483,10 @@
       },
       "probe": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "colab.probe"
+        ]
       },
       "usage": {
         "class": "read",
@@ -607,7 +607,8 @@
           "drive.files.get",
           "drive.revisions.list",
           "storage.objects.list",
-          "aiplatform.projects.locations.notebookRuntimes.get"
+          "aiplatform.projects.locations.notebookRuntimes.get",
+          "drive.files.generateIds"
         ]
       },
       "plan_delete": {
@@ -635,35 +636,59 @@
       },
       "mcp:colab_enterprise_get_notebook_runtime": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.notebookRuntimes.get"
+        ]
       },
       "mcp:colab_enterprise_list_notebook_runtime_templates": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.notebookRuntimeTemplates.list"
+        ]
       },
       "mcp:colab_enterprise_list_notebook_runtimes": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.notebookRuntimes.list"
+        ]
       },
       "mcp:get_notebook_execution_schedule": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.schedules.get"
+        ]
       },
       "mcp:get_operation": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.operations.get"
+        ]
       },
       "mcp:list_notebook_execution_schedules": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.schedules.list"
+        ]
       },
       "mcp:notebook_execution_get_job": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.notebookExecutionJobs.get"
+        ]
       },
       "mcp:notebook_execution_list_jobs": {
         "class": "read",
-        "accounts": "optional"
+        "accounts": "optional",
+        "operations": [
+          "aiplatform.projects.locations.notebookExecutionJobs.list"
+        ]
       },
       "plan_edit": {
         "class": "read",
@@ -695,6 +720,7 @@
       },
       "run": {
         "class": "write",
+        "effect": "ask",
         "accounts": "optional",
         "operations": [
           "jupyter.kernels.execute",
@@ -760,7 +786,8 @@
           "drive.files.get",
           "storage.objects.get"
         ],
-        "commits": "plan_download"
+        "commits": "plan_download",
+        "effect": "ask"
       },
       "plan_pause": {
         "class": "read",
@@ -781,20 +808,18 @@
       },
       "write": {
         "class": "write",
+        "effect": "ask",
         "accounts": "optional",
         "operations": [
           "colaboratory.runtimes.create",
-          "colaboratory.runtimes.delete",
           "aiplatform.projects.locations.notebookRuntimes.stop",
-          "aiplatform.projects.locations.notebookRuntimes.delete",
           "aiplatform.projects.locations.notebookExecutionJobs.create",
-          "aiplatform.projects.locations.notebookExecutionJobs.delete",
           "aiplatform.projects.locations.schedules.create",
           "aiplatform.projects.locations.schedules.patch",
           "aiplatform.projects.locations.schedules.resume",
-          "aiplatform.projects.locations.schedules.delete",
           "drive.files.create",
           "drive.files.update",
+          "drive.files.generateIds",
           "drive.revisions.update"
         ],
         "commits": "plan_write"
@@ -803,21 +828,14 @@
         "class": "delete",
         "accounts": "optional",
         "operations": [
-          "colaboratory.runtimes.create",
           "colaboratory.runtimes.delete",
-          "aiplatform.projects.locations.notebookRuntimes.stop",
           "aiplatform.projects.locations.notebookRuntimes.delete",
-          "aiplatform.projects.locations.notebookExecutionJobs.create",
           "aiplatform.projects.locations.notebookExecutionJobs.delete",
-          "aiplatform.projects.locations.schedules.create",
-          "aiplatform.projects.locations.schedules.patch",
-          "aiplatform.projects.locations.schedules.resume",
           "aiplatform.projects.locations.schedules.delete",
-          "drive.files.create",
-          "drive.files.update",
-          "drive.revisions.update"
+          "drive.files.update"
         ],
-        "commits": "plan_delete"
+        "commits": "plan_delete",
+        "effect": "ask"
       },
       "plan_cleanup": {
         "class": "read",
@@ -838,7 +856,8 @@
           "jupyter.contents.list",
           "colaboratory.runtimes.get"
         ],
-        "commits": "plan_cleanup"
+        "commits": "plan_cleanup",
+        "effect": "ask"
       }
     },
     "sources": [
@@ -864,7 +883,8 @@
         "cost": {
           "class": "free"
         },
-        "maxBytes": 131072
+        "maxBytes": 131072,
+        "category": "work"
       },
       {
         "id": "colab.runtimes",
@@ -882,16 +902,20 @@
           "colaboratory.runtimes.list",
           "aiplatform.projects.locations.notebookRuntimes.list"
         ],
+        "signals": [
+          "bus"
+        ],
         "cost": {
           "class": "free"
         },
-        "maxBytes": 65536
+        "maxBytes": 65536,
+        "category": "work",
+        "private": true
       }
     ],
     "actions": [
       {
         "id": "colab.write",
-        "effect": "spend",
         "preview": "plan_write",
         "commit": "write",
         "input": {
@@ -1443,11 +1467,22 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Write Colab and Drive changes",
+        "description": "Create or stop runtimes, create or update Enterprise jobs and schedules, and create or update Drive notebooks.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runs",
+            "colab.runtimes"
+          ]
         }
       },
       {
         "id": "colab.delete",
-        "effect": "irreversible",
         "preview": "plan_delete",
         "commit": "delete",
         "input": {
@@ -1599,11 +1634,22 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Delete Colab and Drive resources",
+        "description": "Release runtimes, delete Enterprise jobs and schedules, or move a Drive file to the trash.",
+        "reversible": false,
+        "effects": [
+          "irreversible"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runs",
+            "colab.runtimes"
+          ]
         }
       },
       {
         "id": "colab.edit",
-        "effect": "local",
         "preview": "plan_edit",
         "commit": "edit",
         "input": {
@@ -2015,11 +2061,16 @@
         "output": {
           "type": "object",
           "additionalProperties": true
-        }
+        },
+        "title": "Edit a local notebook",
+        "description": "Apply atomic cell and metadata changes to a local nbformat 4 notebook.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ]
       },
       {
         "id": "colab.run",
-        "effect": "spend",
         "preview": "plan_run",
         "commit": "run",
         "input": {
@@ -2152,11 +2203,29 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Run notebook code",
+        "description": "Execute code or selected cells on a Colab runtime the plugin created, spending runtime compute.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runs"
+          ],
+          "events": [
+            {
+              "kind": "x-colab/run",
+              "input": {
+                "runtime": "ids.runtime"
+              }
+            }
+          ]
         }
       },
       {
         "id": "colab.cancel",
-        "effect": "local",
         "preview": "plan_cancel",
         "commit": "cancel",
         "input": {
@@ -2184,11 +2253,29 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Cancel a run or job",
+        "description": "Interrupt or restart a running kernel, or request cancellation of a Colab Enterprise job.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runs"
+          ],
+          "events": [
+            {
+              "kind": "x-colab/run",
+              "input": {
+                "runId": "ids.runId"
+              }
+            }
+          ]
         }
       },
       {
         "id": "colab.upload",
-        "effect": "notify",
         "preview": "plan_upload",
         "commit": "upload",
         "input": {
@@ -2223,11 +2310,29 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Upload files to a runtime",
+        "description": "Copy a workspace file or folder to a runtime the plugin created after screening for secrets.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runs"
+          ],
+          "events": [
+            {
+              "kind": "x-colab/run",
+              "input": {
+                "runtime": "ids.runtime"
+              }
+            }
+          ]
         }
       },
       {
         "id": "colab.download",
-        "effect": "local",
         "preview": "plan_download",
         "commit": "download",
         "input": {
@@ -2273,11 +2378,29 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Download a runtime file",
+        "description": "Copy a runtime file, Drive notebook or Cloud Storage object into the workspace.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runs"
+          ],
+          "events": [
+            {
+              "kind": "x-colab/run",
+              "input": {
+                "runtime": "ids.runtime"
+              }
+            }
+          ]
         }
       },
       {
         "id": "colab.pause",
-        "effect": "spend",
         "preview": "plan_pause",
         "commit": "pause",
         "input": {
@@ -2298,11 +2421,16 @@
         "output": {
           "type": "object",
           "additionalProperties": true
-        }
+        },
+        "title": "Pause an Enterprise schedule",
+        "description": "Pause a Colab Enterprise schedule so it starts no further runs.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ]
       },
       {
         "id": "colab.cleanup",
-        "effect": "irreversible",
         "preview": "plan_cleanup",
         "commit": "cleanup",
         "input": {
@@ -2313,6 +2441,17 @@
         "output": {
           "type": "object",
           "additionalProperties": true
+        },
+        "title": "Release idle runtimes",
+        "description": "Release the plugin's idle or tainted Colab runtimes that cost money.",
+        "reversible": false,
+        "effects": [
+          "irreversible"
+        ],
+        "appliesTo": {
+          "sources": [
+            "colab.runtimes"
+          ]
         }
       }
     ],

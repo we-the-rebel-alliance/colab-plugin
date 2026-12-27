@@ -8,6 +8,7 @@ import { COMMIT_INPUT, refusal, RegisterError, type MethodHandler } from "@we-th
 import { type Backend, COMMIT_METHOD, PLAN_ACTIONS, PLAN_ACTION_NAMES, type PlanAction, type PlanCategory, REFUSED_PLAN_ACTIONS } from "../domain/actions.js"
 import { PLAN_PARAMS } from "../domain/contract.js"
 import { ColabError, ERRORS, type ErrorCode } from "../domain/errors.js"
+import { NO_AUTO_RELEASE_NOTE, previewCostBound, type SpendAuthority } from "../provider/cost/metering.js"
 import type { Deps } from "../provider/index.js"
 import * as enterprise from "../provider/enterprise/index.js"
 import * as execution from "../provider/execution/index.js"
@@ -53,7 +54,14 @@ interface Planned {
   readonly payload: Readonly<Record<string, unknown>>
   readonly fingerprint: Readonly<Record<string, unknown>>
   readonly operation: string
+  /** The spend bound the preview answered, carried to the commit answer. */
+  readonly spend?: Readonly<Record<string, unknown>>
 }
+
+const costOfResult = (result: unknown): Readonly<Record<string, unknown>> | undefined =>
+  typeof result === "object" && result !== null && "cost" in result && typeof (result as { cost?: unknown }).cost === "object" && (result as { cost?: unknown }).cost !== null
+    ? ((result as { cost: Readonly<Record<string, unknown>> }).cost)
+    : undefined
 
 const isPlanAction = (action: string): action is PlanAction => Object.hasOwn(PLAN_ACTIONS, action)
 
@@ -80,26 +88,77 @@ function paramsFor(action: PlanAction, raw: unknown): unknown {
   throw new RegisterError(refusal("INPUT_INVALID", `${action}'s params are invalid: ${problems}`, "Pass the params the action's schema describes."))
 }
 
+const clampChange = (text: string, max = 500) => (text.length <= max ? text : `${text.slice(0, max - 3)}...`)
+
+function notebookChangeLines(lead: string, notebook: unknown): string[] {
+  const nb = typeof notebook === "object" && notebook !== null ? (notebook as Record<string, unknown>) : undefined
+  const moreLines = typeof nb?.["moreLines"] === "number" ? (nb["moreLines"] as number) : 0
+  const flaggedLines = Array.isArray(nb?.["flaggedLines"]) ? (nb["flaggedLines"] as { line: number; flags: string[]; text: string }[]) : []
+  const distinctFlags = [...new Set(flaggedLines.flatMap((entry) => entry.flags))]
+  const details: string[] = []
+  if (moreLines > 0) details.push(`${moreLines} more line${moreLines === 1 ? "" : "s"} not shown`)
+  if (distinctFlags.length > 0) details.push(`flags: ${distinctFlags.join(", ")}`)
+  const first = clampChange(details.length > 0 ? `${lead} (${details.join("; ")}).` : `${lead}.`)
+  const out = [first]
+  const codeCells = Array.isArray(nb?.["codeCells"]) ? (nb["codeCells"] as { lines?: string[] }[]) : []
+  const codeText = codeCells
+    .flatMap((cell) => (Array.isArray(cell.lines) ? cell.lines : []))
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .filter(Boolean)
+    .join(" | ")
+  if (codeText) out.push(clampChange(`Code: ${codeText}`))
+  if (flaggedLines.length > 0) {
+    const flaggedText = flaggedLines
+      .slice(0, 6)
+      .map((entry) => `L${entry.line}[${entry.flags.join("/")}] ${entry.text}`)
+      .join("; ")
+    const extra = flaggedLines.length > 6 ? " (and more)" : ""
+    out.push(clampChange(`Flagged: ${flaggedText}${extra}`))
+  }
+  return out
+}
+
 /** What the preview changes, in one line per visible effect. */
 function changesOf(action: PlanAction, preview: Readonly<Record<string, unknown>>): string[] {
   const at = (key: string) => (typeof preview[key] === "string" ? (preview[key] as string) : undefined)
+  const cost = typeof preview["cost"] === "object" && preview["cost"] !== null ? (preview["cost"] as Record<string, unknown>) : undefined
   switch (action) {
     case "runtime.create":
-      return [`Create a ${at("spec") ?? "Colab"} runtime.`]
+      return preview["autoRelease"] === false
+        ? [`Create a ${at("spec") ?? "Colab"} runtime. ${NO_AUTO_RELEASE_NOTE}`]
+        : [`Create a ${at("spec") ?? "Colab"} runtime.`]
     case "runtime.delete":
       return [`Release runtime ${at("runtime") ?? "the planned runtime"}; files outside keep and memory are lost.`]
     case "runtime.stop":
       return [`Stop runtime ${at("runtime") ?? "the planned runtime"}; kernel state is lost and the disk is kept.`]
     case "job.create":
-      return [`Create an Enterprise job${at("displayName") ? ` named ${at("displayName")}` : ""}.`]
+      return notebookChangeLines(`Create an Enterprise job${at("displayName") ? ` named ${at("displayName")}` : ""}`, preview["notebook"])
     case "job.delete":
       return [`Delete job ${at("job") ?? "the planned job"}.`]
-    case "schedule.create":
-      return [`Create schedule${at("displayName") ? ` ${at("displayName")}` : ""} with cron ${at("cron") ?? "the planned cron"}.`]
-    case "schedule.update":
-      return [`Update schedule ${at("schedule") ?? "the planned schedule"}.`]
-    case "schedule.resume":
-      return [`Resume schedule ${at("schedule") ?? "the planned schedule"}.`]
+    case "schedule.create": {
+      const totalUsd = typeof cost?.["totalUsd"] === "number" ? (cost["totalUsd"] as number) : undefined
+      const totalRuns = typeof cost?.["totalRuns"] === "number" ? (cost["totalRuns"] as number) : undefined
+      const priceNote =
+        totalUsd !== undefined && totalRuns !== undefined
+          ? `; estimated total $${totalUsd.toFixed(2)} for ${totalRuns} runs`
+          : "; total cost unknown"
+      return notebookChangeLines(
+        `Create schedule${at("displayName") ? ` ${at("displayName")}` : ""} with cron ${at("cron") ?? "the planned cron"}${priceNote}`,
+        preview["notebook"],
+      )
+    }
+    case "schedule.update": {
+      const perMonth = typeof cost?.["perMonthUsd"] === "number" ? (cost["perMonthUsd"] as number) : undefined
+      const runsPerMonth = typeof cost?.["runsPerMonth"] === "number" ? (cost["runsPerMonth"] as number) : undefined
+      const note = perMonth !== undefined && runsPerMonth !== undefined ? `; estimated $${perMonth.toFixed(2)}/month (${runsPerMonth} runs/month; total unknown)` : "; total cost unknown"
+      return [clampChange(`Update schedule ${at("schedule") ?? "the planned schedule"}${note}.`)]
+    }
+    case "schedule.resume": {
+      const perMonth = typeof cost?.["perMonthUsd"] === "number" ? (cost["perMonthUsd"] as number) : undefined
+      const runsPerMonth = typeof cost?.["runsPerMonth"] === "number" ? (cost["runsPerMonth"] as number) : undefined
+      const note = perMonth !== undefined && runsPerMonth !== undefined ? `; estimated $${perMonth.toFixed(2)}/month (${runsPerMonth} runs/month; total unknown)` : "; total cost unknown"
+      return [clampChange(`Resume schedule ${at("schedule") ?? "the planned schedule"}${note}.`)]
+    }
     case "schedule.delete":
       return [`Delete schedule ${at("schedule") ?? "the planned schedule"}.`]
     case "drive.create":
@@ -111,7 +170,8 @@ function changesOf(action: PlanAction, preview: Readonly<Record<string, unknown>
   }
 }
 
-function planMethod(category: PlanCategory, deps: Deps): MethodHandler {
+function planMethod(category: PlanCategory, deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  const authority = spendAuthority ?? "plugin-local"
   return {
     description:
       category === "write"
@@ -131,21 +191,28 @@ function planMethod(category: PlanCategory, deps: Deps): MethodHandler {
         }
         const params = paramsFor(action, input.params)
         const entry = (PLAN_ACTIONS[action].backends as Partial<Record<Backend, { readonly operation: string }>>)[account.backend]!
-        const previewed = await handler.preview(params as never, providerContext(deps, account, call))
+        const previewed = await handler.preview(params as never, providerContext(deps, account, call, authority))
+        const spend =
+          category === "write"
+            ? previewed.spend ?? (previewed.cost === undefined ? undefined : previewCostBound(previewed.cost, authority))
+            : previewed.spend
+        const cost = spend ?? (category === "write" ? undefined : previewed.cost)
         return {
           method: COMMIT_METHOD[category],
           output: previewed.preview,
+          ...(cost === undefined ? {} : { cost }),
           changes: changesOf(action, previewed.preview),
           trust: "untrusted" as const,
           ...(previewed.warnings !== undefined && previewed.warnings.length > 0 ? { warnings: [...previewed.warnings] } : {}),
-          plan: { action, category, preview: previewed.preview, payload: previewed.payload, fingerprint: previewed.fingerprint, operation: entry.operation } satisfies Planned,
+          plan: { action, category, preview: {}, payload: previewed.payload, fingerprint: previewed.fingerprint, operation: entry.operation, ...(spend === undefined ? {} : { spend }) } satisfies Planned,
         }
       })
     },
   }
 }
 
-function commitMethod(category: PlanCategory, deps: Deps): MethodHandler {
+function commitMethod(category: PlanCategory, deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  const authority = spendAuthority ?? "plugin-local"
   return {
     description: category === "write" ? "Commit a write plan by its planId. It writes only what the preview showed." : "Commit a delete plan by its planId. It deletes only what the preview showed.",
     input: COMMIT_INPUT,
@@ -159,28 +226,31 @@ function commitMethod(category: PlanCategory, deps: Deps): MethodHandler {
         const account = providerAccount(deps, call.account)
         assertWritable(account)
         const handler = providerPlan(planned.action, account.backend)
-        const result = await handler.commit({ payload: planned.payload, fingerprint: planned.fingerprint }, providerContext(deps, account, call))
+        const result = await handler.commit({ payload: planned.payload, fingerprint: planned.fingerprint }, providerContext(deps, account, call, authority))
         // Contract §4.7: every commit nudges the area its action changed.
         await emitChanged(call, account.alias, planned.action)
-        // Contract §8: an action's commit answers the action output, beside the tool's own state and result.
-        return { state: "ok", action: planned.action, result, output: result, trust: "untrusted" as const }
+        // Contract §8: an action's commit answers the action output, beside the tool's own state and result. The
+        // top-level cost is the spend bound the contract parses; the detailed cost block stays in result.cost.
+        const detailed = costOfResult(result)
+        const cost = planned.spend ?? (detailed === undefined ? undefined : previewCostBound(detailed, authority))
+        return { state: "ok", action: planned.action, result, output: result, ...(cost !== undefined ? { cost } : {}), trust: "untrusted" as const }
       })
     },
   }
 }
 
-export function planWriteHandler(deps: Deps): MethodHandler {
-  return planMethod("write", deps)
+export function planWriteHandler(deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  return planMethod("write", deps, spendAuthority)
 }
 
-export function planDeleteHandler(deps: Deps): MethodHandler {
-  return planMethod("delete", deps)
+export function planDeleteHandler(deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  return planMethod("delete", deps, spendAuthority)
 }
 
-export function writeHandler(deps: Deps): MethodHandler {
-  return commitMethod("write", deps)
+export function writeHandler(deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  return commitMethod("write", deps, spendAuthority)
 }
 
-export function deleteHandler(deps: Deps): MethodHandler {
-  return commitMethod("delete", deps)
+export function deleteHandler(deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  return commitMethod("delete", deps, spendAuthority)
 }

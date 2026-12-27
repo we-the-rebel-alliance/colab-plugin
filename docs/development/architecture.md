@@ -3,8 +3,10 @@
 The plugin is one `Plugin.define` in `src/index.ts`. It calls `assertHost`, loads the options, builds the provider,
 registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 40 methods
 through the agent tool, Code Mode and RPC, generates the access rules, and owns input checks, account resolution, plan ids,
-permissions and the bus. `src/grant.ts` wires the action-grant verifier from the host's published Ed25519 key and
-`ctx.storage`, so a commit over RPC can be confirmed by a host-signed grant.
+permissions and the bus. `src/grant.ts` wires the action-grant verifier from the host's published Ed25519 key and a
+host-injected trusted single-use journal (the join to #230). Plugin-owned `ctx.storage` is never a grant ledger; with
+no injected journal no grant verifier is wired, so a grant-bearing call is refused before dispatch while a permission
+ask still confirms a write.
 
 ## Layers
 
@@ -31,6 +33,7 @@ permissions and the bus. `src/grant.ts` wires the action-grant verifier from the
 
 ## OpenCode APIs
 
-Only the public `@opencode/plugin` 2.6.4 context: `app`, `location`, `options`, `integration`, `agent`, `tool`, `rpc`,
-`permission`, `command`, `session`, `skill` and `storage`. `storage` holds each spent grant's receipt under `grant:jti:`,
-so a grant is spent once and durably; the bundle leaves `@opencode/plugin` external and inlines everything else.
+Only the public `@opencode/plugin` 2.6.7 context: `app`, `location`, `options`, `integration`, `agent`, `tool`, `rpc`,
+`permission`, `command`, `session`, `skill` and `storage`. Grant single-use lives in the host's trusted journal, not in
+plugin-owned storage, and the package carries no own retry loop for a committed action. The bundle leaves
+`@opencode/plugin` external and inlines everything else.

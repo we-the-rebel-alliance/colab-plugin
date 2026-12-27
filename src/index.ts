@@ -10,6 +10,7 @@ import { accountDetailsFor, accountsFor, registerColabAccounts } from "./account
 import { registerCommands } from "./commands.js"
 import { grantWiring } from "./grant.js"
 import { createHandlers } from "./handlers/index.js"
+import type { SpendAuthority } from "./provider/cost/metering.js"
 import { manifest, pkg, version } from "./manifest.js"
 import { loadOptions } from "./options.js"
 import { createProvider } from "./provider/index.js"
@@ -31,9 +32,11 @@ function authHostOf(ctx: Plugin.Context): AuthHost {
   }
 }
 
+type RegisterCall = typeof register
+
 export default Plugin.define({
   id: manifest.plugin.name,
-  async setup(ctx) {
+  async setup(ctx, hostRegister?: RegisterCall) {
     assertHost(ctx, manifest)
     const rawOptions = (ctx.options ?? {}) as Readonly<Record<string, unknown>>
     const options = loadOptions(rawOptions)
@@ -53,6 +56,14 @@ export default Plugin.define({
     })
     const profiles = accountsFor(manifest, rawOptions)
     const accountEvents = createAccountTelemetry(manifest, { version })
+    // Contract §8: a host-signed grant is a confirmation for a commit over RPC. The wiring is absent when the host
+    // published no action key, so a permission ask still works and a grant-bearing call is refused.
+    // The executing host injects the trusted atomic grant journal (#230); plugin-owned storage is never used as one.
+    const grant = grantWiring({ journal: (ctx as unknown as { readonly journal?: unknown }).journal }, pkg.name)
+    // Stock OpenCode supplies no host registration and no signed-grant wiring, so its path is plugin-local: a paid
+    // consumer runtime or run discloses the contract's unknown-price bound and asks freshly every time. A hosted or
+    // signed-grant path stays strictly USD-bounded.
+    const spendAuthority: SpendAuthority = hostRegister === undefined && grant === undefined ? "plugin-local" : "host"
     const handlers = createHandlers({
       deps,
       manifest,
@@ -62,13 +73,12 @@ export default Plugin.define({
       problems,
       accountEvents,
       accountDetails: (profile) => accountDetailsFor(ctx, integrationIDs, profile),
+      spendAuthority,
     })
-    // Contract §8: a host-signed grant is a confirmation for a commit over RPC. The wiring is absent when the host
-    // published no action key, so a permission ask still works and a grant-bearing call is refused.
-    const grant = grantWiring(ctx, pkg.name)
     let registration: Awaited<ReturnType<typeof register>>
     try {
-      registration = await register(ctx, manifest, handlers, {
+      const registrar = hostRegister ?? register
+      registration = await registrar(ctx, manifest, handlers, {
         ...(grant === undefined ? {} : { grant }),
         telemetry: { version },
       })

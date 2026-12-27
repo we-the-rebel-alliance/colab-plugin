@@ -3,7 +3,7 @@
  *
  * A runtime file comes from a runtime **of the plugin's own**; the call asserts `colab.download` on
  * `jupyter.contents.get` and the runtime, the host's `edit` on the destination (and `external_directory` outside the
- * project), streams to a temp file, hashes as it goes, and renames — an existing path needs `overwrite`, which the
+ * project), streams to a temp file, hashes as it goes, and renames; an existing path needs `overwrite`, which the
  * person agreed to. Drive is package C's `deps.driveSync.pull` and GCS is package E's `deps.enterprise.downloadGcs`;
  * both get this call's `ctx.providerRead`, so every read they make asserts `colab.read`.
  */
@@ -24,10 +24,31 @@ export const download: ToolHandler<"download"> = {
       const destination = input.to ?? join(ctx.deps.options.workDir, "files")
       // Resolving refuses a path outside the project or its allowed roots before any seam writes it.
       await resolveLocal(destination, { directory: ctx.deps.directory, allowedRoots: ctx.deps.options.allowedRoots })
+      const expected = ctx.expected?.download
       const answer =
         input.drive !== undefined
-          ? await ctx.deps.driveSync.pull(ctx.account.alias, { drive: input.drive, ...(input.to !== undefined ? { to: input.to } : {}), ...(input.overwrite !== undefined ? { overwrite: input.overwrite } : {}) }, ctx.call.signal, ctx.providerRead)
-          : await ctx.deps.enterprise.downloadGcs(ctx.account.alias, { gcs: input.gcs!, ...(input.to !== undefined ? { to: input.to } : {}), ...(input.overwrite !== undefined ? { overwrite: input.overwrite } : {}) }, ctx.call.signal, ctx.providerRead)
+          ? await ctx.deps.driveSync.pull(
+              ctx.account.alias,
+              {
+                drive: input.drive,
+                ...(input.to !== undefined ? { to: input.to } : {}),
+                ...(input.overwrite !== undefined ? { overwrite: input.overwrite } : {}),
+                ...(expected !== undefined ? { expected } : {}),
+              },
+              ctx.call.signal,
+              ctx.providerRead,
+            )
+          : await ctx.deps.enterprise.downloadGcs(
+              ctx.account.alias,
+              {
+                gcs: input.gcs!,
+                ...(input.to !== undefined ? { to: input.to } : {}),
+                ...(input.overwrite !== undefined ? { overwrite: input.overwrite } : {}),
+                ...(expected !== undefined ? { expected } : {}),
+              },
+              ctx.call.signal,
+              ctx.providerRead,
+            )
       return answer as never
     }
 
@@ -35,10 +56,15 @@ export const download: ToolHandler<"download"> = {
     const path = runtimePath(input.path!)
     const destination = input.to ?? downloadDefault(ctx.deps.options.workDir, baseName(path))
     const local = await resolveLocal(destination, { directory: ctx.deps.directory, allowedRoots: ctx.deps.options.allowedRoots })
+    const expected = ctx.expected?.download
     let written: Awaited<ReturnType<typeof writeStream>>
     try {
       const chunks = await ctx.deps.runtime.files.read(found.target, path, ctx.call.signal)
-      written = await writeStream(local.absolute, chunks, { maxBytes: ctx.deps.options.maxDownloadBytes, overwrite: input.overwrite === true })
+      written = await writeStream(local.absolute, chunks, {
+        maxBytes: ctx.deps.options.maxDownloadBytes,
+        overwrite: input.overwrite === true,
+        ...(expected !== undefined ? { expectedSha256: expected.sourceSha256 ?? expected.sourceRev, expectedExistingSha256: expected.targetSha256 } : {}),
+      })
     } catch (error) {
       if (error instanceof ColabError && error.code === "FILE_EXISTS") {
         throw new ColabError("FILE_EXISTS", `The destination ${local.relative} exists.`, { next: "Pass overwrite: true after the person agrees, or download to another path." })

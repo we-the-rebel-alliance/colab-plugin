@@ -2,7 +2,7 @@
  * Capture: one cell's iopub stream turned into what a result shows and what nbformat stores (design §9.2, §9.3).
  *
  * The shapes are Jupyter's messaging protocol (design §18 [19]: https://jupyter-client.readthedocs.io/en/stable/messaging.html
- * — `stream`, `display_data`, `update_display_data`, `execute_result`, `error`, `clear_output`, `status`) and nbformat
+ * `stream`, `display_data`, `update_display_data`, `execute_result`, `error`, `clear_output`, `status`) and nbformat
  * 4's code-cell outputs (https://nbformat.readthedocs.io/en/latest/format_description.html#code-cell-outputs). The one
  * message that is not Jupyter's is `colab_request`, colabtools' UI request (design §18 [9]; colab-vscode's decline is
  * [4]): package B answers it at once, and capture records that the cell reached a Colab UI API so the run reports

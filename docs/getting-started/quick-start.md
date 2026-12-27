@@ -3,7 +3,7 @@
 1. Install the plugin and start OpenCode:
 
    ```sh
-   opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.7
+   opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta
    opencode
    ```
 
@@ -33,7 +33,7 @@
    ```
 
    `run` starts or reuses a Colab runtime the plugin created and executes over its Jupyter kernel. `/colab-cleanup`
-   releases the idle runtimes of the plugin's own.
+   reports what costs money and shows the runtimes `plan_cleanup` would release; it releases nothing itself.
 
 ## What to read next
 

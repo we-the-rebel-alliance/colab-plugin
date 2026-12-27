@@ -54,6 +54,8 @@ export const RuntimeView = z.object({
   idleSince: z.string().optional(),
   lease: z.object({ releaseAfterIdleMinutes: z.number(), maxHours: z.number() }).optional(),
   keep: z.array(z.string()).optional(),
+  tier: z.string().optional(),
+  uncertain: z.object({ code: z.string(), at: z.string() }).optional(),
   usdPerHour: z.number().optional(),
   idleShutdownMinutes: z.number().nullable().optional(),
   euc: z.boolean().optional(),
@@ -158,6 +160,10 @@ export const RunResult = {
       z.object({ state: z.enum(["skipped", "refused"]), error: z.enum(ERROR_CODES as [string, ...string[]]).optional(), path: z.string().optional(), runFolder: z.string() }).strict(),
     ])
     .optional(),
+  costStatus: z.enum(["free", "estimate-unsettled", "uncertain"]).optional(),
+  measured: z.boolean().optional(),
+  cost: z.record(z.string(), z.unknown()).optional(),
+  usage: z.record(z.string(), z.unknown()).optional(),
 }
 export const ExecutionOutput = result(RunResult, ["ok", "running", "detached", "cancelled"])
 

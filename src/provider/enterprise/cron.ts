@@ -1,13 +1,13 @@
 /**
  * The cron arithmetic the schedule plans need (design §7.2, §8.2): the next five run times, and the *minimum* gap
  * between consecutive occurrences, which `SCHEDULE_OVERLAP` compares with `executionTimeout` +
- * `provisioningMarginMinutes` — a cron such as `0 9,10 * * *` is judged by its shortest gap, not its daily one.
+ * `provisioningMarginMinutes`; a cron such as `0 9,10 * * *` is judged by its shortest gap, not its daily one.
  *
  * Google's `Schedule.cron` is a unix-cron expression with an optional `CRON_TZ=<IANA zone>` or `TZ=<IANA zone>` prefix
  * and UTC when the prefix is absent (Vertex AI API v1 discovery revision 20261107, `GoogleCloudAiplatformV1Schedule.cron`:
  * "apply a prefix in the cron tab: `CRON_TZ=${IANA_TIME_ZONE}` or `TZ=${IANA_TIME_ZONE}` … For example,
- * `CRON_TZ=America/New_York 1 * * * *`" — https://aiplatform.googleapis.com/$discovery/rest?version=v1 ; the schedule
- * run guide shows `TZ=America/Los_Angeles * * * * *` — https://docs.cloud.google.com/colab/docs/schedule-notebook-run).
+ * `CRON_TZ=America/New_York 1 * * * *`"; https://aiplatform.googleapis.com/$discovery/rest?version=v1 ; the schedule
+ * run guide shows `TZ=America/Los_Angeles * * * * *`; https://docs.cloud.google.com/colab/docs/schedule-notebook-run).
  *
  * Five fields, minute hour day-of-month month day-of-week; `*`, numbers, ranges, lists and steps, three-letter month and
  * weekday names, and 0 or 7 for Sunday. Day of month and day of week follow unix cron: when both are restricted, a day
@@ -260,8 +260,86 @@ export function minimumGap(cron: Cron, after: Date, input: { readonly runs?: num
   return { gapMs, occurrences: instants.length }
 }
 
-/** How many occurrences fall in `[after, until]`, at most `cap`; used for a schedule's worst-case monthly cost. */
-export function occurrencesBetween(cron: Cron, after: Date, until: Date, cap = 1000): number {
-  const occurrences = nextRuns(cron, after, cap)
-  return occurrences.filter((date) => date.getTime() <= until.getTime()).length
+export const MAX_COUNT_DAYS = 400
+export const MAX_COUNT_RUNS = 1_000_000
+
+/**
+ * Count all occurrences in `(after, until]` without allocating a Date per run. Returns `undefined` when the window
+ * exceeds `maxDays` or the count exceeds `maxCount`, so callers disclose an unknown total instead of a capped number.
+ */
+export function countOccurrencesBetween(
+  cron: Cron,
+  after: Date,
+  until: Date,
+  limits: { readonly maxDays?: number; readonly maxCount?: number } = {},
+): number | undefined {
+  const afterMs = after.getTime()
+  const untilMs = until.getTime()
+  if (!Number.isFinite(afterMs) || !Number.isFinite(untilMs) || untilMs <= afterMs) return 0
+  const maxDays = limits.maxDays ?? MAX_COUNT_DAYS
+  const maxCount = limits.maxCount ?? MAX_COUNT_RUNS
+  const spanDays = Math.ceil((untilMs - afterMs) / 86_400_000)
+  if (spanDays > maxDays) return undefined
+  const zone = cron.timeZone
+  if (zone === "UTC") {
+    let day = dayStart(afterMs)
+    const lastDay = dayStart(untilMs)
+    let count = 0
+    for (; day <= lastDay; day += 86_400_000) {
+      const date = new Date(day)
+      const dayWall = {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        day: date.getUTCDate(),
+        hour: 0,
+        minute: 0,
+        weekday: date.getUTCDay(),
+      }
+      if (!matchesDay(cron, dayWall)) continue
+      for (const hour of cron.hours) {
+        const hourBase = day + hour * 3_600_000
+        if (hourBase > untilMs) break
+        if (hourBase + 3_540_000 <= afterMs) continue
+        for (const minute of cron.minutes) {
+          const utc = hourBase + minute * 60_000
+          if (utc <= afterMs) continue
+          if (utc > untilMs) break
+          count += 1
+          if (count > maxCount) return undefined
+        }
+      }
+    }
+    return count
+  }
+  const startWall = wallIn(zone, new Date(afterMs))
+  let day = dayStart(Date.UTC(startWall.year, startWall.month - 1, startWall.day))
+  const endWall = wallIn(zone, new Date(untilMs))
+  const lastDay = dayStart(Date.UTC(endWall.year, endWall.month - 1, endWall.day)) + 86_400_000
+  let count = 0
+  for (; day <= lastDay; day += 86_400_000) {
+    const date = new Date(day)
+    const noon = wallIn(zone, new Date(day + 12 * 3_600_000))
+    const dayWall = { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(), hour: 0, minute: 0, weekday: noon.weekday }
+    if (!matchesDay(cron, dayWall)) continue
+    for (const hour of cron.hours) {
+      for (const minute of cron.minutes) {
+        const utc = zonedToUtc(zone, { year: dayWall.year, month: dayWall.month, day: dayWall.day, hour, minute })
+        if (utc === undefined || utc <= afterMs || utc > untilMs) continue
+        count += 1
+        if (count > maxCount) return undefined
+      }
+    }
+  }
+  return count
+}
+
+/** How many occurrences fall in `(after, until]`; optional `cap` stops early when explicitly requested. */
+export function occurrencesBetween(cron: Cron, after: Date, until: Date, cap?: number): number {
+  if (cap !== undefined) {
+    const occurrences = nextRuns(cron, after, cap)
+    return occurrences.filter((date) => date.getTime() <= until.getTime()).length
+  }
+  const counted = countOccurrencesBetween(cron, after, until)
+  if (counted !== undefined) return counted
+  return nextRuns(cron, after, MAX_COUNT_RUNS).filter((date) => date.getTime() <= until.getTime()).length
 }

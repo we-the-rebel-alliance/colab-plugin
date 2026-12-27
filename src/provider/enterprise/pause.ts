@@ -1,6 +1,6 @@
 /**
- * `colab_pause` (design §6, §7.1): pause an Enterprise schedule. Pausing is a direct change — no run is lost and no
- * money is committed — so it is not a plan; resuming restarts recurring cost and is one (`schedule.resume`).
+ * `colab_pause` (design §6, §7.1): pause an Enterprise schedule. Pausing is a direct change; no run is lost and no
+ * money is committed; so it is not a plan; resuming restarts recurring cost and is one (`schedule.resume`).
  *
  * The schedule state is output-only (unspecified, active, paused or completed); the pause method is
  * `schedules.pause` and needs no request body (Vertex v1 discovery revision 20261107). A schedule that already finished

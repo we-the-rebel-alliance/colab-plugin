@@ -5,7 +5,7 @@ import { AUTHORIZE_ENDPOINT, buildAuthorizeUrl, createPkce, createState } from "
 import { SCOPES } from "../../src/provider/auth/scopes.js"
 
 describe("PKCE and the authorization URL (design §4)", () => {
-  it("§15.1 auth — the challenge is BASE64URL(SHA256(verifier)) with method S256, and the verifier is 43–128 unreserved characters", () => {
+  it("§15.1 auth; the challenge is BASE64URL(SHA256(verifier)) with method S256, and the verifier is 43-128 unreserved characters", () => {
     const { verifier, challenge } = createPkce()
     expect(verifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/)
     expect(challenge).toBe(createHash("sha256").update(verifier).digest("base64url"))
@@ -14,13 +14,13 @@ describe("PKCE and the authorization URL (design §4)", () => {
     expect(second.challenge).not.toBe(challenge)
   })
 
-  it("§15.1 auth — the state is random and URL-safe", () => {
+  it("§15.1 auth; the state is random and URL-safe", () => {
     const state = createState()
     expect(state).toMatch(/^[A-Za-z0-9_-]{40,}$/)
     expect(createState()).not.toBe(state)
   })
 
-  it("§15.1 auth — the URL carries every parameter Google requires, the exact scopes, and no client secret", () => {
+  it("§15.1 auth; the URL carries every parameter Google requires, the exact scopes, and no client secret", () => {
     const url = new URL(
       buildAuthorizeUrl({
         clientId: "123456789012-abc.apps.googleusercontent.com",

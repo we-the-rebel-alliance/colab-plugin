@@ -1,5 +1,5 @@
-// §15.1 auth: the `Auth` port per mode — the interactive credential and its local scope check, refresh and reporting,
-// ADC's refusal and opt-in, token mode, identity and scopes — and no token or secret in an error.
+// §15.1 auth: the `Auth` port per mode; the interactive credential and its local scope check, refresh and reporting,
+// ADC's refusal and opt-in, token mode, identity and scopes; and no token or secret in an error.
 import { describe, expect, it } from "vitest"
 import { createAuth } from "../../src/provider/auth/index.js"
 import { SCOPES } from "../../src/provider/auth/scopes.js"
@@ -23,7 +23,7 @@ function setup(raw: unknown = {}, host = new FakeAuthHost(), http = new FakeHttp
 const signal = () => new AbortController().signal
 
 describe("the Auth port (design §4, src/provider/ports.ts)", () => {
-  it("§15.1 auth — an interactive account's token is the host credential's, with no Google call", async () => {
+  it("§15.1 auth; an interactive account's token is the host credential's, with no Google call", async () => {
     const { host, http, auth } = setup()
     host.credentials.set("colab", storedCredential({ now: NOW.getTime(), accessToken: invented("ya29.", "stored") }))
     await expect(auth.token("default", [SCOPES.colaboratory], signal())).resolves.toBe(invented("ya29.", "stored"))
@@ -31,7 +31,7 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     await expect(auth.scopes("default")).resolves.toContain(SCOPES.colaboratory)
   })
 
-  it("§15.1 auth — the local scope check refuses AUTH_SCOPE_MISSING and never calls Google", async () => {
+  it("§15.1 auth; the local scope check refuses AUTH_SCOPE_MISSING and never calls Google", async () => {
     const { host, http, auth } = setup()
     host.credentials.set("colab", storedCredential({ now: NOW.getTime(), access: "read", requested: [], granted: [SCOPES.openid, SCOPES.email, SCOPES.colaboratoryReadonly] }))
     await expect(auth.token("default", [SCOPES.colaboratory], signal())).rejects.toThrow(/^AUTH_SCOPE_MISSING: .*colaboratory, and Google was not called/)
@@ -42,14 +42,14 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     await expect(auth.token("default", [SCOPES.colaboratoryReadonly], signal())).resolves.toBe(invented("ya29.", "test-access-token"))
   })
 
-  it("§15.1 auth — a read-only account is never handed a token for the write scope, even with a wider stored grant", async () => {
+  it("§15.1 auth; a read-only account is never handed a token for the write scope, even with a wider stored grant", async () => {
     const { host, auth } = setup({ accounts: { home: {} } })
     host.credentials.set("colab-home", storedCredential({ now: NOW.getTime(), granted: [SCOPES.openid, SCOPES.email, SCOPES.colaboratory, SCOPES.driveFile] }))
     await expect(auth.token("home", [SCOPES.colaboratory], signal())).rejects.toMatchObject({ code: "AUTH_SCOPE_MISSING" })
     await expect(auth.token("home", [SCOPES.colaboratoryReadonly], signal())).resolves.toBe(invented("ya29.", "test-access-token"))
   })
 
-  it("§15.1 auth — no connection is AUTH_REQUIRED with /connect as the next step, and a scope-less record is refused", async () => {
+  it("§15.1 auth; no connection is AUTH_REQUIRED with /connect as the next step, and a scope-less record is refused", async () => {
     const { host, auth } = setup()
     await expect(auth.token("default", [], signal())).rejects.toMatchObject({ code: "AUTH_REQUIRED", next: expect.stringContaining("/connect") })
     host.credentials.set("colab", storedCredential({ now: NOW.getTime() }))
@@ -58,7 +58,7 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     await expect(auth.identity("default", signal())).resolves.toBeUndefined()
   })
 
-  it("§15.1 auth — an expiring credential is refreshed with the stored client, cached, and Google's new scopes follow", async () => {
+  it("§15.1 auth; an expiring credential is refreshed with the stored client, cached, and Google's new scopes follow", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ access: invented("ya29.", "refreshed"), expiresIn: 3600, scopes: [SCOPES.openid, SCOPES.email, SCOPES.colaboratory] }))
     const { host, auth } = setup({}, new FakeAuthHost(), http)
@@ -69,7 +69,7 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     expect(new URLSearchParams(http.calls[0]!.body).get("client_secret")).toBe(clientSecret)
   })
 
-  it("§15.1 auth — a refresh Google refuses is AUTH_REQUIRED, with the host told the sign-in is needed and no secret in the error", async () => {
+  it("§15.1 auth; a refresh Google refuses is AUTH_REQUIRED, with the host told the sign-in is needed and no secret in the error", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 400, { error: "invalid_grant", error_description: `revoked ${clientSecret}` })
     const { host, auth } = setup({}, new FakeAuthHost(), http)
@@ -82,7 +82,7 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     expect(host.reports[0]!.integrationID).toBe("colab")
   })
 
-  it("§15.1 auth — identity comes from the ID token's stored claims, and scopes from the stored grant", async () => {
+  it("§15.1 auth; identity comes from the ID token's stored claims, and scopes from the stored grant", async () => {
     const { host, auth } = setup()
     host.credentials.set("colab", storedCredential({ now: NOW.getTime(), email: "person@example.com", verified: false }))
     await expect(auth.identity("default", signal())).resolves.toEqual({ email: "person@example.com", verified: false })
@@ -90,14 +90,14 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     await expect(auth.token("nope", [], signal())).rejects.toThrow(/^ACCOUNT_UNKNOWN: /)
   })
 
-  it("§15.1 auth — an Enterprise account without a project or region is PROJECT_REQUIRED before any request", async () => {
+  it("§15.1 auth; an Enterprise account without a project or region is PROJECT_REQUIRED before any request", async () => {
     const http = new FakeHttp()
     const { auth } = setup({ accounts: { work: { backend: "enterprise", mode: "token", tokenEnv: "COLAB_TOKEN" } } }, new FakeAuthHost(), http, { env: { COLAB_TOKEN: invented("ya29.", "from-env") } })
     await expect(auth.token("work", [SCOPES.cloudPlatform], signal())).rejects.toThrow(/^PROJECT_REQUIRED: .*project/)
     expect(http.calls).toHaveLength(0)
   })
 
-  it("§15.1 auth — ADC is refused under a managed host unless allowAdcInHost, and accepted when it is set", async () => {
+  it("§15.1 auth; ADC is refused under a managed host unless allowAdcInHost, and accepted when it is set", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, { access_token: invented("ya29.", "adc"), expires_in: 3600, token_type: "Bearer" })
     const key = JSON.stringify({ type: "service_account", client_email: "runner@example-project.iam.gserviceaccount.com", private_key: ["-----BEGIN", "PRIVATE KEY-----", "not-a-real-key", "-----END", "PRIVATE KEY-----"].join("\n") })
@@ -110,7 +110,7 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     expect(http.calls).toHaveLength(0)
   })
 
-  it("§15.1 auth — token mode reads tokenEnv, has no identity, and names a missing variable without printing a value", async () => {
+  it("§15.1 auth; token mode reads tokenEnv, has no identity, and names a missing variable without printing a value", async () => {
     const { auth } = setup(
       { accounts: { work: { backend: "enterprise", mode: "token", tokenEnv: "COLAB_TOKEN", project: "p", region: "us-central1" } } },
       new FakeAuthHost(),

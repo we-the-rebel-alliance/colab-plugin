@@ -3,8 +3,8 @@
  * by default. Asserted by the wrapper as `colab.upload` on `jupyter.contents.save` and `runtime:<id>`; the host's own
  * `read` is asked before the file is read, and `external_directory` when the path is outside the project.
  *
- * A secret-shaped file is refused — the family's names (`.env*`, `*.pem`, `id_*`, `credentials*.json`, `.netrc`, a
- * cloud CLI config folder) and secret-shaped text (`screenSecrets`) — unless the person set `allowSecretUpload`. A
+ * A secret-shaped file is refused; the family's names (`.env*`, `*.pem`, `id_*`, `credentials*.json`, `.netrc`, a
+ * cloud CLI config folder) and secret-shaped text (`screenSecrets`); unless the person set `allowSecretUpload`. A
  * folder is all or nothing: every file is screened before any is written. The write is streamed to the runtime, which
  * chunks it at Jupyter's 50 MB contents limit (design §9.3; package B's transport sends the pieces).
  */
@@ -13,7 +13,7 @@ import { ColabError } from "../../domain/errors.js"
 import { screenSecrets } from "../../redact.js"
 import type { HandlerContext, ToolHandler } from "../types.js"
 import { baseName, localKind, readFolder, readLocal, resolveLocal, runtimePath, uploadDefault } from "./paths.js"
-import { calibrated, oursById, sha256 } from "./support.js"
+import { calibrated, oursById, sha256, sha256Tag } from "./support.js"
 
 /** The family's secret file names (design §7.5), matched on the base name or a folder in the path. */
 const SECRET_NAME = [
@@ -43,10 +43,10 @@ export function isText(bytes: Uint8Array): boolean {
 export function screenUpload(path: string, bytes: Uint8Array, allow: boolean): void {
   if (allow) return
   if (secretName(path)) {
-    throw new ColabError("UPLOAD_SECRET_REFUSED", "The file's name is one the plugin treats as a credential.", { next: "Don't upload it; the person may set allowSecretUpload." })
+    throw new ColabError("UPLOAD_SECRET_REFUSED", "The file's name is one the plugin treats as a credential.", { next: "Do not upload it; the person may set allowSecretUpload." })
   }
   if (isText(bytes) && screenSecrets(Buffer.from(bytes).toString("utf8")).found) {
-    throw new ColabError("UPLOAD_SECRET_REFUSED", "The file's text holds something secret-shaped.", { next: "Don't upload it; the person may set allowSecretUpload." })
+    throw new ColabError("UPLOAD_SECRET_REFUSED", "The file's text holds something secret-shaped.", { next: "Do not upload it; the person may set allowSecretUpload." })
   }
 }
 
@@ -68,6 +68,17 @@ async function* slices(bytes: Uint8Array): AsyncIterable<Uint8Array> {
   for (let offset = 0; offset < bytes.byteLength; offset += size) yield bytes.subarray(offset, Math.min(offset + size, bytes.byteLength))
 }
 
+/** The plan commit's own verified hashes: the bytes read now must be exactly the bytes the preview bound. */
+function verifyExpected(ctx: HandlerContext, kind: "file" | "directory", hashes: Readonly<Record<string, string>>): void {
+  const expected = ctx.expected?.upload
+  if (expected === undefined) return
+  const same =
+    expected.kind === kind &&
+    Object.keys(expected.files).length === Object.keys(hashes).length &&
+    Object.entries(hashes).every(([path, hash]) => Object.hasOwn(expected.files, path) && expected.files[path] === hash)
+  if (!same) throw new ColabError("PLAN_CHANGED", "The files changed after the plan was previewed, so nothing was written.", { next: "Plan the upload again." })
+}
+
 export const upload: ToolHandler<"upload"> = {
   async run(input: InputOf<"upload">, ctx) {
     const found = calibrated(await oursById(ctx.deps.ledger, ctx.account.alias, input.runtime))
@@ -86,6 +97,8 @@ export const upload: ToolHandler<"upload"> = {
     if (kind === "other") throw new ColabError("PATH_REFUSED", "The path is not a regular file or a folder.")
     if (kind === "file") {
       const bytes = await readLocal(local, ctx.deps.options.maxUploadBytes)
+      const hash = sha256Tag(bytes)
+      verifyExpected(ctx, "file", { [baseName(input.path)]: hash })
       screenUpload(local.absolute, bytes, ctx.deps.options.allowSecretUpload)
       await ensureFolders(ctx.deps.runtime, found.target, target, ctx.call.signal)
       const written = await ctx.deps.runtime.files.write(found.target, target, slices(bytes), ctx.call.signal)
@@ -95,6 +108,8 @@ export const upload: ToolHandler<"upload"> = {
     // A folder: every file is screened before any is written, then each goes to <to>/<relative path>.
     const info = await readFolder(local, ctx.deps.options.maxUploadBytes)
     if (info.length === 0) throw new ColabError("INPUT_INVALID", "The folder holds no files to upload.")
+    const hashes = Object.fromEntries(info.map((file) => [file.path, sha256Tag(file.bytes)]))
+    verifyExpected(ctx, "directory", hashes)
     for (const file of info) screenUpload(file.path, file.bytes, ctx.deps.options.allowSecretUpload)
     let total = 0
     const manifest: string[] = []

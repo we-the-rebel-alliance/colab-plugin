@@ -37,7 +37,7 @@ const verdictCode = async (work: Promise<unknown>): Promise<string> => {
 const tainted = (fixture: RuntimeFixture) => fixture.ledger.runtimes.get(RUNTIME_ID)?.tainted?.code
 
 describe("the agent-only check", () => {
-  it("H1: a stock Colab runtime — its ephemeral-credential addresses, container FUSE mounts and gcloud config — probes clean", async () => {
+  it("H1: a stock Colab runtime; its ephemeral-credential addresses, container FUSE mounts and gcloud config; probes clean", async () => {
     const fixture = await createRuntimeFixture()
     try {
       const calibration = await calibrate(fixture)
@@ -134,11 +134,11 @@ describe("the agent-only check", () => {
     }
   })
 
-  it("L17: ephemeral auth's one observable trace — gcloud's config changing — is the marker, never an environment variable", async () => {
+  it("L17: ephemeral auth's one observable trace; gcloud's config changing; is the marker, never an environment variable", async () => {
     const fixture = await createRuntimeFixture()
     try {
       // A stock runtime can carry a `gce` file; its disappearance is what `_enable_metadata_server_for_gcloud` does, and
-      // it is its own signal — its creation is not one (review M-C).
+      // it is its own signal; its creation is not one (review M-C).
       fixture.jupyter.contents.set("content/.config/gce", new TextEncoder().encode("{}"))
       const calibration = await calibrate(fixture)
       expect(await probe(fixture, calibration)).toMatchObject({ ok: true })
@@ -190,7 +190,7 @@ describe("the agent-only check", () => {
     }
   })
 
-  it("M-C: gcloud's own bookkeeping — a log, a .last_* stamp, config_sentinel — is not a finding", async () => {
+  it("M-C: gcloud's own bookkeeping; a log, a .last_* stamp, config_sentinel; is not a finding", async () => {
     const fixture = await createRuntimeFixture()
     try {
       const calibration = await calibrate(fixture)

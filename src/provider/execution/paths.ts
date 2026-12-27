@@ -136,11 +136,28 @@ export interface StreamedFile {
 
 /**
  * Streams a runtime file to a temp file beside the destination, hashing as it goes, then renames it into place. A
- * failure leaves no destination file and removes the temp file. `overwrite` decides only the rename's target.
+ * failure leaves no destination file and removes the temp file. `overwrite` decides only the rename's target. When a
+ * plan commit supplies the expected source hash and the expected existing target hash, both are verified before the
+ * rename, so the file written is exactly the bytes the preview bound.
  */
-export async function writeStream(absolute: string, chunks: AsyncIterable<Uint8Array>, input: { readonly maxBytes: number; readonly overwrite: boolean }): Promise<StreamedFile> {
+export async function writeStream(
+  absolute: string,
+  chunks: AsyncIterable<Uint8Array>,
+  input: { readonly maxBytes: number; readonly overwrite: boolean; readonly expectedSha256?: string; readonly expectedExistingSha256?: string | null },
+): Promise<StreamedFile> {
   await mkdir(join(absolute, ".."), { recursive: true })
-  if (!input.overwrite && (await stat(absolute).catch(() => undefined)) !== undefined) throw new ColabError("FILE_EXISTS")
+  const existingHash = async (): Promise<string | null> => {
+    const current = await readFile(absolute).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined
+      throw error
+    })
+    return current === undefined ? null : `sha256:${createHash("sha256").update(current).digest("hex")}`
+  }
+  if (input.expectedExistingSha256 !== undefined) {
+    if ((await existingHash()) !== input.expectedExistingSha256) {
+      throw new ColabError("PLAN_CHANGED", "The destination changed after the plan was previewed, so nothing was written.", { next: "Plan the download again." })
+    }
+  } else if (!input.overwrite && (await stat(absolute).catch(() => undefined)) !== undefined) throw new ColabError("FILE_EXISTS")
   const temp = `${absolute}.oc-tmp-${randomBytes(6).toString("hex")}`
   const handle = await open(temp, "wx", 0o600)
   const hash = createHash("sha256")
@@ -153,13 +170,20 @@ export async function writeStream(absolute: string, chunks: AsyncIterable<Uint8A
       await handle.write(chunk)
     }
     await handle.close()
+    const digest = hash.digest("hex")
+    if (input.expectedSha256 !== undefined && input.expectedSha256 !== `sha256:${digest}`) {
+      throw new ColabError("PLAN_CHANGED", "The source file changed after the plan was previewed, so nothing was written.", { next: "Plan the download again." })
+    }
+    if (input.expectedExistingSha256 !== undefined && (await existingHash()) !== input.expectedExistingSha256) {
+      throw new ColabError("PLAN_CHANGED", "The destination changed after the plan was previewed, so nothing was written.", { next: "Plan the download again." })
+    }
     await rename(temp, absolute)
+    return { path: absolute, bytes, sha256: digest }
   } catch (error) {
     await handle.close().catch(() => undefined)
     await unlink(temp).catch(() => undefined)
     throw error
   }
-  return { path: absolute, bytes, sha256: hash.digest("hex") }
 }
 
 /** A runtime path: absolute, no NUL, no `.` or `..` segment, no backslash. */

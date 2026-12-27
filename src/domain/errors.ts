@@ -23,7 +23,7 @@ const entry = (state: ResultState, meaning: string, next: string): ErrorEntry =>
 
 export const ERRORS = {
   // ── Shared with the family ─────────────────────────────────────────────
-  HOST_UNTESTED: entry("refused", "OpenCode is outside the supported range.", "Update OpenCode or the plugin, or set the plugin option allowUntestedHost: true."),
+  HOST_UNTESTED: entry("refused", "OpenCode is outside the tested range; an untested release starts and reports untested status, and a missing required host API is still refused.", "Use a host release the manifest targets, or check the missing host API the message names."),
   OPTIONS_INVALID: entry("refused", "A plugin option is unknown or has an invalid value.", "Fix the plugin's options in opencode.json as the message says."),
   CANCELLED: entry("failed", "The call was stopped before it finished.", "Call it again if you still need the result."),
   // ── Additions beyond design §12 ──
@@ -98,7 +98,7 @@ export const ERRORS = {
   INTERACTIVE_UNSUPPORTED: entry("refused", "colab_run on an enterprise account: Enterprise runs whole notebooks as jobs.", "Plan colab_plan_write({ action: \"job.create\", notebook })."),
   // ── Runs ──────────────────────────────────────────────────────────────
   KERNEL_BUSY: entry("refused", "The kernel session runs another run.", "Wait with colab_execution, or use another session."),
-  KERNEL_DIED: entry("failed", "The kernel died, often from memory.", "Rerun; pick a high-memory spec if eligible."),
+  KERNEL_DIED: entry("failed", "The kernel died after dispatch, often from memory.", "Do not retry automatically; read colab_execution and the runtime's files to reconcile before a new run."),
   RUN_TIMEOUT: entry("failed", "timeoutSec was reached and the kernel was interrupted.", "Raise timeoutSec (up to maxRunSeconds), or use an Enterprise job."),
   COLAB_UI_API: entry("failed", "The code called drive.mount, auth, userdata or another Colab UI API; the plugin declined it.", "Move files with colab_upload and colab_download; pass values in code."),
   // ── Notebooks and files ───────────────────────────────────────────────
@@ -108,14 +108,14 @@ export const ERRORS = {
   PATH_REFUSED: entry("refused", "The path is outside the project and the allowed roots, or is a symlink.", "Use a path inside the project."),
   FILE_EXISTS: entry("refused", "The destination already exists.", "Choose a different path, or read the existing notebook and edit it with its current hash."),
   FILE_TOO_LARGE: entry("refused", "The file is over the size cap.", "Split the notebook or raise maxDownloadBytes for local notebook reads."),
-  UPLOAD_SECRET_REFUSED: entry("refused", "The file is secret-shaped (an env file, a key, a credential).", "Don't upload it; the person may set allowSecretUpload."),
+  UPLOAD_SECRET_REFUSED: entry("refused", "The file is secret-shaped (an env file, a key, a credential).", "Do not upload it; the person may set allowSecretUpload."),
   DRIVE_CONFLICT: entry("refused", "Drive's head revision differs from the sync record's base.", "Pull to another path, merge, and plan again."),
   // ── Cost ──────────────────────────────────────────────────────────────
-  COST_CAP: entry("refused", "The Enterprise compute estimate is over the cap.", "Pick a smaller machine or a shorter timeout, or pass maxUsd up to maxJobUsdCeiling."),
-  ESTIMATE_UNKNOWN: entry("refused", "The machine or accelerator is not in the dated price table.", "Pick a priced machine, or add it to the rates option."),
+  COST_CAP: entry("refused", "The Enterprise compute estimate is over the cap, or the previewed cap is over the current hard ceiling.", "Pick a smaller machine or a shorter timeout, or pass maxUsd within maxJobUsdCeiling."),
+  ESTIMATE_UNKNOWN: entry("refused", "The machine, accelerator or rate is not priced in exact USD, or a hosted or signed-grant path has a paid consumer runtime or run with no published rate and enforceable USD ceiling.", "Pick a priced Enterprise machine, add exact rates, use a free-tier account, or on stock OpenCode let the fresh forced question disclose the unknown-price bound; do not retry a hosted paid consumer path."),
   SCHEDULE_UNBOUNDED: entry("refused", "The schedule has no maxRunCount and no endTime.", "Add a bound."),
   SCHEDULE_OVERLAP: entry("refused", "The shortest gap between occurrences is under executionTimeout plus the provisioning margin.", "Widen the cron, or shorten the timeout."),
-  UNCERTAIN: entry("failed", "A schedule create's answer was lost, and no schedule with the plan's display name was found.", "Check colab_schedules before planning again."),
+  UNCERTAIN: entry("failed", "A dispatch's outcome is unresolved (lost answer or post-dispatch failure).", "Do not retry automatically; check status or execution, and reconcile the provider's usage or release the record."),
   BUDGET_REACHED: entry("refused", "The opt-in budget is spent.", "Wait for the daily reset, or raise budget."),
   // ── Enterprise jobs ───────────────────────────────────────────────────
   JOB_FAILED: entry("failed", "The job failed.", "Read the output notebook and error with colab_execution({ job })."),

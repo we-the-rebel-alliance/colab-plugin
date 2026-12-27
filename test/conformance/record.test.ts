@@ -39,6 +39,7 @@ const runtime = (id: string, account: string): RuntimeRecord => ({
   keep: ["/content/outputs/**"],
   lease: { releaseAfterIdleMinutes: 20, maxHours: 4 },
   state: "ready",
+  tier: "SUBSCRIPTION_TIER_FREE",
 })
 
 const run = (runId: string, account: string, runtimeId: string): RunRecord => ({
@@ -161,9 +162,10 @@ async function recordDirect(
 
 /** Preview and commit every non-local action, over the in-memory provider. */
 async function recordedActions(): Promise<unknown[]> {
-  const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+  const { deps, fakes } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+  fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
   const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
-  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.4", profiles, problems: [], accountEvents: silentAccountEvents })
+  const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
   const emitted: Emitted[] = []
   const actions = [await recordAction(handlers, "colab.write", "runtime.create", { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } }, "work", emitted)]
   await deps.ledger.putRuntime(runtime("oc-record", "work"))
@@ -183,6 +185,7 @@ async function recordedDirectActions(): Promise<unknown[]> {
       accounts: { work: { access: "write" }, ent: { backend: "enterprise", mode: "adc", access: "write", project: "proj", region: "us-central1", outputBucket: "gs://results", serviceAccount: "runner@proj.iam.gserviceaccount.com" } },
     }
     const { deps, fakes } = fakeDeps({ options, directory })
+    fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
     const vertex = new ScriptedVertex(fakes.clock)
     const enterprise = { ...deps, vertex, gcs: new ScriptedGcs() }
     writeFileSync(join(directory, "record.txt"), "a record\n")
@@ -195,7 +198,7 @@ async function recordedDirectActions(): Promise<unknown[]> {
       jobRequest: { parent: "projects/proj/locations/us-central1", notebookExecutionJob: { executionTimeout: "3600s" } },
     } as never)
     const profiles = accountsFor(manifest, options)
-    const handlers = createHandlers({ deps: enterprise, manifest, version, hostVersion: "2.6.4", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps: enterprise, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
     return [
       await recordDirect(handlers, "cleanup", {}, "work", emitted),
@@ -278,7 +281,7 @@ describe("conformance recording", () => {
     fakes.clock.current = new Date(NOW)
     await seed(fakes)
     const profiles = accountsFor(manifest, rawOptions)
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.4", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
 
     const workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {
@@ -356,7 +359,7 @@ describe("conformance recording", () => {
           cleanup: {},
           plan_write: { action: "runtime.create", params: { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } } },
           plan_delete: { action: "runtime.delete", params: { runtime: "oc-test" } },
-          plan_edit: { path: "analysis.ipynb", ops: [{ op: "clearOutputs" }] },
+          plan_edit: { path: "analysis.ipynb", ops: [{ op: "create", cells: [] }] },
           plan_run: { runtime: "oc-test", code: "print(1)" },
           plan_cancel: { runId: "run-test" },
           plan_upload: { runtime: "oc-test", path: "data.csv" },

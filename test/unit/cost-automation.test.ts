@@ -1,5 +1,5 @@
 // The automation (design §8.3, §15.1): the consent matrix, the single owner lock, and one sweep over the Jupyter idle
-// rule — each blocker (busy kernel, recent activity, foreign session, extra connection, active run, tainted) leaves a
+// rule; each blocker (busy kernel, recent activity, foreign session, extra connection, active run, tainted) leaves a
 // runtime alone, and an idle one is released through the one release function.
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -84,6 +84,23 @@ describe("consent: which automation state applies (design §8.3 step 4)", () => 
     expect(["on", "on (consent)"].every((state) => automationRuns(state as never))).toBe(true)
     expect(["off", "off (access)", "not-owner"].some((state) => automationRuns(state as never))).toBe(false)
   })
+
+  it("defaults to off, so no background release happens without an explicit automation choice", async () => {
+    const options = await loadOptions({ access: "all" })
+    expect(options.automation).toBe("off")
+    const loop = createAutomationLoop({
+      options,
+      ledger: new MemoryLedger(),
+      runtime: new FakeRuntimeProtocol(),
+      colab: new FakeColabApi(),
+      release: new FakeRelease(),
+      clock: new FakeClock(NOW),
+      lockDir: tempDir(),
+    })
+    expect(loop.state()).toBe("off")
+    expect(await loop.tick()).toBeUndefined()
+    await loop.dispose()
+  })
 })
 
 describe("one automation owner per machine", () => {
@@ -147,13 +164,13 @@ describe("one automation owner per machine", () => {
 
   it("a process at another access level never takes the lock, so the process the person consented through keeps it", async () => {
     const dir = tempDir()
-    const safe = await loadOptions({})
+    const safe = await loadOptions({ automation: "auto" })
     const ledger = new MemoryLedger()
     const clock = new FakeClock(NOW)
     const first = createAutomationLoop({ options: safe, ledger, runtime: new FakeRuntimeProtocol(), colab: new FakeColabApi(), release: new FakeRelease(), clock, lockDir: dir })
     expect(first.state()).toBe("on")
     const asking = createAutomationLoop({
-      options: await loadOptions({ access: "ask-changes" }),
+      options: await loadOptions({ access: "ask-changes", automation: "auto" }),
       ledger,
       runtime: new FakeRuntimeProtocol(),
       colab: new FakeColabApi(),

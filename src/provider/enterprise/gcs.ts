@@ -2,7 +2,7 @@
  * The Cloud Storage JSON API client package E owns: list a bucket prefix and read an object, for an Enterprise job's
  * result notebook (design §6 `colab_execution`, §9.3 capture).
  *
- * Shapes are Google's Cloud Storage JSON API v1, fetched 2026-11-17:
+ * Shapes are bundled Cloud Storage JSON API v1 fixtures:
  * - `GET /storage/v1/b/{bucket}/o?prefix=&maxResults=&pageToken=` → `{ items: [{ name, size, updated }],
  *   nextPageToken }`; https://cloud.google.com/storage/docs/json_api/v1/objects/list
  * - `GET /storage/v1/b/{bucket}/o/{object}?alt=media` → the bytes; object names are URL-encoded, slashes included.

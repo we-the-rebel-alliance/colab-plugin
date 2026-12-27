@@ -17,7 +17,7 @@ function decode(part: string): Record<string, unknown> {
 }
 
 describe("Application Default Credentials (design §4)", () => {
-  it("§15.1 auth — ADC reads GOOGLE_APPLICATION_CREDENTIALS, then gcloud's file, then the metadata server", () => {
+  it("§15.1 auth; ADC reads GOOGLE_APPLICATION_CREDENTIALS, then gcloud's file, then the metadata server", () => {
     const files: Record<string, string> = {
       "/custom/sa.json": JSON.stringify(key),
       "/gcloud/application_default_credentials.json": JSON.stringify({ type: "authorized_user", client_id: "cid", client_secret: invented("csecret"), refresh_token: invented("1//", "rt") }),
@@ -30,11 +30,11 @@ describe("Application Default Credentials (design §4)", () => {
     expect(gcloudAdcPath({ CLOUDSDK_CONFIG: "/gcloud" })).toBe("/gcloud/application_default_credentials.json")
   })
 
-  it("§15.1 auth — a missing configured file is ADC_UNAVAILABLE, not a silent fall back to another source", () => {
+  it("§15.1 auth; a missing configured file is ADC_UNAVAILABLE, not a silent fall back to another source", () => {
     expect(() => findAdcSource({ env: { GOOGLE_APPLICATION_CREDENTIALS: "/missing.json" }, readFile: () => undefined })).toThrow(/^ADC_UNAVAILABLE: /)
   })
 
-  it("§15.1 auth — a service account key signs the JWT bearer grant with Google's claims, and no key reaches a message", async () => {
+  it("§15.1 auth; a service account key signs the JWT bearer grant with Google's claims, and no key reaches a message", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, { access_token: invented("ya29.", "adc"), expires_in: 3600, token_type: "Bearer" })
     const minted = await adcToken({ scopes: [SCOPES.cloudPlatform], environment: { env: { GOOGLE_APPLICATION_CREDENTIALS: "/key.json" }, readFile: () => JSON.stringify(key), fetch: http.fetch, now: () => NOW } })
@@ -48,7 +48,7 @@ describe("Application Default Credentials (design §4)", () => {
     expect(http.calls[0]!.body).not.toContain(key.private_key)
   })
 
-  it("§15.1 auth — a gcloud user credential refreshes, and its failure never prints the refresh token", async () => {
+  it("§15.1 auth; a gcloud user credential refreshes, and its failure never prints the refresh token", async () => {
     const http = new FakeHttp()
     http.route(
       (url) => url.host === "oauth2.googleapis.com" && url.pathname === "/token",
@@ -62,7 +62,7 @@ describe("Application Default Credentials (design §4)", () => {
     expect(formBody(http.calls[0]!).get("grant_type")).toBe("refresh_token")
   })
 
-  it("§15.1 auth — the metadata server is asked with Metadata-Flavor: Google, and its absence is ADC_UNAVAILABLE", async () => {
+  it("§15.1 auth; the metadata server is asked with Metadata-Flavor: Google, and its absence is ADC_UNAVAILABLE", async () => {
     const http = new FakeHttp()
     http.route(
       (url) => url.host === "metadata.google.internal",
@@ -77,7 +77,7 @@ describe("Application Default Credentials (design §4)", () => {
     expect(offline.calls.every((call) => new URL(call.url).host === "metadata.google.internal")).toBe(true)
   })
 
-  it("§15.1 auth — impersonation asks generateAccessToken for the target with scope and lifetime, and reads accessToken/expireTime", async () => {
+  it("§15.1 auth; impersonation asks generateAccessToken for the target with scope and lifetime, and reads accessToken/expireTime", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, { access_token: invented("ya29.", "caller"), expires_in: 3600, token_type: "Bearer" })
     http.route(
@@ -97,7 +97,7 @@ describe("Application Default Credentials (design §4)", () => {
     expect(adcIdentity({ impersonate: "runner@example-project.iam.gserviceaccount.com" })).toEqual({ email: "runner@example-project.iam.gserviceaccount.com", verified: true })
   })
 
-  it("§15.1 auth — an impersonation refusal is PERMISSION_DENIED naming the role, and no token is minted", async () => {
+  it("§15.1 auth; an impersonation refusal is PERMISSION_DENIED naming the role, and no token is minted", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, { access_token: invented("ya29.", "caller"), expires_in: 3600, token_type: "Bearer" })
     http.route(
@@ -113,20 +113,20 @@ describe("Application Default Credentials (design §4)", () => {
     expect(String((failure as Error).message)).toContain("roles/iam.serviceAccountTokenCreator")
   })
 
-  it("§15.1 auth — a Workload Identity Federation credential file is refused by name", async () => {
+  it("§15.1 auth; a Workload Identity Federation credential file is refused by name", async () => {
     const file = JSON.stringify({ type: "external_account", audience: "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/x", subject_token_type: "urn:ietf:params:oauth:token-type:jwt", token_url: "https://sts.googleapis.com/v1/token" })
     const failure = await adcToken({ scopes: [SCOPES.cloudPlatform], environment: { env: { GOOGLE_APPLICATION_CREDENTIALS: "/wif.json" }, readFile: () => file, fetch: new FakeHttp().fetch, now: () => NOW } }).catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: "ADC_UNAVAILABLE" })
     expect(String((failure as Error).message)).toContain("Workforce and Workload Identity Federation")
   })
 
-  it("§15.1 auth — a managed host is recognised by the engine's own project-config variables", () => {
+  it("§15.1 auth; a managed host is recognised by the engine's own project-config variables", () => {
     expect(isManagedHost({ OPENCODE_DISABLE_PROJECT_CONFIG: "1" })).toBe(true)
     expect(isManagedHost({ OPENCODE_CONFIG_PROJECT_DISABLE: "1" })).toBe(true)
     expect(isManagedHost({})).toBe(false)
   })
 
-  it("§15.1 auth — the signed assertion's input is the base64url header and claims, and its signature is not the key", () => {
+  it("§15.1 auth; the signed assertion's input is the base64url header and claims, and its signature is not the key", () => {
     const assertion = serviceAccountAssertion({ type: "service_account", client_email: "a@b.iam.gserviceaccount.com", private_key: key.private_key, private_key_id: "kid" }, [SCOPES.cloudPlatform], NOW)
     const [header, claims, signature] = assertion.split(".")
     expect(decode(header!)).toEqual({ alg: "RS256", typ: "JWT", kid: "kid" })
