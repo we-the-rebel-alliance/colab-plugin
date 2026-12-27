@@ -74,8 +74,25 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.1", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.2", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
+  })
+
+  test("status and probe name the sign-in command, and a headless account's own next step", async () => {
+    const answers = async (work: Record<string, unknown>) => {
+      const raw = { access: "all", accounts: { work } }
+      const { deps } = fakeDeps({ options: raw, directory })
+      const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, raw), problems: [], accountEvents: silentAccountEvents })
+      const probe = await handlers.probe!.run({ source: "runtimes" }, call("work")).catch((error: unknown) => error as { refusal?: { next?: string } })
+      return { status: (await handlers.status!.run({}, call("work"))) as Record<string, unknown>, probe: (probe as { refusal?: { next?: string } }).refusal?.next }
+    }
+    const command = expect.stringContaining("opencode mcp auth colab-work")
+    expect(await answers({})).toMatchObject({ status: { state: "needs_sign_in", nextStep: command }, probe: command })
+    const enterprise = { backend: "enterprise", project: "example-project", region: "us-central1" }
+    const variable = "Set COLAB_TEST_UNSET_TOKEN to a current access token."
+    expect(await answers({ ...enterprise, mode: "token", tokenEnv: "COLAB_TEST_UNSET_TOKEN" })).toMatchObject({ status: { state: "needs_sign_in", nextStep: variable }, probe: variable })
+    const adc = await answers({ ...enterprise, mode: "adc" })
+    expect(adc.status).toMatchObject({ state: "needs_sign_in", nextStep: expect.stringContaining("gcloud auth application-default login") })
   })
 
   test("status gives every account state to the account event recorder", async () => {

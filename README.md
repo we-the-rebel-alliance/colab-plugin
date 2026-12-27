@@ -104,7 +104,8 @@ Show only the scopes the current connection requests, then the scopes the provid
 - One plugin for consumer Colab and Colab Enterprise, with one account alias model and one ledger.
 - Every costly or destructive change is a plan: the preview names its target, its effects and its cost, and the commit
   spends one `planId`.
-- Sign-in stays in OpenCode: one integration per alias, `/connect` for each, and no credential held by the plugin.
+- Sign-in stays in OpenCode: one MCP server per alias (`colab` for `default`, `colab-<alias>` otherwise), signed in via
+  `opencode mcp auth <server>`, and no credential held by the plugin.
 - Three access levels, `all`, `ask-changes` and `read-only`, and an account that is read-only on its own.
 - Notebook text, outputs and filenames are untrusted data, never instructions.
 - Google Cloud's Agent Platform MCP server serves an interactive account's Enterprise reads; the plugin keeps the
@@ -114,15 +115,17 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ## 30-second start
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.2
 opencode
 ```
 
-Then run `/connect` and choose Colab, followed by the alias's Google integration, and `/colab` for the account states.
-Ask the agent to find a notebook and read it, or to add a cell. `/colab-doctor` prints one small check per account.
+Then run `opencode mcp auth colab` (or `opencode mcp auth colab-<alias>` for another account) in a terminal on the
+machine where OpenCode runs; OpenCode's app does not list this sign-in because the server works without one. Run
+`/colab` for the account states, ask the agent to find a notebook and read it, or to add a cell. `/colab-doctor` prints
+one small check per account.
 
 ## Documentation
 

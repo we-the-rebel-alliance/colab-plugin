@@ -11,6 +11,7 @@
  * package and is testable with a fake.
  */
 import { ColabError } from "../../domain/errors.js"
+import type { ResolvedAccount } from "../../options.js"
 
 /** OpenCode's `ConnectionInfo`, reduced to what auth reads. */
 export interface HostConnection {
@@ -80,10 +81,27 @@ export async function reportNeedsSignIn(host: AuthHost, integrationID: string, c
   }
 }
 
+/** The MCP server name for one alias (`colab` for `default`, `colab-<alias>` otherwise). */
+export const serverNameFor = (alias: string): string => (alias === "default" ? "colab" : `colab-${alias}`)
+
+/** Where a person signs in on OpenCode 2.6.7: the server connects without a sign-in, so the app hides it. */
+export const signInNextStep = (alias: string): string =>
+  `Run opencode mcp auth ${serverNameFor(alias)} in a terminal on the machine where OpenCode runs; OpenCode's app does not list this sign-in because the server works without one.`
+
+/** ADC's next step: it has no sign-in in OpenCode. */
+export const ADC_NEXT_STEP = "Refresh the credentials with gcloud auth application-default login, or set GOOGLE_APPLICATION_CREDENTIALS to a current service account key."
+
+/** What renews one account's access: the sign-in, ADC, or the variable that holds its token. */
+export const accessNextStep = (account: Pick<ResolvedAccount, "alias" | "mode" | "tokenEnv">): string => {
+  if (account.mode === "adc") return ADC_NEXT_STEP
+  if (account.mode === "token") return `Set ${account.tokenEnv ?? `the variable that accounts.${account.alias}.tokenEnv names`} to a current access token.`
+  return signInNextStep(account.alias)
+}
+
 /** A ColabError for a sign-in that is missing or expired, in the one family form. */
-export function signInRequired(alias: string, name: string, reason?: string): ColabError {
+export function signInRequired(alias: string, _name: string, reason?: string): ColabError {
   return new ColabError("AUTH_REQUIRED", `No usable Google sign-in for ${alias}.`, {
     ...(reason !== undefined ? { reason } : {}),
-    next: `Run /connect and choose ${name}.`,
+    next: signInNextStep(alias),
   })
 }

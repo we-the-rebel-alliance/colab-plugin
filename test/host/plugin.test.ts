@@ -36,12 +36,12 @@ describe("the built plugin in the real host", () => {
     if (!answer.ok) return
     expect(answer.output).toMatchObject({
       name: "colab",
-      version: "0.0.0-beta.1",
+      version: "0.0.0-beta.2",
       host: { version: "2.6.7", range: "2.6.7", tested: [] },
       state: "needs_sign_in",
       accounts: [{ alias: "default", state: "needs_sign_in" }],
       unguardedAgents: [],
-      nextStep: "Sign in to the account that needs it, then read status again.",
+      nextStep: "Run opencode mcp auth colab in a terminal on the machine where OpenCode runs; OpenCode's app does not list this sign-in because the server works without one.",
     })
   })
 })

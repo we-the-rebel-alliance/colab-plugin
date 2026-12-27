@@ -3,11 +3,13 @@
 1. Install the plugin and start OpenCode:
 
    ```sh
-   opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.1
+   opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.2
    opencode
    ```
 
-2. Run `/connect` and choose Colab, then the alias's Google integration. Run `/colab` to see the account state.
+2. Run `opencode mcp auth colab` (or `opencode mcp auth colab-<alias>` for another alias) in a terminal on the machine
+   where OpenCode runs; OpenCode's app does not list this sign-in because the server works without one. Run `/colab` to
+   see the account state.
 
 3. Ask the agent to find a notebook:
 

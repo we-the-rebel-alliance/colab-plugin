@@ -7,6 +7,7 @@ import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/regis
 import { DISPLAY_NAME } from "../constants.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
+import { accessNextStep } from "../provider/auth/host.js"
 import { googleOwner, localOwner, syntheticOwnerId } from "../provider/owner.js"
 import type { ResolvedAccount } from "../options.js"
 
@@ -61,7 +62,7 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
         traceparent: call.traceparent,
         ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
       })
-      return statusAnswer({
+      const answer = statusAnswer({
         manifest: input.manifest,
         version: input.version,
         hostVersion: input.hostVersion,
@@ -69,6 +70,8 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
         problems,
         unguardedAgents: await call.unguardedAgents(),
       })
+      const waiting = input.profiles.find((account) => signals[account.alias]?.state === "needs_sign_in")
+      return answer.state === "needs_sign_in" && waiting !== undefined ? { ...answer, nextStep: accessNextStep(waiting) } : answer
     },
   }
 }

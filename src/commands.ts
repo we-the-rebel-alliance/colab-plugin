@@ -10,7 +10,7 @@ import type { Manifest } from "./manifest.js"
 import type { Options, ResolvedAccount } from "./options.js"
 import type { Deps } from "./provider/index.js"
 import { DOCTOR_COMMAND, registerDoctor, type AuthEnv } from "./provider/auth/index.js"
-import type { AuthHost } from "./provider/auth/host.js"
+import { signInNextStep, type AuthHost } from "./provider/auth/host.js"
 import { cleanupDeps } from "./handlers/cleanup.js"
 import { cleanupActions, cleanupReport } from "./provider/cost/cleanup.js"
 import { providerHandlers } from "./handlers/provider.js"
@@ -36,16 +36,24 @@ function call(sessionID: string, alias: string): MethodCall {
   } as unknown as MethodCall
 }
 
-function usageText(alias: string, value: Readonly<Record<string, unknown>>): string {
+function usageText(alias: string, value: Readonly<Record<string, unknown>>, profiles: readonly ResolvedAccount[]): string {
   const accounts = Array.isArray(value.accounts) ? (value.accounts as readonly Record<string, unknown>[]) : []
   const runtimes = Array.isArray(value.runtimes) ? value.runtimes : []
   const runs = Array.isArray(value.runs) ? value.runs : []
   const cleanup = Array.isArray(value.cleanup) ? (value.cleanup as readonly Record<string, unknown>[]) : []
   const cost = value.cost !== null && typeof value.cost === "object" ? JSON.stringify(value.cost) : "unknown"
   const errors = Array.isArray(value.lastErrors) ? value.lastErrors.map(String) : []
+  const signInHints = accounts
+    .filter((account) => {
+      if (account.signedIn === true) return false
+      const profile = profiles.find((entry) => entry.alias === String(account.alias))
+      return profile === undefined || profile.mode === "interactive"
+    })
+    .map((account) => `Sign in (${String(account.alias)}): ${signInNextStep(String(account.alias))}`)
   const lines = [
     `${DISPLAY_NAME} status (${alias})`,
     `Accounts: ${accounts.map((account) => `${String(account.alias)} (${String(account.backend)}${account.signedIn === true ? "" : ", not signed in"})`).join(", ") || "none"}`,
+    ...signInHints,
     `Runtimes: ${runtimes.length}; runs in flight: ${runs.length}`,
     `Cost: ${cost}`,
     `Automation: ${String(value.automation ?? "unknown")}`,
@@ -81,7 +89,7 @@ export async function registerCommands(ctx: CommandContext, input: CommandsInput
             for (const alias of aliases) {
               try {
                 const answer = (await usage.run({}, call(sessionID, alias))) as Readonly<Record<string, unknown>>
-                parts.push(usageText(alias, answer))
+                parts.push(usageText(alias, answer, input.profiles))
               } catch (error) {
                 parts.push(`${DISPLAY_NAME} status (${alias}) is unavailable: ${error instanceof Error ? error.message.split("\n", 1)[0] : String(error)}`)
               }

@@ -88,6 +88,7 @@ describe("/colab-doctor (design §14)", () => {
       const { doctor } = setup(consumer, { http })
       const checks = await doctor.checks("ses_1")
       expect(checks[0]).toMatchObject({ check: "runtimespecs.list", status: item.expected })
+      if (item.status === 401) expect(checks[0]!.next).toContain("opencode mcp auth colab")
       if (item.expected === "API_DISABLED") expect(checks[0]!.enableUrl).toContain("apiid=colaboratory.googleapis.com")
     }
   })
@@ -122,6 +123,15 @@ describe("/colab-doctor (design §14)", () => {
     const outcomes = await missing.doctor.checks("ses_1")
     expect(outcomes[0]).toMatchObject({ check: "notebookRuntimeTemplates.list", status: "PROJECT_REQUIRED" })
     expect(http.calls).toHaveLength(0)
+  })
+
+  it("a headless account that Google refuses is told to renew its own credentials", async () => {
+    const http = new FakeHttp()
+    http.route((url) => url.host === "aiplatform.googleapis.com", () => new Response("{}", { status: 401 }))
+    const config = loadOptions({ accounts: { work: { backend: "enterprise", mode: "token", tokenEnv: "COLAB_TOKEN", project: "p", region: "r" } } })
+    const auth = createAuth({ options: config, clock: new FakeClock(NOW), host: new FakeAuthHost(), fetch: http.fetch, env: { COLAB_TOKEN: invented("ya29.", "env") } })
+    const checks = await new Doctor({ options: config, auth, fetch: http.fetch, assert: async () => undefined }).checks("ses_1")
+    expect(checks[0]).toMatchObject({ status: "AUTH_REQUIRED", next: "Set COLAB_TOKEN to a current access token." })
   })
 
   it("§14; at read-only the runtime print is skipped and nothing is asserted for it", async () => {

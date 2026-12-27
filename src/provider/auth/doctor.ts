@@ -16,6 +16,7 @@ import { ColabError, type ErrorCode } from "../../domain/errors.js"
 import { OPERATIONS, PROBE_ACTION, accountResource, runResources, type Operation } from "../../domain/actions.js"
 import type { Auth } from "../ports.js"
 import { redact } from "../../redact.js"
+import { accessNextStep } from "./host.js"
 import type { Options, ResolvedAccount } from "../../options.js"
 import { googleFetch } from "./google.js"
 import { SCOPES, widerThanAccess } from "./scopes.js"
@@ -102,8 +103,8 @@ async function get(url: string, token: string, fetchImpl: typeof globalThis.fetc
 }
 
 /** One answer as design §14's code, without Google's text. */
-function failure(check: { account: string; backend: "colab" | "enterprise"; check: string }, answer: Answer, api: string, notFound?: string): DoctorCheck {
-  if (answer.status === 401) return { ...check, status: "AUTH_REQUIRED", detail: "Google rejected the sign-in.", next: `Sign in again with /connect for ${check.account}.` }
+function failure(account: ResolvedAccount, check: { account: string; backend: "colab" | "enterprise"; check: string }, answer: Answer, api: string, notFound?: string): DoctorCheck {
+  if (answer.status === 401) return { ...check, status: "AUTH_REQUIRED", detail: "Google rejected the sign-in.", next: accessNextStep(account) }
   if (answer.status === 403) {
     if (answer.disabled) return { ...check, status: "API_DISABLED", detail: "the API is not enabled for this account's Google Cloud project.", enableUrl: enableUrl(api) }
     if (check.backend === "colab") return { ...check, status: "COLAB_API_UNAVAILABLE", detail: "Google refused the Colab API for this OAuth client or its project.", next: "Notebook editing still works; runs need an enterprise account, or the operator enables colaboratory.googleapis.com for the client's project." }
@@ -158,7 +159,7 @@ export class Doctor {
       return accountFailure(account, check, error)
     }
     if (answer.ok) return { ...base, status: "OK" }
-    return failure(base, answer, api, notFound)
+    return failure(account, base, answer, api, notFound)
   }
 
   /** The runtime print: skipped at read-only, without a wired probe, or when the account has no runtime of ours. */

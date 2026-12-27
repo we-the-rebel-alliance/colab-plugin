@@ -58,6 +58,12 @@ describe("Application Default Credentials (design §4)", () => {
     const failure = await adcToken({ scopes: [SCOPES.cloudPlatform], environment: { env: { CLOUDSDK_CONFIG: "/gcloud" }, readFile: (path) => files[path as keyof typeof files], fetch: http.fetch, now: () => NOW } }).catch((error: unknown) => error)
     expect(failure).toMatchObject({ code: "AUTH_REQUIRED" })
     expect(String((failure as Error).message)).not.toContain("1//sensitive-refresh")
+
+    // Any other refusal of the token endpoint names ADC's own next step too, never OpenCode's sign-in.
+    const other = new FakeHttp()
+    other.route((url) => url.host === "oauth2.googleapis.com", () => jsonResponse(400, { error: "unsupported_grant_type" }))
+    const refused = await adcToken({ scopes: [SCOPES.cloudPlatform], environment: { env: { CLOUDSDK_CONFIG: "/gcloud" }, readFile: (path) => files[path as keyof typeof files], fetch: other.fetch, now: () => NOW } }).catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: "UNAVAILABLE", next: expect.stringContaining("gcloud auth application-default login") })
     expect((failure as ColabError).next).toContain("gcloud auth application-default login")
     expect(formBody(http.calls[0]!).get("grant_type")).toBe("refresh_token")
   })

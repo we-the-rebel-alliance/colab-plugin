@@ -6,6 +6,7 @@
 import { ColabError } from "../../domain/errors.js"
 import type { Options, ResolvedAccount } from "../../options.js"
 import type { Auth, Identity } from "../ports.js"
+import { signInNextStep } from "../auth/host.js"
 import { gcsParts } from "./ids.js"
 
 /** The scopes a Vertex AI notebook call and a bucket read take. */
@@ -111,7 +112,10 @@ export async function runIdentity(env: EnterpriseEnv, settings: EnterpriseSettin
   const identity: Identity | undefined = await env.auth.identity(settings.alias, signal)
   if (!identity) {
     throw new ColabError("AUTH_REQUIRED", `runAsUser: true needs your signed-in email for executionUser, and the account has no identity.`, {
-      next: `Sign in again with /connect and the Colab Enterprise account "${settings.alias}".`,
+      next:
+        env.options.accounts.find((entry) => entry.alias === settings.alias)?.mode === "interactive"
+          ? signInNextStep(settings.alias)
+          : `Set accounts.${settings.alias}.serviceAccount: a headless account names no signed-in email.`,
     })
   }
   return { as: "user", executionUser: identity.email, label: `you (${identity.email})` }
