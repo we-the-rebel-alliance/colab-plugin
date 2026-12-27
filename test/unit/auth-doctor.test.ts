@@ -1,4 +1,4 @@
-// §14 and §4: `/colab-doctor` — one small read per account, design §14's codes, the read-only skip and the runtime
+// §14 and §4: `/colab-doctor`; one small read per account, design §14's codes, the read-only skip and the runtime
 // print asserted as colab.run, and never Google's text in the message.
 import { describe, expect, it } from "vitest"
 import { Doctor, formatDoctor, summarizeDoctor, type DoctorRuntimeProbe } from "../../src/provider/auth/doctor.js"
@@ -44,7 +44,7 @@ const consumer = { accounts: { default: {} } }
 const enterprise = { accounts: { work: { backend: "enterprise", access: "write", project: "example-project", region: "us-central1", outputBucket: "gs://example-bucket/runs" } } }
 
 describe("/colab-doctor (design §14)", () => {
-  it("§14 — a consumer account's runtimespecs.list is one read, asserted as colab.probe on the account", async () => {
+  it("§14; a consumer account's runtimespecs.list is one read, asserted as colab.probe on the account", async () => {
     const http = new FakeHttp()
     http.on("colaboratory.googleapis.com", "/v1beta/runtimespecs", 200, { runtimeSpecs: [] })
     const { doctor, asserts } = setup(consumer, { http })
@@ -57,7 +57,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(http.calls[0]!.headers["authorization"]).toBe(["Bearer", invented("ya29.", "test-access-token")].join(" "))
   })
 
-  it("§14 — an Enterprise account checks templates and one bucket listing, and the message names both", async () => {
+  it("§14; an Enterprise account checks templates and one bucket listing, and the message names both", async () => {
     const http = new FakeHttp()
     http.on("aiplatform.googleapis.com", "/v1/projects/example-project/locations/us-central1/notebookRuntimeTemplates", 200, {})
     http.route((url) => url.host === "storage.googleapis.com", () => new Response("{}", { status: 200 }))
@@ -74,7 +74,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(new URL(http.calls[1]!.url).searchParams.get("prefix")).toBe("runs")
   })
 
-  it("L1 — a Colab API refusal is COLAB_API_UNAVAILABLE (the capability gate), and §14's other codes come from the HTTP answer", async () => {
+  it("L1; a Colab API refusal is COLAB_API_UNAVAILABLE (the capability gate), and §14's other codes come from the HTTP answer", async () => {
     const cases: { status: number; body: unknown; expected: string }[] = [
       { status: 401, body: {}, expected: "AUTH_REQUIRED" },
       { status: 403, body: { error: { status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } }, expected: "API_DISABLED" },
@@ -92,7 +92,7 @@ describe("/colab-doctor (design §14)", () => {
     }
   })
 
-  it("§14 — an Enterprise IAM refusal is PERMISSION_DENIED, and a missing bucket is SKIPPED with its setting", async () => {
+  it("§14; an Enterprise IAM refusal is PERMISSION_DENIED, and a missing bucket is SKIPPED with its setting", async () => {
     const http = new FakeHttp()
     http.on("aiplatform.googleapis.com", "/v1/projects/p/locations/r/notebookRuntimeTemplates", 403, { error: { status: "PERMISSION_DENIED" } })
     const { doctor } = setup({ accounts: { work: { backend: "enterprise", project: "p", region: "r" } } }, { http })
@@ -102,7 +102,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(checks[1]!.next).toContain("outputBucket")
   })
 
-  it("§14 — the bucket's 404 is its own message, and no Google text is shown", async () => {
+  it("§14; the bucket's 404 is its own message, and no Google text is shown", async () => {
     const http = new FakeHttp()
     http.on("aiplatform.googleapis.com", "/v1/projects/p/locations/r/notebookRuntimeTemplates", 200, {})
     http.route((url) => url.host === "storage.googleapis.com", () => new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 }))
@@ -111,7 +111,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(checks[1]).toMatchObject({ status: "ERROR", detail: "the bucket was not found." })
   })
 
-  it("§14 — an account's own failures are reported before any Google call: AUTH_REQUIRED and PROJECT_REQUIRED", async () => {
+  it("§14; an account's own failures are reported before any Google call: AUTH_REQUIRED and PROJECT_REQUIRED", async () => {
     const signedOut = setup(consumer, { signedIn: false })
     const checks = await signedOut.doctor.checks("ses_1")
     expect(checks[0]).toMatchObject({ status: "AUTH_REQUIRED" })
@@ -124,7 +124,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(http.calls).toHaveLength(0)
   })
 
-  it("§14 — at read-only the runtime print is skipped and nothing is asserted for it", async () => {
+  it("§14; at read-only the runtime print is skipped and nothing is asserted for it", async () => {
     const http = new FakeHttp()
     http.on("colaboratory.googleapis.com", "/v1beta/runtimespecs", 200, {})
     const { doctor, asserts } = setup({ access: "read-only" }, { http })
@@ -135,7 +135,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(asserts.map((assert) => assert.action)).not.toContain("colab.run")
   })
 
-  it("§14 — with a runtime of ours, the print asserts colab.run on the operation and the runtime, then runs", async () => {
+  it("§14; with a runtime of ours, the print asserts colab.run on the operation and the runtime, then runs", async () => {
     const http = new FakeHttp()
     http.on("colaboratory.googleapis.com", "/v1beta/runtimespecs", 200, {})
     const printed: string[] = []
@@ -147,7 +147,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(asserts).toContainEqual({ action: "colab.run", resources: ["default:jupyter.kernels.execute", "default:runtime:oc-runtime-1"] })
   })
 
-  it("§14 — a denied colab.run runs no code; a runtime refusal keeps its own code", async () => {
+  it("§14; a denied colab.run runs no code; a runtime refusal keeps its own code", async () => {
     const http = new FakeHttp()
     http.on("colaboratory.googleapis.com", "/v1beta/runtimespecs", 200, {})
     let printed = 0
@@ -170,7 +170,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(outcome.find((check) => check.check === "runtime print(1)")!.status).toBe("ERROR")
   })
 
-  it("§14 — Google's text never reaches the message, and the summary counts OK and attention", async () => {
+  it("§14; Google's text never reaches the message, and the summary counts OK and attention", async () => {
     const http = new FakeHttp()
     http.route(
       (url) => url.host === "colaboratory.googleapis.com",
@@ -184,7 +184,7 @@ describe("/colab-doctor (design §14)", () => {
     expect(summarizeDoctor(await doctor.checks("ses_1"))).toContain("need")
   })
 
-  it("§14 — an Enterprise read account's cloud-platform is reported as SCOPE_WIDER_THAN_ACCESS", async () => {
+  it("§14; an Enterprise read account's cloud-platform is reported as SCOPE_WIDER_THAN_ACCESS", async () => {
     const http = new FakeHttp()
     http.on("aiplatform.googleapis.com", "/v1/projects/p/locations/r/notebookRuntimeTemplates", 200, {})
     http.route((url) => url.host === "storage.googleapis.com", () => new Response("{}", { status: 200 }))

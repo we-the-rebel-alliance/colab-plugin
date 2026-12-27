@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest"
 import { checkOutput } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { listRuns } from "../../src/sources/runs.js"
+import { manifest } from "../../src/manifest.js"
 import { readRuntimes } from "../../src/sources/runtimes.js"
 import { localOwnerOf } from "../../src/provider/owner.js"
 import type { RunRecord, RuntimeRecord } from "../../src/provider/ports.js"
@@ -48,6 +49,7 @@ describe("colab.runs", () => {
     expect(page.events).toHaveLength(2)
     expect(page.events.map((event) => event.external_id)).toEqual(["run-1", "run-2"])
     expect(page.events[0]!.kind).toBe("x-colab/run")
+    expect(page.events[0]!.ids).toEqual({ runId: "run-1", runtime: "oc-work", notebook: "analysis.ipynb" })
     expect(page.events[0]!.hash).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(page.trust).toBe("untrusted")
     expect(page.more).toBe(false)
@@ -124,6 +126,23 @@ describe("colab.runs", () => {
     const clock = new FakeClock()
     const ledger = new MemoryLedger(clock)
     await expect(listRuns({ ledger, clock, ledgerDays: 90 }, "work", OWNER, { limit: 100, cursor: "not-a-cursor" })).rejects.toBeInstanceOf(RegisterError)
+  })
+})
+
+describe("Decision 0091 event mappings", () => {
+  test("colab.runs emits x-colab/run with runtime, run and notebook ids and actions map them", () => {
+    const mapped = manifest.actions.filter((action) => action.appliesTo?.events !== undefined)
+    expect(mapped.map((action) => action.id).sort()).toEqual(["colab.cancel", "colab.download", "colab.run", "colab.upload"])
+    for (const action of mapped) {
+      const properties = (action.input as { properties?: Record<string, unknown> }).properties ?? {}
+      for (const binding of action.appliesTo?.events ?? []) {
+        expect(binding.kind, action.id).toBe("x-colab/run")
+        for (const field of Object.keys(binding.input)) {
+          expect(properties, `${action.id}.${field}`).toHaveProperty(field)
+        }
+      }
+    }
+    expect(manifest.sources.find((source) => source.id === "colab.runs")).toMatchObject({ reads: "x-colab/run" })
   })
 })
 

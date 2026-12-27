@@ -40,6 +40,7 @@ import type {
   ProviderRead,
   Release,
   RunRecord,
+  ScheduleReservation,
   RuntimeProtocol,
   RuntimeRecord,
   RuntimeSpecKey,
@@ -478,7 +479,7 @@ export class FakeBudget implements Budget {
   verdict: "ok" | "warn" | "refuse" = "ok"
   /** The unit the answer's figures are in: USD for Enterprise, runtime-hours for consumer. */
   unit: "usd" | "runtime-hours" = "usd"
-  async check(account: string, input: { action: "runtime.create" | "job.create" | "schedule.create" | "schedule.resume"; usd?: number; runtimeHours?: number }, _signal?: AbortSignal) {
+  async check(account: string, input: { action: "runtime.create" | "job.create" | "schedule.create" | "schedule.update" | "schedule.resume"; usd?: number; runtimeHours?: number }, _signal?: AbortSignal) {
     this.checks.push({ account, ...input })
     return { verdict: this.verdict, ...(this.verdict === "ok" ? {} : { spent: 10, limit: 10, unit: this.unit }) }
   }
@@ -486,8 +487,9 @@ export class FakeBudget implements Budget {
 
 /** A price table a test fills: USD/h per machine, plus per accelerator; one region. */
 export class FakePrices implements Prices {
-  readonly asOf = "2026-11-17"
-  readonly source = "test table"
+  readonly asOf = "unverified"
+  readonly source = "unverified test table"
+  readonly verified = false
   readonly region = "us-central1"
   machines = new Map<string, number>([["e2-standard-4", 0.19]])
   accelerators = new Map<string, number>([["T4", 0.4]])
@@ -559,6 +561,7 @@ export class FakeNotebookStore implements NotebookStore {
 export class MemoryLedger implements Ledger {
   runtimes = new Map<string, RuntimeRecord>()
   runs = new Map<string, RunRecord>()
+  scheduleReservations = new Map<string, ScheduleReservation>()
   events: LedgerEvent[] = []
   private nextSeq = 1
   constructor(private readonly clock: Clock = new FakeClock()) {}
@@ -590,6 +593,15 @@ export class MemoryLedger implements Ledger {
   }
   async listRuns(filter: { account?: string; since?: string; state?: RunRecord["state"] } = {}) {
     return [...this.runs.values()].filter((run) => (filter.account === undefined || run.account === filter.account) && (filter.state === undefined || run.state === filter.state) && (filter.since === undefined || run.startedAt >= filter.since))
+  }
+  async putScheduleReservation(record: ScheduleReservation) {
+    this.scheduleReservations.set(record.token, record)
+  }
+  async getScheduleReservation(token: string) {
+    return this.scheduleReservations.get(token)
+  }
+  async listScheduleReservations(filter: { account?: string } = {}) {
+    return [...this.scheduleReservations.values()].filter((record) => filter.account === undefined || record.account === filter.account)
   }
   async append(event: Omit<LedgerEvent, "seq" | "at">) {
     const full = { ...event, seq: this.nextSeq++, at: this.clock.now().toISOString() }

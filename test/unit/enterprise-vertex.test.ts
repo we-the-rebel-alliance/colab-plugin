@@ -1,6 +1,6 @@
 /**
  * Package E's Vertex AI and Cloud Storage clients over a fake `fetch`: the request shapes Google documents (v1 discovery
- * revision 20261107; Cloud Storage JSON API v1, fetched 2026-11-17), the error envelope mapped to the plugin's codes,
+ * revision 20261107; bundled Cloud Storage JSON API v1 fixtures), the error envelope mapped to the plugin's codes,
  * retries on reads only, and the fields the port does not carry (`machineType`, `executionTimeoutSeconds`, the schedule's
  * job request, idle shutdown, EUC). No network: every answer is a recorded shape.
  */

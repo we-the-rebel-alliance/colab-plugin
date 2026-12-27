@@ -1,4 +1,4 @@
-// Package C's must-prove item "the notebook model" (design §15.1): nbformat 4.0–4.5 round-trips byte for byte when
+// Package C's must-prove item "the notebook model" (design §15.1): nbformat 4.0-4.5 round-trips byte for byte when
 // unchanged, ids are derived in memory and never written by a read, every edit operation, and a run's outputs merge by
 // cell id or answer NOTEBOOK_CHANGED.
 import { describe, expect, it } from "vitest"
@@ -31,7 +31,7 @@ import { invented } from "../support/invented.js"
 const bytes = (text: string) => Buffer.from(text, "utf8")
 const decode = (value: Uint8Array) => new TextDecoder().decode(value)
 
-/** A 4.0–4.4 notebook as nbformat writes one: no ids, sources split into lines. */
+/** A 4.0-4.4 notebook as nbformat writes one: no ids, sources split into lines. */
 const v44 = `{"cells":[{"cell_type":"code","execution_count":2,"metadata":{},"outputs":[{"name":"stdout","output_type":"stream","text":["ok\\n"]}],"source":["print(1)\\n"]},{"cell_type":"markdown","metadata":{},"source":["# Title\\n","two\\n"]}],"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"nbformat":4,"nbformat_minor":4}`
 
 /** A 4.5 notebook with explicit ids, an odd layout and a trailing newline: nothing may reformat it. */
@@ -53,7 +53,7 @@ const v45 = `{
 `
 
 describe("nbformat 4", () => {
-  it("round-trips 4.0–4.5 byte for byte when nothing changed", () => {
+  it("round-trips 4.0-4.5 byte for byte when nothing changed", () => {
     for (const minor of [0, 1, 2, 3, 4]) {
       const raw = bytes(minor === 4 ? v44 : v44.replace('"nbformat_minor":4', `"nbformat_minor":${minor}`))
       expect(serializeNotebook(parseNotebook(raw)), `4.${minor}`).toEqual(raw)

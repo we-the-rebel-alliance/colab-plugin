@@ -1,6 +1,6 @@
 /**
  * Design §15.1 "Idempotency": a job's client-chosen `notebookExecutionJobId` joins on ALREADY_EXISTS, a create is never
- * sent twice by the plugin, and `schedules.create` — which has no id — is never retried and is reconciled by its unique
+ * sent twice by the plugin, and `schedules.create`; which has no id; is never retried and is reconciled by its unique
  * display-name token, answering UNCERTAIN when the token is not found (design §7.2, §8.6).
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -170,7 +170,10 @@ describe("a lost create answer (review M1)", () => {
       { status: 404, body: { error: { code: 404, status: "NOT_FOUND", message: "no job" } } },
     ])
     const { vertex } = client(fetchImpl)
-    await expect(vertex.createJob("work", { jobId: "oc-job-y", body: {} }, new AbortController().signal)).rejects.toMatchObject({ code: "UNCERTAIN", next: "colab_jobs lists the account's jobs before planning again." })
+    await expect(vertex.createJob("work", { jobId: "oc-job-y", body: {} }, new AbortController().signal)).rejects.toMatchObject({
+      code: "UNCERTAIN",
+      next: "Do not retry automatically; check colab_jobs and reconcile the job before any new create.",
+    })
     expect(calls.at(-1)!.url).toContain("/notebookExecutionJobs/oc-job-y")
   })
 
@@ -222,7 +225,7 @@ describe("a lost create answer (review M1)", () => {
     const { vertex, runner, fakes } = setup(directory)
     const planned = (await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path } } }, call(), runner)) as { plan: unknown; preview: { jobId: string } }
     vertex.failNextCreate = new ColabError("UNCERTAIN", "The job create's answer was lost, and no job with its id exists.", { next: "colab_jobs lists the account's jobs before planning again." })
-    expect(await runTool("write", { plan: planned.plan }, call(), runner)).toMatchObject({ state: "failed", error: "UNAVAILABLE", next: "colab_jobs lists the account's jobs before planning again." })
+    expect(await runTool("write", { plan: planned.plan }, call(), runner)).toMatchObject({ state: "failed", error: "UNAVAILABLE", next: expect.stringContaining("Do not retry automatically") })
     // The create's intent is in the ledger, unresolved.
     expect(fakes.ledger.runs.size).toBe(1)
   })
@@ -291,7 +294,7 @@ describe("a create's intent is in the ledger before the call (review R1)", () =>
     expect(await runTool("write", { plan: second.plan }, call(), runner)).toMatchObject({
       error: "UNAVAILABLE",
       message: expect.stringContaining(first.preview.jobId),
-      next: expect.stringContaining("Check colab_jobs"),
+      next: expect.stringContaining("colab_jobs"),
     })
     expect(await ledger.getRun(first.preview.jobId)).toMatchObject({ state: "running", errorCode: "UNCERTAIN" })
     expect(vertex.jobBodies).toHaveLength(1)

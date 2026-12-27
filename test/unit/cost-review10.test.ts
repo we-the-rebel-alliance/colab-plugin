@@ -1,4 +1,4 @@
-// Review colab #10 (399622ca), R1–R5, with the fixed expectations. R1, R2 and R5 run through package B's real
+// Review colab #10 (399622ca), R1-R5, with the fixed expectations. R1, R2 and R5 run through package B's real
 // transport and Colab client, so the fence that hid M1 and M2 is the real one (review LOW 6). R4 uses the run shape the
 // accepted contract request 1 gives E: `estimatedUsd` at the job's commit.
 import { mkdtempSync, rmSync } from "node:fs"

@@ -144,7 +144,7 @@ describe("the Enterprise and seam ports, as their fakes and Day 0's stubs implem
     expect(reads).toEqual([OPERATIONS.jobsGet, OPERATIONS.jobOperationsList, OPERATIONS.storageObjectsGet])
   })
 
-  it("prices the machines the dated table knows", async () => {
+  it("prices the machines the unverified bundled table knows", async () => {
     const prices = new FakePrices()
     expect(prices.usdPerHour({ machine: "e2-standard-4", accelerator: "T4" })).toBeCloseTo(0.59)
     expect(prices.usdPerHour({ machine: "e2-standard-4", region: "europe-west4" })).toBeUndefined()

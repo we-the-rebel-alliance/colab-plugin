@@ -27,14 +27,42 @@ try {
   const bytes = readFileSync(resolve(name + "/icon-128.png"))
   const providerIcon = "data:image/png;base64," + bytes.toString("base64")
   const stage = presentation.connection ? "review" : "ready"
-  const input = { presentation, providerIcon, stage }
+  const requested = presentation.connection ? Object.keys(presentation.connection.scopeDescriptions ?? {}) : []
+  const input = { presentation, providerIcon, stage, scopes: requested }
   const plain = connectionPage(input)
-  const branded = connectionPage({ ...input, brand: { name: "Sample host", accent: "#3454bc" } })
-  assert.ok(plain.includes(providerIcon) && branded.includes(providerIcon))
-  assert.ok(!plain.includes("Sample host") && branded.includes("Sample host"))
-  assert.equal(connectionView(input).stage, stage)
+  assert.ok(plain.includes(providerIcon))
+  assert.ok(!/Sample host|Northwind Lab/.test(plain))
+  assert.ok(!/(?:src|href)=["']https?:/i.test(plain))
+  for (const brand of [
+    { name: "Sample host", accent: "#3454bc" },
+    { name: "Northwind Lab", accent: "#0f766e" },
+  ]) {
+    const branded = connectionPage({ ...input, brand })
+    assert.ok(branded.includes(providerIcon) && branded.includes(brand.name))
+    assert.ok(!/(?:src|href)=["']https?:/i.test(branded))
+  }
+  const view = connectionView(input)
+  assert.equal(view.stage, stage)
   if (presentation.connection) {
+    for (const scope of requested) assert.ok(view.access.some((entry) => entry.scope === scope && entry.description !== scope))
+    const target = { host: "host:fixture", subject: "person:fixture", workspace: "workspace:fixture", provider: presentation.provider.id, alias: "work", attempt: "attempt:fixture" }
     assert.equal(connectionView({ ...input, stage: "connected" }).stage, "verifying")
+    const verified = connectionView({
+      ...input,
+      stage: "connected",
+      target,
+      observation: { target, state: "ready", grantedScopes: [requested[0] ?? "openid"] },
+    })
+    assert.equal(verified.stage, "connected")
+    assert.deepEqual(verified.access.map((entry) => entry.scope), [requested[0] ?? "openid"])
+    const wrongAccount = connectionView({
+      ...input,
+      stage: "connected",
+      target,
+      observation: { target: { ...target, subject: "person:other" }, state: "ready", grantedScopes: requested },
+    })
+    assert.equal(wrongAccount.stage, "failed")
+    assert.ok(!JSON.stringify(wrongAccount).includes("person:other"))
   } else {
     assert.throws(() => connectionView({ ...input, stage: "review" }))
   }

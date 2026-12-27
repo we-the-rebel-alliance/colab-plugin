@@ -16,9 +16,11 @@ import type { HandlerContext, PlanHandler } from "../types.js"
 import { OPERATIONS } from "../../domain/actions.js"
 import { ColabError } from "../../domain/errors.js"
 import type { EnterpriseSchedule } from "../ports.js"
-import { PRICES_AS_OF, acceleratorShort, priceOf, usd } from "./prices.js"
+import { PRICES_AS_OF, PRICES_SOURCE, acceleratorShort, priceOf, usd } from "./prices.js"
 import { runIdentity, type RunIdentity } from "./account.js"
-import { budgetCheck, checkCost, checkScheduleCost, chooseCompute, describeNotebook, labelsFor, notebookForJob, notebookParam, payloadOf, scheduleCompute, scheduleCost, scheduleNameOf, runsUntil, settingsFor } from "./common.js"
+import { budgetCheck, checkCost, checkScheduleCost, chooseCompute, describeNotebook, labelsFor, notebookForJob, notebookParam, payloadOf, scheduleCompute, scheduleCost, scheduleNameOf, runsUntil, settingsFor, type ScheduleCost } from "./common.js"
+import { enterpriseCost, unsettledCommitCost } from "../cost/metering.js"
+import { durationMicros, microsToUsd, multiplyMicros, positiveUsdMicros, usdMicros } from "../cost/micros.js"
 import { cronWithZone, minimumGap, nextRuns, occurrencesBetween, parseCron } from "./cron.js"
 import { lastSegment, scheduleSuffix } from "./ids.js"
 import { nextRunsOf } from "./common.js"
@@ -90,6 +92,45 @@ async function costOf(ctx: HandlerContext, schedule: EnterpriseSchedule) {
   return { compute, ...scheduleCost(schedule, ctx, compute) }
 }
 
+type CheckedScheduleCost = ScheduleCost & {
+  readonly capUsd?: number
+  readonly capUsdMicros?: number
+  readonly ceilingUsdMicros?: number
+}
+
+function scheduleCostBlock(
+  kind: "schedule.update" | "schedule.resume",
+  cost: CheckedScheduleCost,
+  runsPerMonth: number,
+): Readonly<Record<string, unknown>> {
+  const timeoutMinutes = cost.timeoutMinutes ?? GOOGLE_DEFAULT_TIMEOUT_SECONDS / 60
+  if (
+    cost.perRunUsdMicros === undefined ||
+    cost.usdPerHourMicros === undefined ||
+    cost.capUsdMicros === undefined ||
+    cost.ceilingUsdMicros === undefined
+  ) {
+    throw new ColabError("ESTIMATE_UNKNOWN", "The schedule's cost cannot be expressed as exact whole microdollars.", {
+      next: "Use a priced machine and rates with at most six decimal places.",
+    })
+  }
+  const perMonthMicros = multiplyMicros(cost.perRunUsdMicros, runsPerMonth)
+  return enterpriseCost({
+    usdPerHourMicros: cost.usdPerHourMicros,
+    timeoutMinutes,
+    estimateMicros: cost.perRunUsdMicros,
+    capMicros: cost.capUsdMicros,
+    ceilingMicros: cost.ceilingUsdMicros,
+    pricing: { source: cost.pricesSource, asOf: PRICES_AS_OF, region: cost.pricesRegion, ...(cost.overridden !== undefined ? { overridden: cost.overridden } : {}) },
+    kind,
+    totals: {
+      perRunMicros: cost.perRunUsdMicros,
+      runsPerMonth,
+      ...(perMonthMicros !== undefined ? { perMonthMicros } : {}),
+    },
+  })
+}
+
 interface SchedulePayload {
   readonly token: string
   readonly displayName: string
@@ -104,8 +145,11 @@ interface SchedulePayload {
   readonly timeoutMinutes: number
   readonly estimateUsd: number
   readonly maxUsd: number
+  readonly estimateUsdMicros: number
+  readonly capUsdMicros: number
   readonly outputUri: string
   readonly identity: { readonly as: "serviceAccount" | "user"; readonly serviceAccount?: string; readonly executionUser?: string }
+  readonly cost: Readonly<Record<string, unknown>>
 }
 
 interface ScheduleFingerprint {
@@ -117,8 +161,7 @@ interface ScheduleFingerprint {
   readonly accelerator: string
   readonly template: string
   readonly timeoutMinutes: number
-  readonly estimateUsd: number
-  readonly maxUsd: number
+  readonly estimateUsdMicros: number
   readonly outputUri: string
   readonly identity: string
 }
@@ -139,10 +182,28 @@ async function recheck(ctx: HandlerContext, payload: SchedulePayload, fingerprin
   }
   const price = priceOf({ machine: payload.machine, ...(payload.accelerator !== undefined ? { accelerator: payload.accelerator } : {}), ...(payload.acceleratorCount !== undefined ? { acceleratorCount: payload.acceleratorCount } : {}), region: ctx.account.region, ...(ctx.deps.options.rates !== undefined ? { rates: ctx.deps.options.rates } : {}) })
   if (!price) throw new ColabError("PLAN_CHANGED", "The price of this compute is no longer known.")
-  const estimate = price.usdPerHour * (payload.timeoutMinutes / 60)
-  if (estimate > fingerprint.estimateUsd * 1.1) throw new ColabError("PLAN_CHANGED", "The cost estimate rose by more than 10 % since the preview.", { next: "Plan again and show the new estimate." })
+  const rateMicros = positiveUsdMicros(price.usdPerHour)
+  const estimateMicros = rateMicros === undefined ? undefined : durationMicros(rateMicros, payload.timeoutMinutes * 60)
+  if (rateMicros === undefined || estimateMicros === undefined || rateMicros !== price.usdPerHourMicros) {
+    throw new ColabError("PLAN_CHANGED", "The price of this compute no longer converts exactly to whole microdollars.")
+  }
+  const estimate = microsToUsd(estimateMicros)
+  if (estimateMicros > fingerprint.estimateUsdMicros * 1.1) throw new ColabError("PLAN_CHANGED", "The cost estimate rose by more than 10 % since the preview.", { next: "Plan again and show the new estimate." })
   // The cap holds even when `rates` changed between the preview and now (review LOW 5).
-  if (estimate > payload.maxUsd) throw new ColabError("COST_CAP", `Each run's worst case is now $${estimate.toFixed(2)}, over the $${payload.maxUsd.toFixed(2)} cap set at the preview.`, { next: "Plan again with a smaller machine or a shorter timeout." })
+  const currentCeilingMicros = usdMicros(ctx.deps.options.maxJobUsdCeiling)
+  if (currentCeilingMicros === undefined || currentCeilingMicros <= 0 || payload.capUsdMicros > currentCeilingMicros) {
+    throw new ColabError("COST_CAP", "The cap set at the preview is over the current maxJobUsdCeiling, so the plugin refuses before dispatch.", {
+      next: "Plan again with a cap within maxJobUsdCeiling, or raise the ceiling.",
+    })
+  }
+  if (estimateMicros > payload.capUsdMicros) {
+    throw new ColabError("COST_CAP", `Each run's worst case is now $${usd(estimate)}, over the $${usd(payload.maxUsd)} cap set at the preview.`, { next: "Plan again with a smaller machine or a shorter timeout." })
+  }
+  if (estimateMicros > currentCeilingMicros) {
+    throw new ColabError("COST_CAP", `Each run's worst case is now $${usd(estimate)}, over the current maxJobUsdCeiling ($${usd(ctx.deps.options.maxJobUsdCeiling)}).`, {
+      next: "Shorten the schedule's executionTimeout, use a smaller machine, or raise maxJobUsdCeiling.",
+    })
+  }
   return { bytes: notebook.bytes, settings, identity }
 }
 
@@ -163,8 +224,32 @@ const scheduleCreate: PlanHandler<"schedule.create"> = {
     // Every run of this schedule writes into its own folder under the account's bucket (review M2).
     const outputUri = `${settings.outputBase!}${token}/`
     const cron = parseCron(cronText)
-    const allowedRuns = params.maxRunCount ?? runsUntil(cronText, ctx, params.endTime)
+    const countedRuns = params.endTime !== undefined ? runsUntil(cronText, ctx, params.endTime) : undefined
+    const allowedRuns =
+      params.maxRunCount !== undefined
+        ? countedRuns !== undefined
+          ? Math.min(params.maxRunCount, countedRuns)
+          : params.maxRunCount
+        : countedRuns
     const runsPerMonth = monthlyRuns(cronText, ctx, { ...(params.maxRunCount !== undefined ? { maxRunCount: params.maxRunCount } : {}), ...(params.endTime !== undefined ? { endTime: params.endTime } : {}) })
+    const perMonthMicros = multiplyMicros(cost.maxComputeUsdMicros, runsPerMonth)
+    const totalMicros = allowedRuns !== undefined ? multiplyMicros(cost.maxComputeUsdMicros, allowedRuns) : undefined
+    const costBlock = enterpriseCost({
+      usdPerHourMicros: cost.usdPerHourMicros,
+      timeoutMinutes: cost.timeoutMinutes,
+      estimateMicros: cost.maxComputeUsdMicros,
+      capMicros: cost.capUsdMicros,
+      ceilingMicros: cost.ceilingUsdMicros,
+      pricing: { source: cost.pricesSource, asOf: PRICES_AS_OF, region: cost.pricesRegion, overridden: choice.price.overridden },
+      kind: "schedule.create",
+      totals: {
+        perRunMicros: cost.maxComputeUsdMicros,
+        runsPerMonth,
+        ...(perMonthMicros !== undefined ? { perMonthMicros } : {}),
+        ...(allowedRuns !== undefined ? { totalRuns: allowedRuns } : {}),
+        ...(totalMicros !== undefined ? { totalMicros } : {}),
+      },
+    })
     const payload: SchedulePayload = {
       token,
       displayName,
@@ -179,8 +264,11 @@ const scheduleCreate: PlanHandler<"schedule.create"> = {
       timeoutMinutes: choice.timeoutMinutes,
       estimateUsd: cost.maxComputeUsd,
       maxUsd: cost.capUsd,
+      estimateUsdMicros: cost.maxComputeUsdMicros,
+      capUsdMicros: cost.capUsdMicros,
       outputUri,
       identity: { as: identity.as, ...(identity.serviceAccount !== undefined ? { serviceAccount: identity.serviceAccount } : {}), ...(identity.executionUser !== undefined ? { executionUser: identity.executionUser } : {}) },
+      cost: costBlock,
     }
     const fingerprint: ScheduleFingerprint = {
       notebookHash: notebook.hash,
@@ -191,8 +279,7 @@ const scheduleCreate: PlanHandler<"schedule.create"> = {
       accelerator: choice.accelerator ?? "",
       template: choice.template ?? "",
       timeoutMinutes: choice.timeoutMinutes,
-      estimateUsd: cost.maxComputeUsd,
-      maxUsd: cost.capUsd,
+      estimateUsdMicros: cost.maxComputeUsdMicros,
       outputUri,
       identity: identityKey(identity),
     }
@@ -215,27 +302,35 @@ const scheduleCreate: PlanHandler<"schedule.create"> = {
           accelerator: acceleratorShort(choice.accelerator),
           ...(choice.template !== undefined ? { template: choice.template } : {}),
           usdPerHour: usd(choice.price.usdPerHour),
+          usdPerHourMicros: cost.usdPerHourMicros,
           diskGb: choice.price.diskGb,
           pricesAsOf: PRICES_AS_OF,
+          pricesSource: cost.pricesSource,
         },
         executionTimeout: { minutes: choice.timeoutMinutes, seconds: choice.timeoutMinutes * 60 },
         identity: { as: identity.as, label: identity.label },
         outputBucket: settings.outputBucket,
         output: { folder: outputUri, pricesRegion: cost.pricesRegion },
         cost: {
+          ...costBlock,
           perRunUsd: usd(cost.maxComputeUsd),
           perMonthUsd: usd(cost.maxComputeUsd * runsPerMonth),
           runsPerMonth,
-          totalUsd: usd(cost.maxComputeUsd * allowedRuns),
-          totalRuns: allowedRuns,
+          ...(allowedRuns !== undefined ? { totalRuns: allowedRuns } : {}),
+          ...(totalMicros !== undefined
+            ? { totalUsd: usd(microsToUsd(totalMicros)), totalUsdMicros: totalMicros }
+            : { totalUnknown: true, totalNote: "Total schedule cost is unknown (too many runs or uncountable end date)." }),
           capUsd: usd(cost.capUsd),
           ceilingUsd: usd(cost.ceilingUsd),
           pricesRegion: cost.pricesRegion,
-          note: "excludes provisioning time and a template's own disk",
+          pricesAsOf: PRICES_AS_OF,
+          pricesSource: cost.pricesSource,
+          note: "excludes provisioning time and a template's own disk; list-price estimate, not actual billed usage",
         },
         concurrency: { maxConcurrentRunCount: 1, allowQueueing: false },
         labels: labelsFor(ctx.call.sessionID),
       },
+      cost: costBlock,
       payload: payload as unknown as Readonly<Record<string, unknown>>,
       fingerprint: fingerprint as unknown as Readonly<Record<string, unknown>>,
       ...(budget.length > 0 ? { warnings: budget } : {}),
@@ -272,25 +367,61 @@ const scheduleCreate: PlanHandler<"schedule.create"> = {
         }),
       },
     }
+    const createdAt = ctx.deps.clock.now().toISOString()
+    const reservation = { token: payload.token, account: ctx.account.alias, displayName: payload.displayName, createdAt, state: "pending" as const }
+    await ctx.deps.ledger.putScheduleReservation(reservation)
     let created: EnterpriseSchedule
     let reconciled = false
     try {
       created = await ctx.deps.vertex.createSchedule(ctx.account.alias, body, ctx.call.signal)
     } catch (error) {
-      // A create has no client-chosen id: an unanswered create may have landed, so look for its token with a fresh
-      // short signal before answering (review M1). The create itself is never retried.
-      const uncertain = ColabError.is(error) && ["UNAVAILABLE", "RATE_LIMITED", "CANCELLED", "UNCERTAIN"].includes(error.code)
-      const aborted = error instanceof Error && error.name === "AbortError"
-      if (!uncertain && !aborted) throw error
-      await ctx.providerRead(OPERATIONS.schedulesList)
-      const schedules = await ctx.deps.vertex.listSchedules(ctx.account.alias, { filter: `display_name="${payload.displayName}"` }, AbortSignal.timeout(5_000))
-      const found = schedules.find((schedule) => schedule.displayName.includes(payload.token))
-      if (!found) {
-        throw new ColabError("UNCERTAIN", "The create's answer was lost, and no schedule with this plan's token was found.", { next: "colab_schedules lists the account's schedules before planning again." })
+      // A create has no client-chosen id: an unanswered create may have landed. Keep a durable reservation before
+      // reconciling by the plan's token, and never invite an automatic retry when the outcome is uncertain.
+      const code = ColabError.is(error) ? error.code : error instanceof Error && error.name === "AbortError" ? "CANCELLED" : "UNAVAILABLE"
+      const definitive = [
+        "PERMISSION_DENIED",
+        "AUTH_REQUIRED",
+        "AUTH_SCOPE_MISSING",
+        "COLAB_API_UNAVAILABLE",
+        "API_DISABLED",
+        "PROJECT_REQUIRED",
+        "BUCKET_REQUIRED",
+        "INPUT_INVALID",
+        "OPTIONS_INVALID",
+        "SCHEDULE_UNBOUNDED",
+        "SCHEDULE_OVERLAP",
+        "ESTIMATE_UNKNOWN",
+        "COST_CAP",
+        "BUDGET_REACHED",
+      ].includes(code)
+      if (definitive) {
+        await ctx.deps.ledger.putScheduleReservation({ ...reservation, state: "failed", errorCode: code, resolvedAt: ctx.deps.clock.now().toISOString() })
+        throw error
       }
+      await ctx.deps.ledger.putScheduleReservation({ ...reservation, state: "uncertain", errorCode: code, resolvedAt: ctx.deps.clock.now().toISOString() })
+      const uncertain = (detail: string) =>
+        new ColabError("UNCERTAIN", detail, {
+          next: "Do not retry automatically; check colab_schedules and reconcile the schedule by its reservation token before any new schedule create.",
+        })
+      let found: EnterpriseSchedule | undefined
+      try {
+        await ctx.providerRead(OPERATIONS.schedulesList)
+        const schedules = await ctx.deps.vertex.listSchedules(ctx.account.alias, { filter: `display_name="${payload.displayName}"` }, AbortSignal.timeout(5_000))
+        found = schedules.find((schedule) => schedule.displayName.includes(payload.token))
+      } catch (reconcileError) {
+        const reconcileCode = ColabError.is(reconcileError) ? reconcileError.code : "UNAVAILABLE"
+        throw uncertain(`The schedule create ${payload.token} could not be reconciled (${reconcileCode}); the reservation is kept and no retry is safe.`)
+      }
+      if (!found) throw uncertain(`The schedule create's outcome is uncertain after dispatch (${code}); the reservation ${payload.token} is kept and no retry is safe.`)
       created = found
       reconciled = true
     }
+    await ctx.deps.ledger.putScheduleReservation({
+      ...reservation,
+      state: "created",
+      schedule: created.name,
+      resolvedAt: ctx.deps.clock.now().toISOString(),
+    })
     return {
       schedule: created.name,
       id: lastSegment(created.name),
@@ -299,7 +430,17 @@ const scheduleCreate: PlanHandler<"schedule.create"> = {
       cron: created.cron,
       nextRuns: nextRunsOf(created, ctx).map((date) => date.toISOString()),
       perRunUsd: usd(payload.estimateUsd),
+      perRunUsdMicros: payload.estimateUsdMicros,
       pricesAsOf: PRICES_AS_OF,
+      pricesSource: PRICES_SOURCE,
+      costStatus: "estimate-unsettled",
+      measured: false,
+      cost: unsettledCommitCost(payload.cost, {
+        kind: "schedule.create",
+        schedule: created.name,
+        billed: false,
+        actualBilling: { status: "unknown", authoritativeSource: "Google Cloud Billing", measured: false },
+      }),
       ...(reconciled ? { message: "The create's answer was lost; the schedule was found by its display-name token." } : {}),
     }
   },
@@ -327,6 +468,8 @@ const scheduleUpdate: PlanHandler<"schedule.update"> = {
     const timeoutMinutes = cost.timeoutMinutes ?? GOOGLE_DEFAULT_TIMEOUT_SECONDS / 60
     const overlap = checkOverlap(cronText, timeoutMinutes, maxRunCount, ctx)
     const runsPerMonth = monthlyRuns(cronText, ctx, { ...(maxRunCount !== undefined ? { maxRunCount } : {}), ...(endTime !== undefined ? { endTime } : {}), ...(schedule.startedRunCount !== undefined ? { startedRunCount: schedule.startedRunCount } : {}) })
+    const costBlock = scheduleCostBlock("schedule.update", cost, runsPerMonth)
+    const budget = await budgetCheck(ctx, "schedule.update", cost.perRun)
     const changes = {
       ...(cronText !== schedule.cron ? { cron: cronText } : {}),
       ...(params.maxRunCount !== undefined ? { maxRunCount: params.maxRunCount } : {}),
@@ -343,6 +486,7 @@ const scheduleUpdate: PlanHandler<"schedule.update"> = {
         ...(overlap.minimumGapMinutes !== undefined ? { minimumGapMinutes: overlap.minimumGapMinutes } : {}),
         requiredGapMinutes: overlap.requiredGapMinutes,
         cost: {
+          ...costBlock,
           perRunUsd: usd(cost.perRun),
           perMonthUsd: usd(cost.perRun !== undefined ? cost.perRun * runsPerMonth : undefined),
           runsPerMonth,
@@ -350,11 +494,15 @@ const scheduleUpdate: PlanHandler<"schedule.update"> = {
           timeoutSource: cost.timeoutSource,
           capUsd: usd(cost.capUsd),
           pricesRegion: cost.pricesRegion,
-          note: "excludes provisioning time and a template's own disk",
+          pricesAsOf: PRICES_AS_OF,
+          pricesSource: cost.pricesSource,
+          note: "excludes provisioning time and a template's own disk; list-price estimate, not actual billed usage",
         },
       },
+      cost: costBlock,
       payload: { schedule: schedule.name, changes } as Readonly<Record<string, unknown>>,
       fingerprint: { schedule: schedule.name, state: schedule.state, cron: schedule.cron, maxRunCount: schedule.maxRunCount === undefined ? "" : String(schedule.maxRunCount), endTime: schedule.endTime ?? "" },
+      ...(budget.length > 0 ? { warnings: budget } : {}),
     }
   },
 
@@ -371,13 +519,16 @@ const scheduleUpdate: PlanHandler<"schedule.update"> = {
     const endTime = payload.changes.endTime ?? schedule.endTime
     requireBound(maxRunCount, endTime, ctx.deps.clock.now())
     refuseOverlapping(schedule)
-    checkScheduleCost(await costOf(ctx, schedule), undefined, ctx)
+    const cost = checkScheduleCost(await costOf(ctx, schedule), undefined, ctx)
+    await budgetCheck(ctx, "schedule.update", cost.perRun)
     const fields = [
       ...(payload.changes.cron !== undefined ? ["cron"] : []),
       ...(payload.changes.maxRunCount !== undefined ? ["maxRunCount"] : []),
       ...(payload.changes.endTime !== undefined ? ["endTime"] : []),
     ]
     if (fields.length === 0) throw new ColabError("INPUT_INVALID", "The plan changes nothing.")
+    const runsPerMonth = monthlyRuns(payload.changes.cron ?? schedule.cron, ctx, { ...(maxRunCount !== undefined ? { maxRunCount } : {}), ...(endTime !== undefined ? { endTime } : {}), ...(schedule.startedRunCount !== undefined ? { startedRunCount: schedule.startedRunCount } : {}) })
+    const costBlock = scheduleCostBlock("schedule.update", cost, runsPerMonth)
     const updated = await ctx.deps.vertex.updateSchedule(
       ctx.account.alias,
       schedule.name,
@@ -389,7 +540,24 @@ const scheduleUpdate: PlanHandler<"schedule.update"> = {
       },
       ctx.call.signal,
     )
-    return { schedule: updated.name, id: lastSegment(updated.name), state: updated.state, cron: updated.cron, nextRuns: nextRunsOf(updated, ctx).map((date) => date.toISOString()) }
+    return {
+      schedule: updated.name,
+      id: lastSegment(updated.name),
+      state: updated.state,
+      cron: updated.cron,
+      nextRuns: nextRunsOf(updated, ctx).map((date) => date.toISOString()),
+      perRunUsd: usd(cost.perRun),
+      pricesAsOf: PRICES_AS_OF,
+      pricesSource: PRICES_SOURCE,
+      costStatus: "estimate-unsettled",
+      measured: false,
+      cost: unsettledCommitCost(costBlock, {
+        kind: "schedule.update",
+        schedule: updated.name,
+        billed: false,
+        actualBilling: { status: "unknown", authoritativeSource: "Google Cloud Billing", measured: false },
+      }),
+    }
   },
 }
 
@@ -409,12 +577,14 @@ const scheduleResume: PlanHandler<"schedule.resume"> = {
     // The overlap check runs on resume too, against the schedule's own timeout or Google's 24 h default (review M4b).
     checkOverlap(schedule.cron, cost.timeoutMinutes ?? GOOGLE_DEFAULT_TIMEOUT_SECONDS / 60, schedule.maxRunCount, ctx)
     const runsPerMonth = monthlyRuns(schedule.cron, ctx, schedule)
+    const costBlock = scheduleCostBlock("schedule.resume", cost, runsPerMonth)
     return {
       preview: {
         action: "schedule.resume",
         schedule: { id: lastSegment(schedule.name), name: schedule.name, displayName: schedule.displayName, state: schedule.state, cron: schedule.cron, ...(schedule.maxRunCount !== undefined ? { maxRunCount: schedule.maxRunCount } : {}), ...(schedule.endTime !== undefined ? { endTime: schedule.endTime } : {}), ...(schedule.startedRunCount !== undefined ? { runsStarted: schedule.startedRunCount } : {}) },
         nextRuns: nextRuns(cron, ctx.deps.clock.now(), 5).map((date) => date.toISOString()),
         cost: {
+          ...costBlock,
           perRunUsd: usd(cost.perRun),
           perMonthUsd: usd(cost.perRun !== undefined ? cost.perRun * runsPerMonth : undefined),
           runsPerMonth,
@@ -422,10 +592,13 @@ const scheduleResume: PlanHandler<"schedule.resume"> = {
           timeoutSource: cost.timeoutSource,
           capUsd: usd(cost.capUsd),
           pricesRegion: cost.pricesRegion,
-          note: "excludes provisioning time and a template's own disk",
+          pricesAsOf: PRICES_AS_OF,
+          pricesSource: cost.pricesSource,
+          note: "excludes provisioning time and a template's own disk; list-price estimate, not actual billed usage",
         },
         catchUp: "missed runs are not backfilled (`catchUp` is output-only and false)",
       },
+      cost: costBlock,
       payload: { schedule: schedule.name } as Readonly<Record<string, unknown>>,
       fingerprint: { schedule: schedule.name, state: schedule.state, cron: schedule.cron, maxRunCount: schedule.maxRunCount === undefined ? "" : String(schedule.maxRunCount), endTime: schedule.endTime ?? "" },
       ...(budget.length > 0 ? { warnings: budget } : {}),
@@ -442,8 +615,26 @@ const scheduleResume: PlanHandler<"schedule.resume"> = {
     refuseOverlapping(schedule)
     const cost = checkScheduleCost(await costOf(ctx, schedule), undefined, ctx)
     await budgetCheck(ctx, "schedule.resume", cost.perRun)
+    const runsPerMonth = monthlyRuns(schedule.cron, ctx, schedule)
+    const costBlock = scheduleCostBlock("schedule.resume", cost, runsPerMonth)
     await ctx.deps.vertex.resumeSchedule(ctx.account.alias, schedule.name, ctx.call.signal)
-    return { schedule: schedule.name, id: lastSegment(schedule.name), state: "ACTIVE", nextRuns: nextRunsOf(schedule, ctx).map((date) => date.toISOString()) }
+    return {
+      schedule: schedule.name,
+      id: lastSegment(schedule.name),
+      state: "ACTIVE",
+      nextRuns: nextRunsOf(schedule, ctx).map((date) => date.toISOString()),
+      perRunUsd: usd(cost.perRun),
+      pricesAsOf: PRICES_AS_OF,
+      pricesSource: PRICES_SOURCE,
+      costStatus: "estimate-unsettled",
+      measured: false,
+      cost: unsettledCommitCost(costBlock, {
+        kind: "schedule.resume",
+        schedule: schedule.name,
+        billed: false,
+        actualBilling: { status: "unknown", authoritativeSource: "Google Cloud Billing", measured: false },
+      }),
+    }
   },
 }
 

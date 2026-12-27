@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import * as z from "zod"
-import { checkManifest, type JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { checkManifest, consentHash, consentProjection, manifestHash, type JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { assertHost } from "@we-the-rebel-alliance/plugin-contract/register"
 import { PLAN_ACTIONS, PLAN_ACTION_NAMES } from "../../src/domain/actions.js"
 import { PLAN_PARAMS } from "../../src/domain/contract.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
@@ -49,13 +50,15 @@ function comparable(value: unknown): unknown {
 }
 
 describe("the manifest", () => {
-  test("validates and names one package and 40 methods, 8 of them pass-through", () => {
+  test("validates as v2 and names one package and 40 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.7")
+    expect(version).toBe("0.0.0-beta")
+    expect(manifest.version).toBe(2)
     expect(manifest.plugin.name).toBe("colab")
-    expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
+    expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
+    expect(manifest.plugin.summary.length).toBeLessThanOrEqual(300)
     expect(Object.keys(manifest.methods)).toHaveLength(40)
     // Every change is previewed and then committed: the two plan/commit pairs and the seven direct tools' own.
     expect(Object.keys(manifest.methods).filter((name) => name.startsWith("plan_")).sort()).toEqual([
@@ -98,6 +101,50 @@ describe("the manifest", () => {
     expect(manifest.plugin.summary).not.toMatch(/colab_[a-z]/)
   })
 
+  test("starts on any host and reports untested, refusing only a missing required API", () => {
+    const exact = assertHost({ app: { version: "2.6.7" } } as never, manifest)
+    expect(exact).toMatchObject({ version: "2.6.7", range: "2.6.7", tested: false })
+    const untested = assertHost({ app: { version: "2.7.0" } } as never, manifest)
+    expect(untested.tested).toBe(false)
+    expect(untested.note).toContain("OpenCode 2.7.0 is untested with colab")
+    const partial = { app: { version: "2.6.7" }, tool: { transform() {} } }
+    expect(() => assertHost(partial as never, manifest)).toThrow(/UNAVAILABLE: colab needs .*ctx\.agent\.list/)
+  })
+
+  test("every account-taking method declares explicit operations; probe and pass-through tools are never wildcards", () => {
+    expect(manifest.methods.probe?.operations).toEqual(["colab.probe"])
+    const expected: Record<string, readonly string[]> = {
+      "mcp:colab_enterprise_get_notebook_runtime": ["aiplatform.projects.locations.notebookRuntimes.get"],
+      "mcp:colab_enterprise_list_notebook_runtime_templates": ["aiplatform.projects.locations.notebookRuntimeTemplates.list"],
+      "mcp:colab_enterprise_list_notebook_runtimes": ["aiplatform.projects.locations.notebookRuntimes.list"],
+      "mcp:get_notebook_execution_schedule": ["aiplatform.projects.locations.schedules.get"],
+      "mcp:get_operation": ["aiplatform.projects.locations.operations.get"],
+      "mcp:list_notebook_execution_schedules": ["aiplatform.projects.locations.schedules.list"],
+      "mcp:notebook_execution_get_job": ["aiplatform.projects.locations.notebookExecutionJobs.get"],
+      "mcp:notebook_execution_list_jobs": ["aiplatform.projects.locations.notebookExecutionJobs.list"],
+    }
+    for (const [method, operations] of Object.entries(expected)) expect(manifest.methods[method]?.operations, method).toEqual(operations)
+    for (const [name, item] of Object.entries(manifest.methods)) {
+      if (item.accounts === "optional") expect(item.operations?.length, name).toBeGreaterThan(0)
+    }
+  })
+
+  test("write and delete carry their own operations, and plan_write names drive.files.generateIds", () => {
+    const write = manifest.methods.write!.operations ?? []
+    const commitDelete = manifest.methods.delete!.operations ?? []
+    expect(write).toContain("drive.files.generateIds")
+    expect(manifest.methods.plan_write!.operations).toContain("drive.files.generateIds")
+    expect(write).toContain("colaboratory.runtimes.create")
+    expect(write).not.toContain("colaboratory.runtimes.delete")
+    expect(write).not.toContain("aiplatform.projects.locations.notebookExecutionJobs.delete")
+    expect(commitDelete).toContain("colaboratory.runtimes.delete")
+    expect(commitDelete).not.toContain("colaboratory.runtimes.create")
+    expect(commitDelete).not.toContain("drive.files.create")
+    expect(commitDelete).not.toContain("drive.files.generateIds")
+    expect(commitDelete).not.toContain("aiplatform.projects.locations.schedules.patch")
+    expect(commitDelete).not.toContain("aiplatform.projects.locations.schedules.resume")
+  })
+
   test("the two actions bind one-to-one with the commit methods and cover every plan action", () => {
     const byId = new Map(manifest.actions.map((action) => [action.id, action]))
     for (const category of ["write", "delete"] as const) {
@@ -108,7 +155,7 @@ describe("the manifest", () => {
         preview: `plan_${category}`,
         commit: category,
       })
-      expect({ category, irreversible: action?.effect === "irreversible" }).toEqual({
+      expect({ category, irreversible: action?.effects.includes("irreversible") }).toEqual({
         category,
         irreversible: category === "delete",
       })
@@ -145,6 +192,47 @@ describe("the manifest", () => {
     }
   })
 
+  test("every action carries truthful copy, effects, reversibility and declared source prefixes", () => {
+    const expected: Record<string, readonly string[]> = {
+      "colab.write": ["spend"],
+      "colab.delete": ["irreversible"],
+      "colab.edit": ["local"],
+      "colab.run": ["spend"],
+      "colab.cancel": ["local"],
+      "colab.upload": ["local"],
+      "colab.download": ["local"],
+      "colab.pause": ["local"],
+      "colab.cleanup": ["irreversible"],
+    }
+    const sourceIds = manifest.sources.map((source) => source.id)
+    for (const action of manifest.actions) {
+      expect(action.title.trim(), action.id).not.toBe("")
+      expect(action.title.length, action.id).toBeLessThanOrEqual(80)
+      expect(action.description.trim(), action.id).not.toBe("")
+      expect(action.description.length, action.id).toBeLessThanOrEqual(500)
+      expect({ action: action.id, reversible: action.reversible }).toEqual({ action: action.id, reversible: false })
+      expect(action.undo, action.id).toBeUndefined()
+      expect(action.effects, action.id).toEqual(expected[action.id])
+      if (action.effects.includes("local")) expect(action.effects, action.id).toHaveLength(1)
+      if (action.appliesTo !== undefined) {
+        for (const prefix of action.appliesTo.sources) {
+          expect(sourceIds.some((source) => source === prefix || source.startsWith(`${prefix}.`)), `${action.id} ${prefix}`).toBe(true)
+        }
+      }
+    }
+  })
+
+  test("both sources are personal and classified work, with declared read methods and bounded bytes", () => {
+    for (const source of manifest.sources) {
+      expect({ source: source.id, private: source.private, category: source.category }).toEqual({ source: source.id, private: true, category: "work" })
+      expect(source.signals, source.id).toEqual(["bus"])
+      expect(manifest.events.changed, source.id).toEqual({})
+      expect(source.operations.length, source.id).toBeGreaterThan(0)
+      expect(manifest.methods[source.method]?.class, source.id).toBe("read")
+      expect(source.maxBytes ?? 65_536, source.id).toBeLessThanOrEqual(1_048_576)
+    }
+  })
+
   test("every action's parameters keep the plan's own schema", () => {
     const all = manifest.actions.flatMap((action) => branches(action.input))
     const paramsOf = (id: string) => {
@@ -160,7 +248,7 @@ describe("the manifest", () => {
   test("every direct action's input keeps the plan handler's schema, and no property loses its title", () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
     const profiles = accountsFor(manifest, { accounts: { work: { access: "write" } } })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.4", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
     const direct = manifest.actions.filter((action) => ["edit", "run", "cancel", "upload", "download", "pause", "cleanup"].includes(action.commit))
     expect(direct.map((action) => action.id)).toEqual(["colab.edit", "colab.run", "colab.cancel", "colab.upload", "colab.download", "colab.pause", "colab.cleanup"])
     for (const action of direct) {
@@ -175,9 +263,35 @@ describe("the manifest", () => {
   test("registers exactly the declared register methods; a pass-through tool has no handler", () => {
     const { deps } = fakeDeps({ options: { access: "all", accounts: { work: {}, personal: {} } } })
     const profiles = accountsFor(manifest, { accounts: { work: {}, personal: {} } })
-    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.4", profiles, problems: [], accountEvents: silentAccountEvents })
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
     const declared = Object.keys(manifest.methods).filter((name) => !name.startsWith("mcp:")).sort()
     expect(Object.keys(handlers).sort()).toEqual(declared)
+  })
+
+  test("v2 consent excludes only display labels and keeps the action and source declarations", () => {
+    const full = manifestHash(manifest)
+    const consent = consentHash(manifest)
+    const projected = consentProjection(manifest) as unknown as Record<string, unknown>
+    expect(full).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(consent).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(full).not.toBe(consent)
+    expect(manifestHash(projected)).toBe(consent)
+    const plugin = projected["plugin"] as Record<string, unknown>
+    expect(plugin).not.toHaveProperty("title")
+    expect(plugin).not.toHaveProperty("summary")
+    expect(plugin).not.toHaveProperty("icons")
+    expect(plugin).toMatchObject({ name: "colab", vendor: { id: "google" }, host: { opencode: "2.6.7", tested: [] } })
+    const sources = projected["sources"] as Record<string, unknown>[]
+    expect(sources.map((source) => source["service"])).toEqual([{ id: "colab.runs" }, { id: "colab.runtimes" }])
+    expect((sources[1] as Record<string, unknown>)["private"]).toBe(true)
+    expect((projected["actions"] as Record<string, unknown>[]).map((action) => action["effects"])).toContainEqual(["spend"])
+    const renamed = structuredClone(manifest)
+    ;(renamed.plugin as unknown as { title: string }).title = "Alternate display title"
+    expect(consentHash(renamed)).toBe(consent)
+    expect(manifestHash(renamed)).not.toBe(full)
+    const changed = structuredClone(manifest)
+    ;(changed.actions[0] as unknown as { effects: string[] }).effects = ["irreversible"]
+    expect(consentHash(changed)).not.toBe(consent)
   })
 
   test("declares the contract options: access, accounts and allowUntestedHost", () => {
@@ -186,5 +300,20 @@ describe("the manifest", () => {
     expect(properties.accounts).toBeTruthy()
     expect(properties.allowUntestedHost).toBeTruthy()
     expect(manifest.accounts?.via).toBe("mcp")
+  })
+
+  test("every registered handler description is short single-line text and the namespace fits its limit", () => {
+    const options = { access: "all", accounts: { work: { access: "write" } } }
+    const { deps } = fakeDeps({ options })
+    const profiles = accountsFor(manifest, options)
+    const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
+    for (const [name, handler] of Object.entries(handlers)) {
+      expect(handler.description.trim(), name).not.toBe("")
+      expect(handler.description, name).not.toMatch(/[\r\n]/)
+      expect(handler.description.length, name).toBeLessThanOrEqual(300)
+    }
+    expect(manifest.plugin.summary.trim()).not.toBe("")
+    expect(manifest.plugin.summary).not.toMatch(/[\r\n]/)
+    expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
   })
 })

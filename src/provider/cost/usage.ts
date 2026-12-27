@@ -2,9 +2,9 @@
  * What the plugin can say about money without a Google call (design §8.1, §8.4, §8.5).
  *
  * Google publishes no consumer compute-unit rate and no balance (design §8.1, U1), so consumer cost is counted in
- * runtime-hours, by accelerator, and says `ratesKnown: false`. Enterprise cost is USD from the dated price table
+ * runtime-hours, by accelerator, and says `ratesKnown: false`. Enterprise cost is USD from the unverified bundled price table
  * (package E's `Prices` seam); a job's estimate needs the compute it ran on, which the ledger holds when the record
- * carries `estimatedUsd` or `spec` (the machine) — otherwise the figure is incomplete and says so.
+ * carries `estimatedUsd` or `spec` (the machine); otherwise the figure is incomplete and says so.
  *
  * Everything here reads the ledger and options only: no network, no token.
  */
@@ -29,7 +29,7 @@ export function dayStart(now: Date): Date {
 
 /**
  * A run's USD estimate: the `estimatedUsd` package E stamps at the job's commit (the accepted contract request), else
- * the machine its `spec` names at the dated table's rate for the run's length. `undefined` means the ledger does not
+ * the machine its `spec` names at the unverified bundled table's rate for the run's length. `undefined` means the ledger does not
  * say what it cost (a legacy record, or one another client wrote).
  */
 export function runUsd(run: RunRecord, prices: Pick<Prices, "usdPerHour">, now: Date): number | undefined {

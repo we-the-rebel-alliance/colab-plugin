@@ -29,20 +29,24 @@ describe("runtime.create", () => {
   it("previews the spec, the tier, the allow-list, the lease, keep and the loss sentence, then creates and calibrates", async () => {
     const directory = await workspace()
     const { deps, fakes } = await prepared({ directory, withRuntime: false })
+    fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
     const planned = await tool(deps, "plan", { action: "runtime.create", params: { spec } }).result
     const plan = planned as { plan: unknown; category: string; commit: string; preview: Record<string, unknown> }
     expect(plan).toMatchObject({ category: "write", commit: "colab_write" })
     expect(plan.preview).toMatchObject({
       spec: "T4/standard",
       eligible: true,
-      tier: "SUBSCRIPTION_TIER_PRO",
+      tier: "SUBSCRIPTION_TIER_FREE",
       accelerators: ["NONE", "T4", "L4"],
       runtimesOurs: [],
       maxRuntimes: 1,
       reuse: null,
-      lease: { releaseAfterIdleMinutes: 20, maxHours: 4 },
+      autoRelease: false,
+      autoReleaseNote: "Nothing releases this runtime by itself. It uses compute until you release it.",
       keep: ["/content/outputs/**"],
     })
+    expect(plan.preview).not.toHaveProperty("lease")
+    expect(plan.preview.cost).toMatchObject({ class: "free", basis: "free-tier", payable: true })
     expect(String(plan.preview.release)).toContain("Files outside keep and all variables in memory are lost")
     const stored = planOf(plan)
     const payload = stored.payload as { runtimeId: string; requestId: string; nonce: string }
@@ -97,6 +101,7 @@ describe("runtime.create", () => {
   it("records a runtime whose first check found a credential as tainted at birth", async () => {
     const directory = await workspace()
     const { deps, fakes } = await prepared({ directory, withRuntime: false })
+    fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
     fakes.check.calibrate = async () => {
       throw new ColabError("RUNTIME_HAS_CREDENTIALS")
     }
@@ -110,6 +115,7 @@ describe("runtime.create", () => {
   it("records a create the LRO has not finished as creating, for a retry with the same requestId to join", async () => {
     const directory = await workspace()
     const { deps, fakes } = await prepared({ directory, withRuntime: false })
+    fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
     Object.assign(fakes.colab, { createRuntime: async () => ({ done: false, operation: "operations/op-1" }) })
     const plan = (await tool(deps, "plan", { action: "runtime.create", params: { spec } }).result) as { plan: unknown }
     const payload = planOf(plan).payload as { runtimeId: string; requestId: string }

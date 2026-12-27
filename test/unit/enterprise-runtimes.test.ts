@@ -48,7 +48,7 @@ describe("runtime.stop", () => {
       keeps: expect.stringContaining("still billed"),
     })
     // The exact warning the design requires, word for word.
-    expect(planned.preview.warning).toBe("kernel state and running cells are lost; the disk is kept and still billed; the person may be using this runtime — there is no idle signal")
+    expect(planned.preview.warning).toBe("kernel state and running cells are lost; the disk is kept and still billed; the person may be using this runtime; there is no idle signal")
     expect(await runTool("write", { plan: planned.plan }, call(), runner)).toMatchObject({ state: "ok", result: { runtime: "rt-1", state: "STOPPING" } })
     expect(vertex.runtimes.get(RUNTIME.name)!.state).toBe("STOPPED")
   })

@@ -28,7 +28,7 @@ const rooted = (root: string, code: string) =>
     .replace(/ {4}import IPython as _oc_ipython\n {4}shell = _oc_ipython\.get_ipython\(\)\n {4}return int\(shell\.execution_count\) if shell is not None and shell\.execution_count is not None else 0/, "    return 1")
 
 /**
- * The driver keeps the probe kernel's globals alive across steps — that is what a real kernel does, and what the
+ * The driver keeps the probe kernel's globals alive across steps; that is what a real kernel does, and what the
  * baseline/comparison pair depends on. Steps create, edit and remove files between the two runs.
  */
 const DRIVER = `import base64, io, contextlib, json, os, sys

@@ -4,7 +4,7 @@
  *
  * Every request goes to the service root named in the discovery module's API origin with the access token A hands out for the account's
  * access level; the shapes are the ones `src/provider/runtime/discovery.ts` pins. 429 and 5xx are retried with jittered backoff
- * on idempotent calls only — reads, deletes, and a create carrying the plan's `requestId` (AIP-155) — and then answer
+ * on idempotent calls only; reads, deletes, and a create carrying the plan's `requestId` (AIP-155); and then answer
  * RATE_LIMITED (with `retryAfterSec`) or UNAVAILABLE. No message this file builds contains a token, a URL, or Google's
  * text unscrubbed.
  */

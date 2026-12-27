@@ -28,7 +28,7 @@ ran; `failed` means the call ran and did not finish.
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
-| `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
+| `HOST_UNTESTED` | OpenCode is outside the tested range; an untested release starts and reports untested status |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 
@@ -44,9 +44,9 @@ The meanings below are the ones the message starts from; a raise site may give a
 
 | Code | Meaning |
 |---|---|
-| `HOST_UNTESTED` | OpenCode is outside the supported range. |
+| `HOST_UNTESTED` | OpenCode is outside the tested range; an untested release starts and `status` reports it as untested. Only a missing host function refuses. `allowUntestedHost` is accepted and has no effect. |
 | `OPTIONS_INVALID` | A plugin option is unknown or has an invalid value. |
-| `CANCELLED` | The call was stopped before it finished. |
+| `CANCELLED` | The call was stopped before it finished; a post-dispatch cancellation is treated as uncertain with no automatic retry. |
 | `INPUT_INVALID` | The input does not fit the tool's schema. Nothing ran. |
 | `ACCOUNT_UNKNOWN` | The account alias is not configured. |
 | `ACCOUNT_REQUIRED` | More than one account is configured, none is named default, and the call named none. |
@@ -98,14 +98,14 @@ The meanings below are the ones the message starts from; a raise site may give a
 | Code | Meaning |
 |---|---|
 | `KERNEL_BUSY` | The kernel session runs another run. |
-| `KERNEL_DIED` | The kernel died, often from memory. |
+| `KERNEL_DIED` | The kernel died after dispatch, often from memory; treat the outcome and usage as uncertain and do not retry automatically. |
 | `RUN_TIMEOUT` | `timeoutSec` was reached and the kernel was interrupted. |
 | `COLAB_UI_API` | The code called `drive.mount`, `auth`, `userdata` or another Colab UI API; the plugin declined it. |
 | `JOB_FAILED` | The job failed. |
 | `JOB_TIMEOUT` | The job hit its execution timeout. |
 | `JOB_UNCANCELLABLE` | Cancel did not stop the job. |
 | `RESULTS_UNAVAILABLE` | The output notebook is not in the bucket. |
-| `UNCERTAIN` | A schedule create's answer was lost, and no schedule with the plan's display name was found. |
+| `UNCERTAIN` | A dispatch's outcome is unresolved (lost answer or post-dispatch failure); keep the reservation and reconcile without an automatic retry. |
 
 ### Notebooks and files
 
@@ -125,11 +125,11 @@ The meanings below are the ones the message starts from; a raise site may give a
 
 | Code | Meaning |
 |---|---|
-| `COST_CAP` | The Enterprise compute estimate is over the cap. |
-| `ESTIMATE_UNKNOWN` | The machine or accelerator is not in the dated price table. |
+| `COST_CAP` | The Enterprise compute estimate is over the cap, or the previewed cap is over the current hard ceiling. |
+| `ESTIMATE_UNKNOWN` | The machine, accelerator or region is not in the bundled unverified price table, a positive rate does not convert exactly to whole USD microdollars, or a hosted or signed-grant path has a paid consumer runtime or run with no published compute rate and enforceable USD ceiling. |
 | `SCHEDULE_UNBOUNDED` | The schedule has no `maxRunCount` and no `endTime`. |
 | `SCHEDULE_OVERLAP` | The shortest gap between occurrences is under the execution timeout plus the provisioning margin. |
-| `BUDGET_REACHED` | The opt-in budget is spent. |
+| `BUDGET_REACHED` | The opt-in budget is reached; it counts list-price estimates, not authoritative Google bills. |
 | `SHARE_UNSUPPORTED` | Sharing a Drive file or notebook is not part of this plugin. |
 | `ACTION_UNSUPPORTED` | IAM, templates, setDefault and Enterprise runtime creation are not part of this build. |
 | `PLAN_CHANGED` | What the plan previewed changed: eligibility, runtime state, the notebook hash, the Drive revision, or a cost estimate more than 10% higher. |

@@ -4,7 +4,7 @@
  *
  * A job is polled with `notebookExecutionJobs.get`; when it finishes, its result notebook is read from its own output
  * folder and captured like a consumer run (src/provider/enterprise/capture.ts). Cancel goes through the create LRO's
- * `operations.cancel` — the job resource has no cancel method (Vertex v1 discovery revision 20261107; design §9.4, L11).
+ * `operations.cancel`; the job resource has no cancel method (Vertex v1 discovery revision 20261107; design §9.4, L11).
  * The LRO is found in this process's map, then the ledger's `RunRecord.operation` (which survives a restart), then
  * `notebookExecutionJobs.operations.list`; a job with none of those is `JOB_UNCANCELLABLE` with what remains.
  *
@@ -113,6 +113,9 @@ async function record(env: EnterpriseRunsEnv, account: string, job: EnterpriseJo
   // The source lists the plugin's own runs; a job somebody else started is read, not recorded (design §11).
   if (!existing) return
   const finished = isTerminal(job.state)
+  const started = Date.parse(job.createTime ?? existing.startedAt)
+  const ended = Date.parse(job.endTime ?? (finished ? env.clock.now().toISOString() : ""))
+  const measuredSeconds = finished && Number.isFinite(started) && Number.isFinite(ended) && ended >= started ? Math.round((ended - started) / 1000) : existing.measuredSeconds
   const run: RunRecord = {
     runId,
     account,
@@ -128,6 +131,11 @@ async function record(env: EnterpriseRunsEnv, account: string, job: EnterpriseJo
       ? { errorCode: job.state === "JOB_STATE_EXPIRED" ? "JOB_TIMEOUT" : job.state === "JOB_STATE_CANCELLED" ? "CANCELLED" : "JOB_FAILED" }
       : {}),
     ...(existing.estimatedUsd !== undefined ? { estimatedUsd: existing.estimatedUsd } : {}),
+    ...(existing.estimatedUsdMicros !== undefined ? { estimatedUsdMicros: existing.estimatedUsdMicros } : {}),
+    ...(existing.pricesSource !== undefined ? { pricesSource: existing.pricesSource } : {}),
+    ...(existing.pricesAsOf !== undefined ? { pricesAsOf: existing.pricesAsOf } : {}),
+    ...(existing.costStatus !== undefined ? { costStatus: existing.costStatus } : {}),
+    ...(measuredSeconds !== undefined ? { measuredSeconds } : {}),
     summary: existing.summary,
   }
   // putRun appends run.finished itself on the transition to final (Day 0, colab-15 request 5).
@@ -141,7 +149,19 @@ export const isPendingCreate = (run: RunRecord) => run.backend === "enterprise" 
  * Write the create's intent **before** the API call (review R1). A crash, a Stop or a lost answer then always leaves a
  * record keyed by the client-chosen job id, which `reconcileCreate` finds before any later create.
  */
-export async function openJobCreate(env: { readonly ledger: Ledger; readonly clock: { now(): Date } }, account: string, jobId: string, input: { readonly notebook?: string; readonly summary: string; readonly estimatedUsd?: number }): Promise<void> {
+export async function openJobCreate(
+  env: { readonly ledger: Ledger; readonly clock: { now(): Date } },
+  account: string,
+  jobId: string,
+  input: {
+    readonly notebook?: string
+    readonly summary: string
+    readonly estimatedUsd?: number
+    readonly estimatedUsdMicros?: number
+    readonly pricesSource?: string
+    readonly pricesAsOf?: string
+  },
+): Promise<void> {
   // Always a fresh pending record: a retried create reuses the id of a record that was settled as never created.
   await env.ledger.putRun({
     runId: jobId,
@@ -154,6 +174,10 @@ export async function openJobCreate(env: { readonly ledger: Ledger; readonly clo
     outputPaths: [],
     errorCode: "UNCERTAIN",
     ...(input.estimatedUsd !== undefined ? { estimatedUsd: input.estimatedUsd } : {}),
+    ...(input.estimatedUsdMicros !== undefined ? { estimatedUsdMicros: input.estimatedUsdMicros } : {}),
+    ...(input.pricesSource !== undefined ? { pricesSource: input.pricesSource } : {}),
+    ...(input.pricesAsOf !== undefined ? { pricesAsOf: input.pricesAsOf } : {}),
+    costStatus: "estimate-unsettled",
     summary: `${input.summary} (create unconfirmed)`,
   })
 }
@@ -169,6 +193,7 @@ export async function confirmJobCreate(env: { readonly ledger: Ledger; readonly 
     state: finished ? terminalRunState(job.state) : "running",
     ...(finished ? { endedAt: job.endTime ?? env.clock.now().toISOString() } : {}),
     ...(operation !== undefined && operation !== "" ? { operation } : {}),
+    costStatus: rest.costStatus ?? "estimate-unsettled",
     summary: String(rest.summary).replace(/ \(create unconfirmed\)$/, ""),
   })
 }
@@ -199,12 +224,12 @@ export type ReconcileResult = { readonly status: "none" } | { readonly status: "
  * - The job exists (or an operation is still running): the new create is refused with UNCERTAIN and the job named.
  * - Google answers an authoritative 404 NOT_FOUND for **both** the job (by its client-chosen id) and its create
  *   operation (`notebookExecutionJobs.operations.list`): the earlier create never landed, so its record is closed and
- *   the result says to retry **with the same id** — a create that arrived late then joins rather than doubling.
+ *   the result says to retry **with the same id**; a create that arrived late then joins rather than doubling.
  * - Any other answer (a transient error, a 5xx, an unexpected 200) keeps the record pending and says how to resolve it.
  *
  * Google's 404 carries its documented envelope (`{ "error": { "code": 404, "message", "status": "NOT_FOUND" } }`; API
  * Design Guide, errors: https://cloud.google.com/apis/design/errors); the port maps it to NOT_FOUND, and a NOT_FOUND
- * from `listJobOperations` means the job — and therefore any create operation under it — does not exist.
+ * from `listJobOperations` means the job; and therefore any create operation under it; does not exist.
  */
 export async function reconcileCreate(env: ReconcileEnv, account: string, settings: EnterpriseSettings, notebook: string | undefined, read: ProviderRead, signal: AbortSignal): Promise<ReconcileResult> {
   const pending = (await env.ledger.listRuns({ account })).filter(isPendingCreate).filter((run) => notebook === undefined || run.notebook === undefined || run.notebook === notebook)
@@ -214,7 +239,7 @@ export async function reconcileCreate(env: ReconcileEnv, account: string, settin
   const name = jobResource(settings, run.runId)
   const uncertain = (detail: string) =>
     new ColabError("UNCERTAIN", `The earlier create ${run.runId} could not be reconciled: ${detail}.`, {
-      next: `Check colab_jobs and the network, then plan again; if the job exists, read it with colab_execution({ job: "${run.runId}" }) or delete it with a job.delete plan.`,
+      next: `Do not retry automatically; check colab_jobs and the network. If job ${run.runId} exists, read it with colab_execution or delete it with a job.delete plan.`,
     })
   await read(OPERATIONS.jobsGet)
   let job: EnterpriseJob | undefined
@@ -236,11 +261,13 @@ export async function reconcileCreate(env: ReconcileEnv, account: string, settin
   if (job) {
     await confirmJobCreate(env, account, job, operations.find((operation) => !operation.done)?.name ?? operations[0]?.name)
     throw new ColabError("UNCERTAIN", `The earlier create ${run.runId} was left unconfirmed, and its job exists.`, {
-      next: `Read it with colab_execution({ job: "${run.runId}" }), or delete it with a job.delete plan, before planning another job.`,
+      next: `Do not retry automatically; read job ${run.runId} with colab_execution, or delete it with a job.delete plan.`,
     })
   }
   if (operations.some((operation) => !operation.done)) {
-    throw new ColabError("UNCERTAIN", `The earlier create ${run.runId} left an operation still running.`, { next: "colab_jobs lists the account's jobs before planning again." })
+    throw new ColabError("UNCERTAIN", `The earlier create ${run.runId} left an operation still running.`, {
+      next: "Do not retry automatically; check colab_jobs and reconcile the job before any new create.",
+    })
   }
   if (!absent) {
     // The job is absent (404) but its operations list answered 200: Google does not do that, so do not guess.
@@ -333,7 +360,7 @@ export function createEnterpriseRuns(env: EnterpriseRunsEnv, options: RunsOption
       await env.vertex.cancelOperation(account, operation, signal)
       const deadline = Date.now() + (options.cancelWaitMs ?? 5_000)
       let observed = job
-      // One read after the cancel — it is asynchronous — then poll until the wait is spent.
+      // One read after the cancel; it is asynchronous; then poll until the wait is spent.
       for (;;) {
         await read(OPERATIONS.jobsGet)
         const next = await env.vertex.getJob(account, name, signal)
@@ -357,12 +384,31 @@ export function createEnterpriseRuns(env: EnterpriseRunsEnv, options: RunsOption
       await read(OPERATIONS.storageObjectsGet)
       const bytes = await env.gcs.read(account, input.gcs, signal)
       if (bytes.length > env.options.maxDownloadBytes) throw new ColabError("FILE_TOO_LARGE", "The object is over maxDownloadBytes.", { next: "Raise maxDownloadBytes, or read the object another way." })
+      const sha256 = sha256Of(bytes)
+      if (
+        input.expected !== undefined &&
+        (input.expected.sourceRev !== sha256 || (input.expected.sourceSha256 !== undefined && input.expected.sourceSha256 !== sha256))
+      ) {
+        throw new ColabError("PLAN_CHANGED", "The object changed after the plan was previewed, so nothing was written.", { next: "Plan the download again." })
+      }
       const relative = input.to ?? join(env.options.workDir, "files", basename(input.gcs))
       const target = resolveLocal(env.directory, relative, env.options.allowedRoots)
+      if (input.expected !== undefined) {
+        let current: Uint8Array | undefined
+        try {
+          current = new Uint8Array(readFileSync(target))
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+        }
+        const existing = current === undefined ? null : sha256Of(current)
+        if (existing !== input.expected.targetSha256) {
+          throw new ColabError("PLAN_CHANGED", "The destination changed after the plan was previewed, so nothing was written.", { next: "Plan the download again." })
+        }
+      }
       writeAtomic(target, bytes, input.overwrite ?? false)
       const path = projectPath(env.directory, target)
       const hint = chartsHint(path)
-      return { state: "ok", path, bytes: bytes.length, sha256: sha256Of(bytes), ...(hint !== undefined ? { charts: hint } : {}) }
+      return { state: "ok", path, bytes: bytes.length, sha256, ...(hint !== undefined ? { charts: hint } : {}) }
     },
   }
 }

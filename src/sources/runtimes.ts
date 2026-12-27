@@ -3,7 +3,7 @@
  *
  * Consumer accounts list the Colab runtimes assigned to the person, with the ledger marking the plugin's own and tainted
  * ones. Enterprise accounts list Vertex notebook runtimes with their machine, state, idle-shutdown and end-user
- * credential flags, and the dated price table's USD/h when it prices them. More than 100 rows is TOO_LARGE rather than a
+ * credential flags, and the unverified bundled price table's USD/h when it prices them. More than 100 rows is TOO_LARGE rather than a
  * partial snapshot.
  */
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"

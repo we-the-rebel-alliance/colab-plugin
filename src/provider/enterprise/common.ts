@@ -12,10 +12,12 @@ import type { HandlerContext } from "../types.js"
 import { ColabError, type WarningCode } from "../../domain/errors.js"
 import { OPERATIONS } from "../../domain/actions.js"
 import { screenSecrets } from "../../redact.js"
-import { acceleratorShort, acceleratorType, PRICES_AS_OF, PRICES_REGION, priceGaps, priceOf, type Price } from "./prices.js"
+import { acceleratorShort, acceleratorType, PRICES_AS_OF, PRICES_REGION, PRICES_SOURCE, priceGaps, priceOf, usd, type Price } from "./prices.js"
+import { durationMicros, microsToUsd, positiveUsdMicros, usdMicros } from "../cost/micros.js"
 import { enterpriseSettings, type EnterpriseSettings } from "./account.js"
 import { parseNotebook, sha256Of, type Notebook, type SecretScreen } from "./notebook.js"
-import { nextRuns, occurrencesBetween, parseCron } from "./cron.js"
+import { countOccurrencesBetween, nextRuns, occurrencesBetween, parseCron } from "./cron.js"
+import { previewCells } from "../execution/run.js"
 import { computeOfSchedule, type ComputeSpec } from "./detail.js"
 import { sessionLabel } from "./ids.js"
 import { projectPath, resolveLocal } from "./paths.js"
@@ -48,7 +50,7 @@ function screenNotebook(notebook: Notebook): SecretScreen {
  * The opt-in budget (design §8.5), asked at a plan's preview and again at its commit: `refuse` stops the change with
  * BUDGET_REACHED, `warn` rides back as BUDGET_WARN. Package F owns the answer; Day 0's stub says ok.
  */
-export async function budgetCheck(ctx: HandlerContext, action: "job.create" | "schedule.create" | "schedule.resume", usd: number | undefined): Promise<readonly WarningCode[]> {
+export async function budgetCheck(ctx: HandlerContext, action: "job.create" | "schedule.create" | "schedule.update" | "schedule.resume", usd: number | undefined): Promise<readonly WarningCode[]> {
   const answer = await ctx.deps.budget.check(ctx.account.alias, { action, ...(usd !== undefined ? { usd } : {}) }, ctx.call.signal)
   if (answer.verdict === "refuse") {
     throw new ColabError("BUDGET_REACHED", `The account's budget refuses ${action}${answer.unit === "usd" && answer.limit !== undefined ? ` (limit $${answer.limit.toFixed(2)})` : ""}.`, {
@@ -96,7 +98,7 @@ const templateName = (template: Readonly<Record<string, unknown>>) => (typeof te
 /**
  * The compute a job or a schedule runs on: an existing template (read-only, its machine and accelerator), or
  * `customEnvironmentSpec` from `machine` (default `enterpriseMachine`) and an optional accelerator. A named accelerator
- * must fit the machine's family (the price table knows which), and the effective GPU — a named one or the machine's own —
+ * must fit the machine's family (the price table knows which), and the effective GPU; a named one or the machine's own -
  * must be in the account's `accelerators` allow-list.
  */
 export async function chooseCompute(ctx: HandlerContext, params: ComputeParams, kind: "job" | "schedule"): Promise<ComputeChoice> {
@@ -148,7 +150,7 @@ export async function chooseCompute(ctx: HandlerContext, params: ComputeParams, 
         : gaps.length > 0
           ? ` The rates option has no ${gaps.map((gap) => `"${gap}"`).join(", ")} rate for ${region}, so an estimate would mix regions.`
           : ` The table prices ${PRICES_REGION}; ${region} needs its own rates.`
-    throw new ColabError("ESTIMATE_UNKNOWN", `The machine "${machine}"${accelerator !== undefined ? ` with ${accelerator}` : ""} is not priced for ${region} from the ${PRICES_AS_OF} table.${where}`, {
+    throw new ColabError("ESTIMATE_UNKNOWN", `The machine "${machine}"${accelerator !== undefined ? ` with ${accelerator}` : ""} is not priced for ${region} from the ${PRICES_AS_OF} bundled table.${where}`, {
       next:
         region === PRICES_REGION
           ? `Pick a priced machine (e2-standard-4, n1-standard-4, n2-standard-4, g2-standard-8, a2-highgpu-1g or a3-highgpu-1g) and an accelerator it carries, or add "${machine}" to the rates option.`
@@ -167,27 +169,59 @@ export async function chooseCompute(ctx: HandlerContext, params: ComputeParams, 
 
 export interface CostCheck {
   readonly usdPerHour: number
+  readonly usdPerHourMicros: number
   readonly timeoutMinutes: number
   readonly maxComputeUsd: number
+  readonly maxComputeUsdMicros: number
   readonly capUsd: number
+  readonly capUsdMicros: number
   readonly ceilingUsd: number
+  readonly ceilingUsdMicros: number
   readonly pricesRegion: string
+  readonly pricesSource: string
 }
 
 /** The estimate against the call's `maxUsd`, the account cap and the ceiling (design §8.6: COST_CAP). */
 export function checkCost(choice: ComputeChoice, maxUsd: number | undefined, ctx: HandlerContext): CostCheck {
   const options = ctx.deps.options
   const capUsd = maxUsd ?? options.maxJobUsd
-  if (capUsd > options.maxJobUsdCeiling) {
-    throw new ColabError("COST_CAP", `maxUsd ($${capUsd}) is over maxJobUsdCeiling ($${options.maxJobUsdCeiling}).`, { next: `Pass maxUsd of $${options.maxJobUsdCeiling} or less, and lower the machine or timeout to fit it.` })
-  }
-  const maxComputeUsd = Number((choice.price.usdPerHour * (choice.timeoutMinutes / 60)).toFixed(4))
-  if (maxComputeUsd > capUsd) {
-    throw new ColabError("COST_CAP", `The worst case is $${maxComputeUsd.toFixed(2)} (${choice.machine} at $${choice.price.usdPerHour.toFixed(2)}/h for ${choice.timeoutMinutes} min), over the $${capUsd.toFixed(2)} cap.`, {
-      next: `Use a smaller machine or a shorter timeout, or pass maxUsd up to $${options.maxJobUsdCeiling}.`,
+  const ceilingUsd = options.maxJobUsdCeiling
+  const capMicros = usdMicros(capUsd)
+  const ceilingMicros = usdMicros(ceilingUsd)
+  if (capMicros === undefined || capMicros <= 0 || ceilingMicros === undefined || ceilingMicros <= 0) {
+    throw new ColabError("COST_CAP", "The cap and ceiling must be finite USD amounts convertible exactly to whole microdollars.", {
+      next: "Use a USD amount with at most six decimal places, or the plugin defaults.",
     })
   }
-  return { usdPerHour: choice.price.usdPerHour, timeoutMinutes: choice.timeoutMinutes, maxComputeUsd, capUsd, ceilingUsd: options.maxJobUsdCeiling, pricesRegion: PRICES_REGION }
+  if (capUsd > ceilingUsd) {
+    throw new ColabError("COST_CAP", `maxUsd ($${capUsd}) is over maxJobUsdCeiling ($${ceilingUsd}).`, { next: `Pass maxUsd of $${ceilingUsd} or less, and lower the machine or timeout to fit it.` })
+  }
+  const rateMicros = positiveUsdMicros(choice.price.usdPerHour)
+  const estimateMicros = rateMicros === undefined ? undefined : durationMicros(rateMicros, choice.timeoutMinutes * 60)
+  if (rateMicros === undefined || estimateMicros === undefined || rateMicros !== choice.price.usdPerHourMicros) {
+    throw new ColabError("ESTIMATE_UNKNOWN", "The hourly rate cannot be converted exactly to whole USD microdollars.", {
+      next: "Use a priced machine with a rate of at most six decimal places, or change the rates option.",
+    })
+  }
+  const maxComputeUsd = microsToUsd(estimateMicros)
+  if (estimateMicros > capMicros) {
+    throw new ColabError("COST_CAP", `The worst case is $${usd(maxComputeUsd)} (${choice.machine} at $${usd(choice.price.usdPerHour)}/h for ${choice.timeoutMinutes} min), over the $${usd(microsToUsd(capMicros))} cap.`, {
+      next: `Use a smaller machine or a shorter timeout, or pass maxUsd up to $${ceilingUsd}.`,
+    })
+  }
+  return {
+    usdPerHour: choice.price.usdPerHour,
+    usdPerHourMicros: rateMicros,
+    timeoutMinutes: choice.timeoutMinutes,
+    maxComputeUsd,
+    maxComputeUsdMicros: estimateMicros,
+    capUsd,
+    capUsdMicros: capMicros,
+    ceilingUsd,
+    ceilingUsdMicros: ceilingMicros,
+    pricesRegion: PRICES_REGION,
+    pricesSource: PRICES_SOURCE,
+  }
 }
 
 export interface NotebookForJob {
@@ -223,14 +257,23 @@ export async function notebookForJob(ctx: HandlerContext, notebook: { readonly p
   return { source: "gcs", ref: notebook.gcs, cells: parsed.cells.length, hash: sha256Of(bytes), secrets: screenNotebook(parsed), bytes, notebook: parsed }
 }
 
-/** The preview's notebook field: counts, the hash and the screen — never cell text (design §7.2, §7.5). */
-export const describeNotebook = (notebook: NotebookForJob) => ({
-  source: notebook.source,
-  ref: notebook.ref,
-  cells: notebook.cells,
-  sha256: notebook.hash,
-  secrets: { found: notebook.secrets.found, kinds: [...notebook.secrets.kinds] },
-})
+/** The preview's notebook field: counts, hash, secret screen, code cell previews and all-line flags. */
+export function describeNotebook(notebook: NotebookForJob): Readonly<Record<string, unknown>> {
+  const code = notebook.notebook.cells.filter((cell) => cell.type === "code")
+  const summary = previewCells(code)
+  return {
+    source: notebook.source,
+    ref: notebook.ref,
+    cells: notebook.cells,
+    sha256: notebook.hash,
+    secrets: { found: notebook.secrets.found, kinds: [...notebook.secrets.kinds] },
+    codeCells: summary.cells,
+    allCells: summary.allCells,
+    ...(summary.moreCells !== undefined ? { moreCells: summary.moreCells, moreBytes: summary.moreBytes, moreNote: summary.moreNote } : {}),
+    ...(summary.moreLines > 0 ? { moreLines: summary.moreLines, moreLinesNote: summary.moreLinesNote } : {}),
+    ...(summary.flaggedLines.length > 0 ? { flaggedLines: summary.flaggedLines } : {}),
+  }
+}
 
 /** The labels on a job, and on the job request inside a schedule (`Schedule` has no labels, design §7.2). */
 export const labelsFor = (sessionId: string) => ({ oc_plugin: "colab", oc_session: sessionLabel(sessionId) })
@@ -259,15 +302,20 @@ export const GOOGLE_DEFAULT_TIMEOUT_SECONDS = 86_400
 
 export interface ScheduleCost {
   readonly usdPerHour?: number
+  readonly usdPerHourMicros?: number
   readonly perRun?: number
+  readonly perRunUsdMicros?: number
   readonly perMonth?: number
+  readonly perMonthUsdMicros?: number
   readonly timeoutMinutes?: number
   /** "job request" when the schedule names its own timeout; "google-default" for Google's 24 h. */
   readonly timeoutSource?: "job request" | "google-default"
   readonly pricesRegion: string
+  readonly pricesSource: string
   readonly machine?: string
   /** The rates keys missing for an outside-the-table region; empty when priced. */
   readonly gaps?: readonly string[]
+  readonly overridden?: boolean
 }
 
 /**
@@ -276,53 +324,78 @@ export interface ScheduleCost {
  */
 export function scheduleCost(schedule: EnterpriseSchedule, ctx: HandlerContext, compute: ComputeSpec | undefined): ScheduleCost {
   const spec = compute ?? computeOfSchedule(schedule)
-  if (!spec.machine) return { pricesRegion: PRICES_REGION }
+  if (!spec.machine) return { pricesRegion: PRICES_REGION, pricesSource: PRICES_SOURCE }
   const input = { machine: spec.machine, ...(spec.accelerator !== undefined ? { accelerator: spec.accelerator } : {}), ...(spec.acceleratorCount !== undefined ? { acceleratorCount: spec.acceleratorCount } : {}), region: ctx.account.region, ...(ctx.deps.options.rates !== undefined ? { rates: ctx.deps.options.rates } : {}) }
   const price = priceOf(input)
-  if (!price) return { pricesRegion: PRICES_REGION, machine: spec.machine, gaps: priceGaps(input) }
+  if (!price) return { pricesRegion: PRICES_REGION, pricesSource: PRICES_SOURCE, machine: spec.machine, gaps: priceGaps(input) }
   const timeoutSeconds = spec.timeoutSeconds ?? GOOGLE_DEFAULT_TIMEOUT_SECONDS
   const timeoutMinutes = Math.round(timeoutSeconds / 60)
-  const perRun = price.usdPerHour * (timeoutSeconds / 3600)
-  let perMonth = perRun
+  const perRunMicros = durationMicros(price.usdPerHourMicros, timeoutSeconds)
+  if (perRunMicros === undefined) return { pricesRegion: PRICES_REGION, pricesSource: PRICES_SOURCE, machine: spec.machine, gaps: [] }
+  const perRun = microsToUsd(perRunMicros)
+  let runsPerMonth = 1
   try {
     const cron = parseCron(schedule.cron)
     const now = ctx.deps.clock.now()
-    perMonth = perRun * Math.max(1, occurrencesBetween(cron, now, new Date(now.getTime() + 30 * 86_400_000)))
+    runsPerMonth = Math.max(1, occurrencesBetween(cron, now, new Date(now.getTime() + 30 * 86_400_000)))
   } catch {
     // A cron another client wrote may not parse; the per-run worst case still holds.
-    perMonth = perRun
+    runsPerMonth = 1
   }
-  return { usdPerHour: price.usdPerHour, perRun, perMonth, timeoutMinutes, timeoutSource: spec.timeoutSeconds !== undefined ? "job request" : "google-default", pricesRegion: PRICES_REGION, machine: spec.machine }
+  const perMonthMicros = perRunMicros * runsPerMonth
+  const exactPerMonth = Number.isSafeInteger(perMonthMicros) ? perMonthMicros : undefined
+  return {
+    usdPerHour: price.usdPerHour,
+    usdPerHourMicros: price.usdPerHourMicros,
+    perRun,
+    perRunUsdMicros: perRunMicros,
+    perMonth: exactPerMonth === undefined ? perRun * runsPerMonth : microsToUsd(exactPerMonth),
+    ...(exactPerMonth !== undefined ? { perMonthUsdMicros: exactPerMonth } : {}),
+    timeoutMinutes,
+    timeoutSource: spec.timeoutSeconds !== undefined ? "job request" : "google-default",
+    pricesRegion: PRICES_REGION,
+    pricesSource: PRICES_SOURCE,
+    machine: spec.machine,
+    overridden: price.overridden,
+  }
 }
 
 /**
  * A schedule plan's cap check (review M4): the per-run worst case against `maxJobUsd`, with `ESTIMATE_UNKNOWN` when the
  * compute cannot be priced (a foreign machine, or a region the table does not cover). Used on create, update and resume.
  */
-export function checkScheduleCost(cost: ScheduleCost, maxUsd: number | undefined, ctx: HandlerContext): ScheduleCost & { readonly capUsd: number } {
+export function checkScheduleCost(cost: ScheduleCost, maxUsd: number | undefined, ctx: HandlerContext): ScheduleCost & { readonly capUsd: number; readonly capUsdMicros: number; readonly ceilingUsdMicros: number } {
   const options = ctx.deps.options
   const capUsd = maxUsd ?? options.maxJobUsd
-  if (capUsd > options.maxJobUsdCeiling) throw new ColabError("COST_CAP", `maxUsd ($${capUsd}) is over maxJobUsdCeiling ($${options.maxJobUsdCeiling}).`, { next: `Pass maxUsd of $${options.maxJobUsdCeiling} or less.` })
-  if (cost.perRun === undefined) {
+  const ceilingUsd = options.maxJobUsdCeiling
+  const capMicros = usdMicros(capUsd)
+  const ceilingMicros = usdMicros(ceilingUsd)
+  if (capMicros === undefined || capMicros <= 0 || ceilingMicros === undefined || ceilingMicros <= 0) {
+    throw new ColabError("COST_CAP", "The cap and ceiling must be finite USD amounts convertible exactly to whole microdollars.", {
+      next: "Use a USD amount with at most six decimal places, or the plugin defaults.",
+    })
+  }
+  if (capUsd > ceilingUsd) throw new ColabError("COST_CAP", `maxUsd ($${capUsd}) is over maxJobUsdCeiling ($${ceilingUsd}).`, { next: `Pass maxUsd of $${ceilingUsd} or less.` })
+  if (cost.perRun === undefined || cost.perRunUsdMicros === undefined) {
     const gaps = cost.gaps ?? []
     throw new ColabError("ESTIMATE_UNKNOWN", `The schedule's machine${cost.machine !== undefined ? ` "${cost.machine}"` : ""} cannot be priced for ${ctx.account.region}: ${gaps.length > 0 ? `the rates option has no ${gaps.map((gap) => `"${gap}"`).join(", ")} rate, so an estimate would mix regions` : `the ${PRICES_REGION} table does not cover it`}.`, {
       next: gaps.length > 0 ? `Add ${gaps.map((gap) => `"${gap}"`).join(", ")} to the rates option at the ${ctx.account.region} rate ("disk" is USD per GiB-hour), or use a ${PRICES_REGION} account.` : "Use a priced machine in the table's region, or add its rates.",
     })
   }
-  if (cost.perRun > capUsd) {
-    throw new ColabError("COST_CAP", `Each run's worst case is $${cost.perRun.toFixed(2)} (${cost.timeoutMinutes} min, ${cost.timeoutSource}), over the $${capUsd.toFixed(2)} cap.`, {
-      next: `Shorten the schedule's executionTimeout, use a smaller machine, or raise maxJobUsd up to $${options.maxJobUsdCeiling}.`,
+  if (cost.perRunUsdMicros > capMicros) {
+    throw new ColabError("COST_CAP", `Each run's worst case is $${usd(cost.perRun)} (${cost.timeoutMinutes} min, ${cost.timeoutSource}), over the $${usd(capUsd)} cap.`, {
+      next: `Shorten the schedule's executionTimeout, use a smaller machine, or raise maxJobUsd up to $${ceilingUsd}.`,
     })
   }
-  return { ...cost, capUsd }
+  return { ...cost, capUsd, capUsdMicros: capMicros, ceilingUsdMicros: ceilingMicros, usdPerHourMicros: cost.usdPerHourMicros }
 }
 
-/** How many runs a bound allows between now and its `endTime`, at most `cap`. */
-export function runsUntil(cronText: string, ctx: HandlerContext, endTime: string | undefined, cap = 1000): number {
-  if (endTime === undefined) return 1
+/** How many runs a bound allows between now and its `endTime`, or `undefined` when uncountable. */
+export function runsUntil(cronText: string, ctx: HandlerContext, endTime: string | undefined): number | undefined {
+  if (endTime === undefined) return undefined
   const until = new Date(Date.parse(endTime))
-  if (!Number.isFinite(until.getTime())) return 1
-  return occurrencesBetween(parseCron(cronText), ctx.deps.clock.now(), until, cap)
+  if (!Number.isFinite(until.getTime())) return undefined
+  return countOccurrencesBetween(parseCron(cronText), ctx.deps.clock.now(), until)
 }
 
 /** The next five runs, or none when the cron is not one the plugin can read. */

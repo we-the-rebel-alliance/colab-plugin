@@ -2,14 +2,14 @@
  * The kernel-side credential probe (design §7.4 step 3; review rounds 3 and 4: LOW 2/3 and H1, M1).
  *
  * It is the plugin's own fixed code, versioned here and pinned to the colabtools facts in `discovery.ts`, and it runs
- * silently (`silent`, no history) in its own `oc-<nonce>-probe` kernel — never in the agent's session.
+ * silently (`silent`, no history) in its own `oc-<nonce>-probe` kernel; never in the agent's session.
  *
  * **Calibrated, not absolute.** At calibration the snippet stores a snapshot in the probe kernel's own globals: every
  * mount in `/proc/mounts`, the credential files that exist, the listing and digest of gcloud's config directory, and a
  * random epoch. Every later probe recomputes the snapshot and reports only what changed, plus a Drive mount wherever it
  * is. That is what tells a stock runtime from one that has just been granted something: a stock runtime already has
  * FUSE mounts from the container, gcloud's `active_config`/`config_sentinel`, and the ephemeral-credential *addresses*
- * in its environment — none of which is evidence of a credential.
+ * in its environment; none of which is evidence of a credential.
  *
  * **The epoch is the restart detector.** IPython's execution count never moves for a silent request, so the recorded
  * count cannot detect a restart; the stored baseline can. A kernel that was restarted lost its globals: the probe then
@@ -64,7 +64,7 @@ export interface ProbeComparison {
 
 /**
  * The gcloud config a credential can live in or be configured by, relative to `content/.config` (review M-C). Everything
- * else gcloud writes — `logs/` on every command, the `.last_*` stamps, `config_sentinel` — is bookkeeping that changes
+ * else gcloud writes; `logs/` on every command, the `.last_*` stamps, `config_sentinel`; is bookkeeping that changes
  * with a plain `!gcloud --version`, so hashing it would taint a runtime for good for no reason.
  */
 export const PROBE_CONFIG_SCOPE_FILES: readonly string[] = ["active_config", "credentials.db", "access_tokens.db", "application_default_credentials.json"]
@@ -314,7 +314,7 @@ export function parseComparisonOutput(stdout: string): ProbeComparison {
 
 /**
  * The probe kernel answered something the plugin cannot trust: not one line, an unknown key, a name the package did not
- * ask about. That is an integrity break, not an outage, so the check taints on it (review M2 while M1 stays closed) —
+ * ask about. That is an integrity break, not an outage, so the check taints on it (review M2 while M1 stays closed) -
  * unlike a timeout or a transport failure, which refuses and leaves the runtime usable.
  */
 export class ProbeOutputError extends ColabError {

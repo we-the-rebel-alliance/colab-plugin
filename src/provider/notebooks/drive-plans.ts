@@ -3,7 +3,7 @@
  * (Drive is the same API either way). Each preview is what the person reads before the commit, so it carries the facts
  * the call cannot show: the cells and hash, whether outputs are stripped (`pushOutputs`, strip by default, Q10), any
  * secret-shaped source or output **first**, the sync record's base revision against Drive's head (`DRIVE_CONFLICT` when
- * Drive moved), the keepForever note and its 200-revision cap, and — for `drive.create`/`drive.update` — that Colab's
+ * Drive moved), the keepForever note and its 200-revision cap, and; for `drive.create`/`drive.update`; that Colab's
  * autosave may overwrite a push while the notebook is open in Colab (live check L8b fixes whose write wins).
  *
  * A commit re-reads everything the preview saw and answers `PLAN_CHANGED` when the local hash, the Drive head or the

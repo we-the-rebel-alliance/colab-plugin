@@ -9,14 +9,14 @@ at the commit reviewed for the org standard.
 `.github/workflows/ci.yml` runs on a pull request, on a push to `master` and on the merge queue. It has six
 jobs:
 
-- `plugin` calls `reusable-plugin-ci.yml` at `master` with `opencode-version: "2.6.4"`, which has its own jobs: `check`
+- `plugin` calls `reusable-plugin-ci.yml` at `master` with `opencode-version: "2.6.7"`, which has its own jobs: `check`
   (`npm ci --ignore-scripts`, lint, typecheck, the committed `dist/` that the sources produce, the tests,
   `plugin-kit check` and `plugin-kit docs --check`), `docs` (the MkDocs site with `mkdocs build --strict`), `actionlint`
-  over every workflow with the org's runner labels, and `install` (the pushed commit installed in OpenCode 2.6.4 in an
+  over every workflow with the org's runner labels, and `install` (the pushed commit installed in OpenCode 2.6.7 in an
   isolated `HOME`). GitHub reports them as `plugin / check`, `plugin / docs`, `plugin / actionlint`, `plugin / install`
   and `plugin / ci`.
 - `pack` runs `npm run test:pack`, the one step of the old `check` script the reusable does not run: it packs the
-  tarball, installs it against the real 2.5.1 CLI in an isolated `HOME` and loads it. The host test is already part of
+  tarball, installs it against the real 2.6.7 CLI in an isolated `HOME` and loads it. The host test is already part of
   `npm test`.
 - `brand` runs `scripts/check-brand.mjs --self-test` and then the guard itself: the self-test proves a planted name
   fails and an ordinary word passes, and the guard proves the tree names no product of ours.

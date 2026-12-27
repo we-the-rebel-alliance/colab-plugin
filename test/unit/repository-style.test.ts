@@ -189,25 +189,27 @@ describe("the repository style", () => {
     expect(dangling).toEqual([])
   })
 
-  test("the docs and README name the OpenCode release and package version that package.json pins", () => {
-    const manifest = JSON.parse(read("package.json")) as { version: string; capabilities: { plugin: { host: { opencode: string; tested: string[] } } } }
-    const tested = manifest.capabilities.plugin.host.tested
-    expect(tested.length).toBeGreaterThan(0)
-    // The host range floor is deliberate and stays, so a range such as `>=2.5.1 <2.7.0` is stripped before a release is
-    // read: what must not drift is a prose mention of a single release that the manifest does not test.
-    const releaseOf = (text: string): string[] => {
-      const stripped = text.replace(/`?>=[^`\n]*?<\d+\.\d+\.\d+`?/g, " ").replace(/`>=|\boutside\s+`?>=?/g, " ")
-      return [...stripped.matchAll(/OpenCode[^\n]{0,60}?\b(\d+\.\d+\.\d+)\b/g)].map((match) => match[1]!)
+  test("the docs and README name the exact OpenCode release and advertise no reserved tag", () => {
+    const manifest = JSON.parse(read("package.json")) as {
+      version: string
+      devDependencies: Record<string, string>
+      capabilities: { version: number; plugin: { host: { opencode: string; tested: string[] } } }
     }
-    // A stale sentence on one line, as the pre-#54 pages read, and the current one; the regex must tell them apart.
-    expect(releaseOf("OpenCode `>=2.5.1 <2.7.0`, tested on `2.4.1`.")).toEqual(["2.4.1"])
-    expect(releaseOf("OpenCode `>=2.5.1 <2.7.0`, tested on `2.6.4`.")).toEqual(["2.6.4"])
+    expect(manifest.version).toBe("0.0.0-beta")
+    expect(manifest.capabilities.version).toBe(2)
+    expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
+    for (const name of ["@opencode/client", "@opencode/plugin", "@opencode/sdk"]) expect(manifest.devDependencies[name], name).toBe("2.6.7")
+    const host = manifest.capabilities.plugin.host.opencode
+    // Every prose mention of an OpenCode release must name the one exact host the manifest supports.
+    const releaseOf = (text: string): string[] => [...text.matchAll(/OpenCode[^\n]{0,60}?\b(\d+\.\d+\.\d+)\b/g)].map((match) => match[1]!)
+    expect(releaseOf("OpenCode `2.6.7`, tested on `2.4.1`.")).toEqual(["2.6.7"])
+    expect(/tested on `2\.\d+\.\d+`/.test("OpenCode `2.6.7`, tested on `2.4.1`.")).toBe(true)
     const files = ["README.md", "AGENTS.md", "CONTRIBUTING.md", ...pages("docs")]
     for (const file of files) {
-      for (const release of releaseOf(read(file))) expect({ file, release, tested: tested.includes(release) }).toEqual({ file, release, tested: true })
-    }
-    for (const file of files) {
-      for (const match of read(file).matchAll(/colab-plugin#v(\d+\.\d+\.\d+)/g)) expect({ file, tag: match[1] }).toEqual({ file, tag: manifest.version })
+      for (const release of releaseOf(read(file))) expect({ file, release, host }).toEqual({ file, release, host })
+      expect({ file, staleTested: /tested on `2\.\d+\.\d+`/.test(read(file)) }).toEqual({ file, staleTested: false })
+      expect({ file, reserved: /colab-plugin#beta-v/.test(read(file)) }).toEqual({ file, reserved: false })
+      expect({ file, stale: [...read(file).matchAll(/colab-plugin#(v[0-9A-Za-z.-]+)/g)].map((m) => m[1]).filter((tag) => tag !== `v${manifest.version}`) }).toEqual({ file, stale: [] })
     }
   })
 
@@ -270,7 +272,7 @@ describe("the repository style", () => {
     })
     const plugin = workflow.jobs.plugin
     expect({ uses: plugin?.uses }).toEqual({ uses: reusable("reusable-plugin-ci.yml") })
-    expect(plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.4" })
+    expect(plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.7" })
     // A called workflow's checks report as `plugin / check`, never as `ci`, so `ci` is a top-level job here.
     const repoCheck = workflow.jobs["repo-check"]
     expect({ uses: repoCheck?.uses }).toEqual({ uses: reusable("reusable-repository-check.yml") })
@@ -357,14 +359,14 @@ describe("the repository style", () => {
     }
   })
 
-  test("the package is private, on version 0.0.5, and publishes nothing to npm", () => {
+  test("the package is private, on version 0.0.0-beta, and publishes nothing to npm", () => {
     const manifest = JSON.parse(read("package.json")) as {
       version: string
       private?: boolean
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.7")
+    expect(manifest.version).toBe("0.0.0-beta")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)

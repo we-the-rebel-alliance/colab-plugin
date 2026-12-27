@@ -23,14 +23,26 @@ Status reasons are redacted and cut to 160 characters. An event whose text is se
 ## Permission
 
 The contract's `register` asserts `<name>.<method>` on `<alias>:<operation>` once per call, for every door. The `access`
-setting is final: `read-only` refuses every non-read, `ask-changes` asks for every non-read, `all` runs them. Non-local
-commits over RPC need an answered ask or a host-signed action grant.
+setting is final: `read-only` refuses every non-read, `ask-changes` asks for every non-read, `all` runs them. The
+`write` and `run` commit methods also declare `effect: "ask"`, so every spend-capable commit asks even at `access:
+"all"`. Non-local commits over RPC need an answered ask or a host-signed action grant; a manifest label or a permission
+rule is never treated as approval. On stock OpenCode a paid consumer `runtime.create` or `run` carries the contract's
+unknown-price bound (`runtime-hours` or `seconds`), never `usd_micros: 0`, and asks freshly with
+`metadata: { required: true, input }` and no saved answer before dispatch; every configured option ceiling still
+refuses over-limit work. A hosted or signed-grant path stays strictly USD-bounded and refuses a paid consumer commit
+before any provider dispatch without a published rate and enforceable USD ceiling, while free-tier and preview paths
+stay usable. Enterprise spend plans show numeric exact-microdollar bounds from an explicitly unverified bundled price
+table, with no fabricated source or retrieval date, and revalidate them against the current ceiling and account region
+before dispatch.
 
 ## Plan and commit
 
 A change with a cost or a destructive effect is previewed by `plan_write` or `plan_delete`, which writes nothing and
 names the exact target and effects. The person sees the preview; `write` or `delete` commits only `{ planId }`, reads
-the plan the register kept, and re-checks the target. A plan expires after 15 minutes and commits once.
+the plan the register kept, and re-checks the target. A plan expires after 15 minutes and commits once. Runtime release
+is never performed by `/colab-cleanup` (it reports only), and the background automation is off by default: it releases
+only after the person explicitly sets `automation` to `auto` or `on`. A download binds the source revision and the
+exact existing target bytes; an upload writes the same bytes whose hash the plan bound.
 
 ## Files
 

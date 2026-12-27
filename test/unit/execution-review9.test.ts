@@ -1,4 +1,4 @@
-// The five review findings of colab #9 (MEDIUMs M1–M5), each as a regression test. The reviewer's reproductions are
+// The five review findings of colab #9 (MEDIUMs M1-M5), each as a regression test. The reviewer's reproductions are
 // kept as their cases: R1 the time bound with continueOnError, R2 the ask bound to the code, R3 a tainted runtime
 // released through package B's real transport, R4 the after-probe on a failed run, R5 a creating runtime releasable.
 // The extras cover the rest of each fix and the LOWs D took: every cell previewed and flagged, a denied write-back,

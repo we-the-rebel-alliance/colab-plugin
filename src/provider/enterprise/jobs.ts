@@ -1,6 +1,6 @@
 /**
- * `colab_jobs` (design §6): the account's Colab Enterprise execution jobs — state, timings, compute, the schedule that
- * started it and its error — from `notebookExecutionJobs.list`.
+ * `colab_jobs` (design §6): the account's Colab Enterprise execution jobs; state, timings, compute, the schedule that
+ * started it and its error; from `notebookExecutionJobs.list`.
  *
  * The read is the API's view, not a local history: L13 records how long Google keeps a finished job, and until it runs
  * the plugin does not claim a retention window. A job's display name and error are Google text, so the result is

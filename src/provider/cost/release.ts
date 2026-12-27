@@ -13,7 +13,7 @@
  * - never releases a tainted runtime from the automation at all;
  * - never quietly drops `keep` files: a harvest that fails (a read error, a file over `maxDownloadBytes`, an
  *   unreadable tree) blocks the release and answers `UNHARVESTED`, except for the one case where the harvest cannot run
- *   by policy — a tainted runtime, whose transport fence refuses every read, and which the design says a person
+ *   by policy; a tainted runtime, whose transport fence refuses every read, and which the design says a person
  *   releases by plan; then the plan's preview has already said what is lost and the result carries `UNHARVESTED`.
  *
  * The harvest lands in `<workDir>/harvest/<runtimeId>/<path on the runtime>`, so `.colab/harvest/oc-…/content/outputs`

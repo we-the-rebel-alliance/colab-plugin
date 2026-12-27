@@ -4,7 +4,7 @@
  * and each provider read asserts `colab.read` through `ctx.providerRead`.
  *
  * Money, as far as it is known: consumer cost in runtime-hours (`ratesKnown: false`, because no documented API
- * publishes a compute-unit rate or balance), Enterprise $/h from the dated table, and today's job estimate from the
+ * publishes a compute-unit rate or balance), Enterprise $/h from the unverified bundled table, and today's job estimate from the
  * ledger with `complete: false` when a record does not name its compute. `cleanup` is one call per entry, biggest
  * saving first, and an Enterprise stop always carries §7.2's warning.
  */
@@ -19,9 +19,10 @@ import { costAttention } from "./attention.js"
 import { readIdle, type IdleVerdict } from "./idle.js"
 import { RELEASE_LOSS } from "./release.js"
 import { consumerUsage, dayStart, enterpriseUsage, hours, specLabel, usd } from "./usage.js"
+import { BILLING_RECONCILIATION, CONSUMER_PRICING_GAP } from "./metering.js"
 
 /** The design's §7.2 wording, word for word, whenever a stop is offered (design §8.4). */
-export const STOP_WARNING = "kernel state and running cells are lost; the disk is kept and still billed; the person may be using this runtime — there is no idle signal"
+export const STOP_WARNING = "kernel state and running cells are lost; the disk is kept and still billed; the person may be using this runtime; there is no idle signal"
 
 type RuntimeRow = {
   readonly id: string
@@ -185,10 +186,28 @@ export async function runStatus(_input: unknown, ctx: HandlerContext): Promise<O
   const automation: AutomationState = automationState({ automation: deps.options.automation, access: deps.options.access, owner: automationOwner(ledgerBase(deps.ledger), () => now.getTime()).owner })
   const attention = costAttention({ runtimes: records, runs: allRuns, options: deps.options, now })
   const cost = {
-    consumer: { runtimeHoursToday: round(consumer.runtimeHours), running: consumer.running, ratesKnown: false },
+    consumer: {
+      runtimeHoursToday: round(consumer.runtimeHours),
+      running: consumer.running,
+      ratesKnown: false,
+      basis: "ledger-timestamps",
+      measured: true,
+      billed: false,
+      pricing: { status: "unknown", ratesKnown: false, source: null, asOf: null, reason: CONSUMER_PRICING_GAP },
+    },
     enterprise: {
       ...(priced.some((entry) => entry.perHour !== undefined) ? { usdPerHour: money(priced.reduce((sum, entry) => sum + (entry.perHour ?? 0), 0)) } : {}),
-      jobsToday: { ...(today.usd !== undefined ? { usd: money(today.usd) } : {}), complete: today.unpriced === 0 },
+      jobsToday: {
+        ...(today.usd !== undefined ? { usd: money(today.usd) } : {}),
+        complete: today.unpriced === 0,
+        basis: "list-price-estimate",
+        measured: false,
+        settled: false,
+        billed: false,
+        unpriced: today.unpriced,
+        pricing: { source: deps.prices.source, asOf: deps.prices.asOf, region: deps.prices.region, verified: deps.prices.verified },
+        reconciliation: BILLING_RECONCILIATION,
+      },
     },
     automation,
     ...(attention.length > 0 ? { attention } : {}),

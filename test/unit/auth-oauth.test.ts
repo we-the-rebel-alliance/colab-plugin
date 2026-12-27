@@ -48,7 +48,7 @@ async function freePort(): Promise<number> {
 }
 
 describe("the Google sign-in flow (design §4)", () => {
-  it("§15.1 auth — a loopback sign-in completes with PKCE, exchanges the code, and stores the grant and the ID token's identity", async () => {
+  it("§15.1 auth; a loopback sign-in completes with PKCE, exchanges the code, and stores the grant and the ID token's identity", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ refresh: "1//new-refresh", idToken: idToken({ email: "person@example.com", clientId, now: NOW }) }))
     const flow = await authorization(http)
@@ -111,7 +111,7 @@ describe("the Google sign-in flow (design §4)", () => {
     await flow.callback
   })
 
-  it("§15.1 auth — a callback whose state does not match is refused and produces no credential", async () => {
+  it("§15.1 auth; a callback whose state does not match is refused and produces no credential", async () => {
     const http = new FakeHttp()
     const flow = await authorization(http)
     const { redirectUri } = started(flow.url)
@@ -121,7 +121,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(http.calls).toHaveLength(0)
   })
 
-  it("§15.1 auth — Google's error callback is a refusal naming the error, never a credential", async () => {
+  it("§15.1 auth; Google's error callback is a refusal naming the error, never a credential", async () => {
     const http = new FakeHttp()
     const flow = await authorization(http)
     const { redirectUri, state } = started(flow.url)
@@ -131,7 +131,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(http.calls).toHaveLength(0)
   })
 
-  it("L14 — the host's relay redirect (the host's sign-in) is used for the exchange and only its path is accepted", async () => {
+  it("L14; the host's relay redirect (the host's sign-in) is used for the exchange and only its path is accepted", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ refresh: "1//relay" }))
     const port = await freePort()
@@ -146,7 +146,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(formBody(http.calls[0]!).get("redirect_uri")).toBe("https://host.example/oauth/return")
   })
 
-  it("§15.1 auth — a refresh uses the client stored with the sign-in, follows Google's new grant, and keeps the identity", async () => {
+  it("§15.1 auth; a refresh uses the client stored with the sign-in, follows Google's new grant, and keeps the identity", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 200, tokenResponse({ access: invented("ya29.", "refreshed"), expiresIn: 1800, scopes: [SCOPES.openid, SCOPES.email, SCOPES.colaboratory, SCOPES.driveFile] }))
     const credential = storedCredential({ now: NOW, email: "person@example.com", granted: [SCOPES.openid, SCOPES.email, SCOPES.colaboratory] })
@@ -160,7 +160,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(readSignIn(refreshed.metadata)).toMatchObject({ grantedScopes: [SCOPES.openid, SCOPES.email, SCOPES.colaboratory, SCOPES.driveFile], identity: { email: "person@example.com" } })
   })
 
-  it("L3 — session control maps invalid_grant with the reauth subtype to AUTH_REQUIRED reason session-control", async () => {
+  it("L3; session control maps invalid_grant with the reauth subtype to AUTH_REQUIRED reason session-control", async () => {
     const http = new FakeHttp()
     http.on("oauth2.googleapis.com", "/token", 400, { error: "invalid_grant", error_description: "reauth related error (invalid_rapt)", error_subtype: "invalid_rapt" })
     const credential = storedCredential({ now: NOW })
@@ -173,7 +173,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(String((failure as Error).message)).not.toContain(clientSecret)
   })
 
-  it("L4 — colaboratory.readonly is accepted for a read and is not a code-execution fence", async () => {
+  it("L4; colaboratory.readonly is accepted for a read and is not a code-execution fence", async () => {
     const { missingScopes, SCOPES: scopes } = await import("../../src/provider/auth/scopes.js")
     expect(missingScopes([scopes.colaboratoryReadonly], [scopes.colaboratoryReadonly])).toEqual([])
     // The scope is not a fence: the plugin's own classification is. A read grant therefore still runs code on a runtime
@@ -181,7 +181,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(missingScopes([scopes.colaboratoryReadonly], [scopes.colaboratory])).toEqual(["colaboratory"])
   })
 
-  it("§15.1 auth — a plain invalid_grant is AUTH_REQUIRED, an invalid client AUTH_CLIENT_REQUIRED, and a quota RATE_LIMITED", () => {
+  it("§15.1 auth; a plain invalid_grant is AUTH_REQUIRED, an invalid client AUTH_CLIENT_REQUIRED, and a quota RATE_LIMITED", () => {
     expect(tokenFailure(400, { error: "invalid_grant" })).toMatchObject({ code: "AUTH_REQUIRED" })
     expect(tokenFailure(400, { error: "invalid_grant" }).reason).toBeUndefined()
     expect(tokenFailure(400, { error: "invalid_client" })).toMatchObject({ code: "AUTH_CLIENT_REQUIRED" })
@@ -189,13 +189,13 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(tokenFailure(503, {})).toMatchObject({ code: "UNAVAILABLE" })
   })
 
-  it("§15.1 auth — Google's error text is never copied into a failure, so a secret echoed back cannot escape", () => {
+  it("§15.1 auth; Google's error text is never copied into a failure, so a secret echoed back cannot escape", () => {
     const failure = tokenFailure(400, { error: "invalid_grant", error_description: `bad code ${clientSecret} and 1//test-refresh-token` })
     expect(failure.message).not.toContain(clientSecret)
     expect(failure.message).not.toContain("1//test-refresh-token")
   })
 
-  it("§15.1 auth — ID token claims are checked against the issuer, the client and the clock", () => {
+  it("§15.1 auth; ID token claims are checked against the issuer, the client and the clock", () => {
     expect(identityFromIdToken(idToken({ clientId, email: "a@example.com", now: NOW }), clientId, NOW)).toEqual({ email: "a@example.com", verified: true })
     expect(identityFromIdToken(idToken({ clientId, email: "a@example.com", emailVerified: false, now: NOW }), clientId, NOW)).toEqual({ email: "a@example.com", verified: false })
     expect(identityFromIdToken(idToken({ clientId: "another-client", now: NOW }), clientId, NOW)).toBeUndefined()
@@ -204,7 +204,7 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(identityFromIdToken("not-a-jwt", clientId, NOW)).toBeUndefined()
   })
 
-  it("§15.1 auth — the endpoint allow-list accepts only Google's hosts (and the metadata server for ADC)", () => {
+  it("§15.1 auth; the endpoint allow-list accepts only Google's hosts (and the metadata server for ADC)", () => {
     expect(isAllowedEndpoint("https://oauth2.googleapis.com/token")).toBe(true)
     expect(isAllowedEndpoint("https://colaboratory.googleapis.com/v1beta/runtimespecs")).toBe(true)
     expect(isAllowedEndpoint("https://evil.example/token")).toBe(false)
@@ -214,14 +214,14 @@ describe("the Google sign-in flow (design §4)", () => {
     expect(() => assertEndpoint("https://evil.example/token")).toThrow(/^UNAVAILABLE: /)
   })
 
-  it("§15.1 auth — a sign-in with no answer times out and closes, rather than hanging", async () => {
+  it("§15.1 auth; a sign-in with no answer times out and closes, rather than hanging", async () => {
     const http = new FakeHttp()
     const flow = await authorization(http, { options: { fetch: http.fetch, now: () => NOW, timeoutMs: 30 } })
     await expect(flow.callback).rejects.toMatchObject({ code: "AUTH_REQUIRED" })
     expect(http.calls).toHaveLength(0)
   })
 
-  it("§15.1 auth — a token endpoint outside Google's hosts is refused before any request", async () => {
+  it("§15.1 auth; a token endpoint outside Google's hosts is refused before any request", async () => {
     const http = new FakeHttp()
     const flow = await authorization(http, { options: { fetch: http.fetch, now: () => NOW, tokenEndpoint: "https://evil.example/token" } })
     const { redirectUri, state } = started(flow.url)

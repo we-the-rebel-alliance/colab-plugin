@@ -1,6 +1,6 @@
 /**
  * The loopback Colab API (design §15.2): `runtimes.create` with its LRO, `requestId` joins and client-chosen ids,
- * `get`/`list`/`delete`, runtime specs with eligibility, the subscription, and the failures the client maps — 429 with a
+ * `get`/`list`/`delete`, runtime specs with eligibility, the subscription, and the failures the client maps; 429 with a
  * `Retry-After`, 5xx, `FAILED_PRECONDITION` with an `ErrorInfo` reason, and a disabled API. Its `connectionInfo` points
  * at `test/fakes/runtime-jupyter.ts`, so the whole transport runs against it with nothing leaving the machine.
  */

@@ -56,7 +56,7 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("§15.1 auth — authorize refuses with AUTH_CLIENT_REQUIRED before any listener, and an unacknowledged write with AUTH_WRITE_UNCONFIRMED", async () => {
+  it("§15.1 auth; authorize refuses with AUTH_CLIENT_REQUIRED before any listener, and an unacknowledged write with AUTH_WRITE_UNCONFIRMED", async () => {
     const { ctx, result } = await registered({})
     try {
       const authorize = ctx.integrations.get("colab")!.method!.authorize
@@ -67,7 +67,7 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("§15.1 auth — a Web client whose registered redirect does not match is refused with AUTH_REDIRECT_MISMATCH", async () => {
+  it("§15.1 auth; a Web client whose registered redirect does not match is refused with AUTH_REDIRECT_MISMATCH", async () => {
     // A Web application client lists its redirect URIs, and Google matches them exactly, so a different one never opens a
     // listener: authorize refuses before Google is asked.
     const desktop = { clientId, clientSecret }
@@ -81,7 +81,7 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("§15.1 auth — the plugin's configured client wins, and the sign-in's URL carries its ID and the level's scopes", async () => {
+  it("§15.1 auth; the plugin's configured client wins, and the sign-in's URL carries its ID and the level's scopes", async () => {
     const { ctx, result } = await registered({ oauthClient: `${clientId}:${clientSecret}` })
     try {
       const authorize = ctx.integrations.get("colab")!.method!.authorize
@@ -97,7 +97,7 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("§15.1 auth — a previous pasted client is reused when the form leaves the client blank", async () => {
+  it("§15.1 auth; a previous pasted client is reused when the form leaves the client blank", async () => {
     const host = new FakeAuthHost()
     host.credentials.set("colab", storedCredential({ now: NOW.getTime() }))
     const { ctx, result } = await registered({}, host)
@@ -111,7 +111,7 @@ describe("the integrations (H10, design §4, §14)", () => {
     }
   })
 
-  it("H10 — disposing detaches the host bridge, so a second host in the same process starts clean", async () => {
+  it("H10; disposing detaches the host bridge, so a second host in the same process starts clean", async () => {
     const host = new FakeAuthHost()
     const { options, result } = await registered({}, host)
     expect(hostFor(options)).toBeDefined()

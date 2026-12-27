@@ -10,7 +10,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, 
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { ColabError } from "../../domain/errors.js"
-import type { Clock, Ledger, LedgerEvent, RunRecord, RuntimeRecord, Taint } from "../ports.js"
+import type { Clock, Ledger, LedgerEvent, RunRecord, RuntimeRecord, ScheduleReservation, Taint } from "../ports.js"
 
 /** The ledger folder for an environment: `$XDG_STATE_HOME/colab/ledger`, or `~/.local/state/…`. */
 export function ledgerDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -94,6 +94,18 @@ export class FileLedger implements Ledger {
       .sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0))
   }
 
+  async putScheduleReservation(record: ScheduleReservation): Promise<void> {
+    await this.locked(() => this.writeJson(join(this.folder("schedules"), `${checkId(record.token)}.json`), record))
+  }
+
+  async getScheduleReservation(token: string): Promise<ScheduleReservation | undefined> {
+    return this.readJson<ScheduleReservation>(join(this.folder("schedules"), `${checkId(token)}.json`))
+  }
+
+  async listScheduleReservations(filter: { readonly account?: string } = {}): Promise<readonly ScheduleReservation[]> {
+    return this.readAll<ScheduleReservation>("schedules").filter((record) => filter.account === undefined || record.account === filter.account)
+  }
+
   async append(event: Omit<LedgerEvent, "seq" | "at">): Promise<LedgerEvent> {
     return this.locked(() => this.appendLocked(event))
   }
@@ -119,6 +131,12 @@ export class FileLedger implements Ledger {
       for (const run of this.readAll<RunRecord>("runs")) {
         if (run.state !== "running" && (run.endedAt ?? run.startedAt) < cutoff) {
           rmSync(join(this.folder("runs"), `${checkId(run.runId)}.json`), { force: true })
+          removed++
+        }
+      }
+      for (const reservation of this.readAll<ScheduleReservation>("schedules")) {
+        if ((reservation.state === "created" || reservation.state === "failed") && (reservation.resolvedAt ?? reservation.createdAt) < cutoff) {
+          rmSync(join(this.folder("schedules"), `${checkId(reservation.token)}.json`), { force: true })
           removed++
         }
       }
@@ -176,13 +194,13 @@ export class FileLedger implements Ledger {
       })
   }
 
-  private folder(name: "runtimes" | "runs"): string {
+  private folder(name: "runtimes" | "runs" | "schedules"): string {
     const path = join(this.dir, name)
     mkdirSync(path, { recursive: true, mode: 0o700 })
     return path
   }
 
-  private readAll<T>(name: "runtimes" | "runs"): T[] {
+  private readAll<T>(name: "runtimes" | "runs" | "schedules"): T[] {
     const folder = this.folder(name)
     return readdirSync(folder)
       .filter((file) => file.endsWith(".json"))

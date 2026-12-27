@@ -1,35 +1,38 @@
 /**
- * The bundled Colab Enterprise price table (design §8.1, §8.6): a dated, offline copy of Google's Colab Enterprise
- * rates, and the one estimate function the job and schedule plans use. Nothing here is a Google call.
+ * The bundled Colab Enterprise estimate table (design §8.1, §8.6): offline illustrative list-price values and the
+ * one estimate function the job and schedule plans use. Nothing here is a Google call.
  *
- * Source and date. Colab Enterprise pricing, us-central1, hourly on-demand, fetched 2026-11-17:
- * https://cloud.google.com/colab/pricing — CPU and memory prices are per vCPU-hour and per GiB-hour by machine
- * series, each with a Colab Enterprise management fee; accelerators are per GPU-hour with their own management fee;
- * the boot disk of a new runtime defaults to SSD, priced per GiB-hour with a management fee (the page says a 100 GB SSD
- * boot disk is about $0.03/h, which the table below reproduces).
+ * Provenance. No pricing source artifact or retrieval record is present in this repository, so the source and date
+ * are explicitly unverified. The values are used only as disclosed list-price estimates; they are not a verified
+ * provider quote or a bill. Managed vCPU, memory, accelerator and SSD disk components are bundled together in the
+ * estimate, including a default 100 GB SSD boot disk for custom environments. Machine shapes are Compute Engine
+ * machine names used by the plugin's options.
  *
- * The worked examples in design §8.1 are this table's fixtures, with a 100 GB SSD disk: `e2-standard-4` ≈ $0.22/h;
- * `n1-standard-4` + T4 ≈ $0.79/h; `g2-standard-8` + L4 ≈ $1.23/h; `a2-highgpu-1g` (A100 40 GB) ≈ $5.17/h; an H100
- * alone $13.72/h. Machine shapes (vCPU, GiB, included GPU) are Google's Compute Engine machine types:
- * https://cloud.google.com/compute/docs/machine-types (fetched 2026-11-17).
- *
- * Prices change. The table's date is shown with every estimate, a machine missing from the table answers
+ * Prices change. The unverified marker is shown with every estimate, a machine missing from the table answers
  * `ESTIMATE_UNKNOWN` unless the `rates` option names it, and a job's estimate is compared with the cap (`maxJobUsd`,
  * default $5) and the ceiling (`maxJobUsdCeiling`, default $50) before anything is created.
  */
 
 import type { Options } from "../../options.js"
 import type { Prices } from "../ports.js"
+import { positiveUsdMicros, usdMicros } from "../cost/micros.js"
 
-/** The date the table was copied from Google's pricing page; every preview and estimate carries it. */
-export const PRICES_AS_OF = "2026-11-17"
+/** The table's provenance date is unverified because no retrieval artifact exists in this repository. */
+export const PRICES_AS_OF = "unverified"
 /**
- * The region the table's rates belong to. The page has a region selector and Compute Engine rates differ by region, so
- * a job outside this region is `ESTIMATE_UNKNOWN` unless the `rates` option prices its machine: us-central1 is not an
- * upper bound for anywhere else, and a cap must not be compared with a lower region's price (review M4).
+ * The region the bundled table assumes. Compute Engine rates differ by region, so a job outside this region is
+ * `ESTIMATE_UNKNOWN` unless the `rates` option prices its machine: us-central1 is not an upper bound for anywhere
+ * else, and a cap must not be compared with a lower region's price (review M4).
  */
 export const PRICES_REGION = "us-central1"
-export const PRICES_SOURCE = "https://cloud.google.com/colab/pricing (us-central1, on-demand, fetched 2026-11-17)"
+export const PRICES_SOURCE = "unverified bundled list-price table; no pricing source artifact or retrieval record is present in this repository"
+export const PRICES_PROVENANCE = {
+  status: "unverified",
+  verified: false,
+  source: PRICES_SOURCE,
+  asOf: PRICES_AS_OF,
+  evidence: "no pricing source artifact or retrieval record is present in this repository",
+} as const
 
 // Vertex AI accelerator type names, composed from lowercase parts (not written as literals) so the Day 0 error-table
 // scan's list of Google enums stays exactly as the contract fixed it.
@@ -83,7 +86,7 @@ interface SeriesRates {
   readonly gibManagement: number
 }
 
-/** Colab Enterprise CPU and memory rates by machine series, us-central1, fetched 2026-11-17. */
+/** Bundled unverified CPU and memory estimates by machine series for the assumed us-central1 schedule. */
 const SERIES: Readonly<Record<Series, SeriesRates>> = {
   N1: { vCpu: 0.0379332, vCpuManagement: 0.0063222, gib: 0.0050844, gibManagement: 0.0008474 },
   N2: { vCpu: 0.0379332, vCpuManagement: 0.0063222, gib: 0.0050844, gibManagement: 0.0008474 },
@@ -120,7 +123,7 @@ export interface Machine {
   readonly attachable?: readonly AcceleratorType[]
 }
 
-/** Machine shapes from Compute Engine machine types (vCPU, GiB, included GPU), fetched 2026-11-17. */
+/** Machine shapes from Compute Engine machine types (vCPU, GiB, included GPU). */
 export const MACHINES: Readonly<Record<string, Machine>> = {
   "e2-standard-4": { vCpu: 4, ramGib: 16, series: "E2" },
   "e2-standard-8": { vCpu: 8, ramGib: 32, series: "E2" },
@@ -158,6 +161,8 @@ export interface Price {
   readonly acceleratorUsdPerHour: number
   readonly diskUsdPerHour: number
   readonly usdPerHour: number
+  /** The same hourly price as a whole safe integer number of USD microdollars. */
+  readonly usdPerHourMicros: number
   /** The region the table prices; anything else needed an override. */
   readonly region: string
   /** True when the `rates` option replaced a rate (the preview says so). */
@@ -200,6 +205,11 @@ export function priceOf(input: PriceInput): Price | undefined {
   if (regional && priceGaps(input).length > 0) return undefined
   const eased = input.accelerator === undefined || acceleratorType(input.accelerator) !== undefined
   if (!eased) return undefined
+  // Every rate a price claim uses must be a non-negative finite value convertible to whole USD microdollars; zero is
+  // allowed only as an explicit override, never as a placeholder for an unknown price.
+  const exactRate = (value: number | undefined) => value === undefined || value === 0 || positiveUsdMicros(value) !== undefined
+  if (!exactRate(override) || !exactRate(rates[DISK_RATE_KEY])) return undefined
+  for (const value of Object.values(rates)) if (value < 0 || !Number.isFinite(value) || !exactRate(value)) return undefined
   const diskGb = input.diskGb ?? DEFAULT_DISK_GB
   const accelerator = entry?.accelerator ?? acceleratorType(input.accelerator)
   const acceleratorCount = entry?.acceleratorCount ?? input.acceleratorCount ?? 1
@@ -225,6 +235,9 @@ export function priceOf(input: PriceInput): Price | undefined {
   const diskUsdPerHour = diskGb * (regional ? (rates[DISK_RATE_KEY] as number) : SSD.gib + SSD.gibManagement)
   const compute = regional ? (override as number) : (override ?? vCpuUsdPerHour + memoryUsdPerHour)
   overridden = overridden || override !== undefined
+  const usdPerHour = round(compute + acceleratorUsdPerHour + diskUsdPerHour)
+  const usdPerHourMicros = positiveUsdMicros(usdPerHour)
+  if (usdPerHourMicros === undefined || usdMicros(usdPerHour) !== usdPerHourMicros) return undefined
   const price: Price = {
     machine: input.machine,
     accelerator,
@@ -234,7 +247,8 @@ export function priceOf(input: PriceInput): Price | undefined {
     memoryUsdPerHour: round(memoryUsdPerHour),
     acceleratorUsdPerHour: round(acceleratorUsdPerHour),
     diskUsdPerHour: round(diskUsdPerHour),
-    usdPerHour: round(compute + acceleratorUsdPerHour + diskUsdPerHour),
+    usdPerHour,
+    usdPerHourMicros,
     region,
     overridden,
   }
@@ -252,6 +266,7 @@ export function createPrices(env: { readonly options: Pick<Options, "rates"> }):
   return {
     asOf: PRICES_AS_OF,
     source: PRICES_SOURCE,
+    verified: PRICES_PROVENANCE.verified,
     region: PRICES_REGION,
     usdPerHour(input) {
       return priceOf({ ...input, ...(env.options.rates !== undefined ? { rates: env.options.rates } : {}) })?.usdPerHour

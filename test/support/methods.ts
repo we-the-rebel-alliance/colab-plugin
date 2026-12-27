@@ -2,7 +2,7 @@
  * Provider-suite calls through the shipped handler table, the way the register calls it.
  *
  * A fake `MethodCall` carries the resolved account, a recording bus, the session the call is on and, for a commit, the
- * plan answer the real planning handler produced. A refusal is the contract's `RegisterError` — the handler table's own
+ * plan answer the real planning handler produced. A refusal is the contract's `RegisterError`; the handler table's own
  * `mapped()` has already turned every provider error into a contract code. There is no second plan store and no second
  * refusal vocabulary here: tests that assert the register's plan lifetime belong in `test/unit/plans.test.ts` or the
  * host test.
@@ -17,6 +17,7 @@ import { type ResolvedAccount, resolveAccount } from "../../src/options.js"
 import * as enterprise from "../../src/provider/enterprise/index.js"
 import * as execution from "../../src/provider/execution/index.js"
 import type { Deps } from "../../src/provider/index.js"
+import type { SpendAuthority } from "../../src/provider/cost/metering.js"
 import * as notebooks from "../../src/provider/notebooks/index.js"
 import { silentAccountEvents } from "./account-events.js"
 
@@ -30,6 +31,7 @@ export interface ToolCall {
 
 export interface Runner {
   readonly deps: Deps
+  readonly spendAuthority?: SpendAuthority
 }
 
 export interface Emitted {
@@ -59,7 +61,7 @@ export async function providerRun(name: string, raw: unknown, call: ToolCall, ru
   const account = resolveAccount(runner.deps.options, alias)
   const handler = PROVIDER_METHODS[name]
   if (handler === undefined) throw new Error(`${name} has no provider handler`)
-  return handler.run(input as never, providerContext(runner.deps, account, methodCall(call, account, [], undefined)) as never)
+  return handler.run(input as never, providerContext(runner.deps, account, methodCall(call, account, [], undefined), runner.spendAuthority) as never)
 }
 
 /** The provider handler's own preview metadata, the object a run's ask is bound to. */
@@ -71,11 +73,11 @@ export async function metadataFor(name: string, raw: unknown, runner: Runner, id
   const handler = PROVIDER_METHODS[name]
   if (handler?.metadata === undefined) throw new Error(`${name} has no metadata`)
   const call: ToolCall = { sessionID: "ses_metadata", agent: "build", messageID: "msg_metadata", id, signal: new AbortController().signal }
-  return (await handler.metadata(input as never, providerContext(runner.deps, account, methodCall(call, account, [], undefined)) as never)) as Record<string, unknown>
+  return (await handler.metadata(input as never, providerContext(runner.deps, account, methodCall(call, account, [], undefined), runner.spendAuthority) as never)) as Record<string, unknown>
 }
 
-function handlers(deps: Deps) {
-  return createHandlers({ deps, manifest, version, hostVersion: "2.6.4", profiles: deps.options.accounts, problems: [], accountEvents: silentAccountEvents })
+function handlers(deps: Deps, spendAuthority?: SpendAuthority) {
+  return createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles: deps.options.accounts, problems: [], accountEvents: silentAccountEvents, ...(spendAuthority === undefined ? {} : { spendAuthority }) })
 }
 
 function methodCall(call: ToolCall, account: ResolvedAccount, emitted: Emitted[], plan: unknown): MethodCall {
@@ -109,7 +111,7 @@ export async function callMethod(name: string, raw: unknown, call: ToolCall, run
   delete input["plan"]
   try {
     const account = resolveAccount(deps.options, alias)
-    const table = handlers(deps)
+    const table = handlers(deps, runner.spendAuthority)
     const emitted: Emitted[] = []
     const context = methodCall(call, account, emitted, carried)
     if (name === "plan") {

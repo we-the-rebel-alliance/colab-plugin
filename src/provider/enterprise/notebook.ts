@@ -31,7 +31,7 @@ const text = (value: unknown): string => (typeof value === "string" ? value : Ar
 
 const record = (value: unknown): Readonly<Record<string, unknown>> | undefined => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined)
 
-/** nbformat 4.0–4.5; anything else is `NOTEBOOK_INVALID`. Cell ids are read when present and derived in memory when not. */
+/** nbformat 4.0-4.5; anything else is `NOTEBOOK_INVALID`. Cell ids are read when present and derived in memory when not. */
 export function parseNotebook(bytes: Uint8Array): Notebook {
   let parsed: unknown
   try {

@@ -2,8 +2,8 @@
  * Package E's Cloud Storage fake: Day 0's `FakeGcs` (test/fakes/index.ts) plus the object timestamps a job's result
  * capture filters on, and a helper that stores a notebook object the way a finished run leaves one in the bucket.
  *
- * Cloud Storage JSON API v1 object shape (`name`, `size`, `updated`), fetched 2026-11-17:
- * https://cloud.google.com/storage/docs/json_api/v1/objects/list — no network, no Google call.
+ * Bundled Cloud Storage JSON API v1 object shape (`name`, `size`, `updated`):
+ * https://cloud.google.com/storage/docs/json_api/v1/objects/list; no network, no Google call.
  */
 import { FakeGcs } from "./index.js"
 

@@ -2,8 +2,8 @@
  * The kernel-side watchdog (design §6, §8.2 layer 1; package B owns the transport half).
  *
  * Before a run, one silent `execute_request` starts a Python timer thread that calls `_thread.interrupt_main()` at
- * `timeoutSec`; one silent request after the run cancels it. That bounds a run even if OpenCode exits in the middle —
- * Colab's own idle timeouts only apply once code stops — and it is the reason a run needs no live tool call to end.
+ * `timeoutSec`; one silent request after the run cancels it. That bounds a run even if OpenCode exits in the middle -
+ * Colab's own idle timeouts only apply once code stops; and it is the reason a run needs no live tool call to end.
  *
  * Both requests are `silent: true, store_history: false` and carry `allow_stdin: false`, so they leave no trace in the
  * agent's history and cannot prompt. It bounds runs, not a runtime's lifetime, and cannot interrupt C code that ignores

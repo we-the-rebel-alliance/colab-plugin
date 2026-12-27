@@ -1,6 +1,6 @@
 /**
  * What an Enterprise call needs from an account before anything reaches Google (design §4, §7.4, §9): an `enterprise`
- * backend, a project and region, an output bucket for a job or schedule, and a run identity — a `serviceAccount`, or
+ * backend, a project and region, an output bucket for a job or schedule, and a run identity; a `serviceAccount`, or
  * the person only when `runAsUser: true` (Q9). Every refusal is raised here, before the network.
  */
 import { ColabError } from "../../domain/errors.js"

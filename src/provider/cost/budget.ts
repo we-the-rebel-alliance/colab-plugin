@@ -10,7 +10,7 @@
  * - consumer runtime-hours come from the ledger: each record's `createdAt` up to `releasedAt` (or now), intersected
  *   with the person's local day. That figure is complete, so `runtimeHoursDaily` refuses as asked;
  * - Enterprise USD comes from the ledger's runs started today: each run's `estimatedUsd` (the preview's figure, stored
- *   by package E at the commit) or, for a record that names its machine, E's dated table. The day's counted spend plus
+ *   by package E at the commit) or, for a record that names its machine, E's unverified bundled table. The day's counted spend plus
  *   the call's own estimate decides: within the limit → `ok`; over it → `refuse` or `warn`, as the budget's action
  *   says. A legacy record with neither figure is uncounted (`$0`), so the day is a floor: a call within the rest of the
  *   limit answers `ok` even though the real spend is higher, and `colab_status` says `complete: false`.
@@ -21,7 +21,7 @@ import type { PortEnv } from "../index.js"
 import type { Budget, Prices } from "../ports.js"
 import { consumerUsage, dayStart, enterpriseUsage } from "./usage.js"
 
-/** The price table the budget prices a `spec`-named run with: E's dated table. */
+/** The price table the budget prices a `spec`-named run with: E's unverified bundled table. */
 const NO_PRICES: Pick<Prices, "usdPerHour"> = { usdPerHour: () => undefined }
 
 export interface BudgetEnvironment {

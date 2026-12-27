@@ -62,6 +62,8 @@ function view(record: RuntimeRecord, input: { readonly idle?: { idle: boolean; s
     ...(input.idle?.since ? { idleSince: input.idle.since } : {}),
     lease: { releaseAfterIdleMinutes: record.lease.releaseAfterIdleMinutes, maxHours: record.lease.maxHours },
     keep: [...record.keep],
+    ...(record.tier !== undefined ? { tier: record.tier } : {}),
+    ...(record.uncertain !== undefined ? { uncertain: record.uncertain } : {}),
     ...(input.usdPerHour !== undefined ? { usdPerHour: input.usdPerHour } : {}),
   }
 }

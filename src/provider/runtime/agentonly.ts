@@ -2,18 +2,18 @@
  * The agent-only check (design §7.4; package B owns it; review round 4 rewrote its evidence model).
  *
  * **Calibration**, on the fresh runtime before any agent code: whether REST can see hidden paths, every kernel's
- * connection count as a baseline, and one clean baseline round trip from the probe kernel — the snapshot the kernel
+ * connection count as a baseline, and one clean baseline round trip from the probe kernel; the snapshot the kernel
  * keeps (mounts, credential files, gcloud's config listing and digest, the epoch), its id and execution count, how long
  * it took and its memory. The probe kernel is started here and is never restarted.
  *
  * **The probe**, before and after each run (cached 30 s; `fresh` skips the cache): the kernel compares its current
- * snapshot with the one it kept and answers only changes — a mount that appeared, a credential file that appeared, a
- * gcloud config that moved, a Drive mount wherever it is — plus the epoch, which a restarted kernel no longer has. REST
+ * snapshot with the one it kept and answers only changes; a mount that appeared, a credential file that appeared, a
+ * gcloud config that moved, a Drive mount wherever it is; plus the epoch, which a restarted kernel no longer has. REST
  * cross-checks the credential files where calibration found hidden paths visible and `content/drive` always; sessions
  * without the nonce and connections beyond the baseline are the other-client check.
  *
  * **What taints, and what does not** (review M2). Findings taint, for good: an observed credential, an observed other
- * client, a probe kernel that restarted. A transport failure — a 503, a dropped socket, a 5 s timeout, a rate limit —
+ * client, a probe kernel that restarted. A transport failure; a 503, a dropped socket, a 5 s timeout, a rate limit -
  * refuses with RUNTIME_UNVERIFIED and **does not taint**, because RUNTIME_UNVERIFIED's own next step is "retry". A
  * second OpenCode process is not a finding either: the owner lease refuses it with RUNTIME_BUSY (review M5).
  *

@@ -1,7 +1,7 @@
 /**
  * A kernel WebSocket with custom headers (design H6). Colab's proxy authenticates the upgrade with
  * `X-Colab-Runtime-Proxy-Token`; the browser `WebSocket` API cannot set headers, so this wrapper passes the host
- * runtime's own option object — Node's (undici's) and Bun's `WebSocket` both accept `{ headers }` as the second
+ * runtime's own option object; Node's (undici's) and Bun's `WebSocket` both accept `{ headers }` as the second
  * argument, and the host test proves it inside OpenCode's runtime. Nothing else here is Colab-specific: text frames in,
  * text frames out, an abort that closes the socket, and a queue so a caller can iterate messages as they arrive.
  */

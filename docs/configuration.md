@@ -15,13 +15,13 @@ All options are optional. A key that is not in the schema is refused with `OPTIO
 | `maxRuntimes` | integer | `1` | The most runtimes of the plugin's own that one account may hold at once, from 1 to 10 (default 1). A create over the cap is refused. |
 | `keep` | array | `["/content/outputs/**"]` | Runtime glob patterns kept when a runtime is released (default /content/outputs/**). Everything else on the runtime is reported as lost. |
 | `autoReleaseMinutes` | integer | `20` | Minutes a runtime may sit idle before cleanup releases it, from 5 to 1440 (default 20). |
-| `maxRuntimeHours` | number | `4` | The longest a runtime may live before cleanup releases it, from 0.5 to 24 hours (default 4). |
+| `maxRuntimeHours` | number | `4` | The runtime lease and the longest a runtime may live before cleanup releases it, from 0.5 to 24 hours (default 4). It is not a USD price or a provider-enforced hard stop, so it does not make paid consumer compute billable in dollars. |
 | `enterpriseMachine` | string | `"e2-standard-4"` | The Vertex AI machine type for an Enterprise job when its plan does not name one (default e2-standard-4). |
 | `jobTimeoutMinutes` | integer | `60` | The longest an Enterprise job may run, from 1 to 1440 minutes (default 60); a plan may ask for less but not more. |
-| `maxJobUsd` | number | `5` | The default per-job cost ceiling in USD (default 5). A plan may raise it up to maxJobUsdCeiling. |
-| `maxJobUsdCeiling` | number | `50` | The hard per-job cost ceiling in USD (default 50). A plan's maxUsd may not exceed it. |
-| `rates` | object | none | USD-per-hour overrides by machine name, accelerator type or short name, and disk (per GiB-hour). Outside the price table's region every component must be given; inside it an override replaces the table's rate. |
-| `automation` | `auto` \| `on` \| `off` | `"auto"` | Whether the plugin runs its background idle-release loop: auto when it owns the lock and access is all, on whenever it owns the lock, off never (default auto). |
+| `maxJobUsd` | number | `5` | The default per-job list-price estimate cap in USD (default 5). A plan may raise it up to maxJobUsdCeiling. Amounts must convert exactly to whole USD microdollars; the bundled table has unverified provenance and the estimate is not an actual Google bill. |
+| `maxJobUsdCeiling` | number | `50` | The hard per-job estimate ceiling in USD (default 50). A plan's maxUsd may not exceed it; the commit revalidates against the current ceiling before dispatch. Amounts must convert exactly to whole USD microdollars; the bundled table remains unverified. |
+| `rates` | object | none | USD-per-hour overrides by machine name, accelerator type or short name, and disk (per GiB-hour). Outside the bundled table's assumed region every component must be given; inside it an override replaces the table's rate. The table has unverified provenance and gives list-price estimates only; positive rates must convert exactly to whole USD microdollars. |
+| `automation` | `auto` \| `on` \| `off` | `"off"` | Whether the plugin runs its background idle-release loop: off never (default off), auto when it owns the lock and access is all, on whenever it owns the lock. Setting auto or on is an explicit choice to release idle runtimes. |
 | `maxOutputBytesPerCell` | value | `1048576` | The most output one cell may capture, as bytes or a size such as 1MiB (default 1048576, 1MiB). Extra output is cut and flagged. |
 | `maxRunSeconds` | integer | `21600` | The longest a run may take before the kernel is interrupted, from 60 to 86400 seconds (default 21600). |
 | `maxUploadBytes` | value | `536870912` | The largest upload the plugin may send in one file or notebook push, as bytes or a size (default 536870912, 512MiB). |
@@ -34,7 +34,7 @@ All options are optional. A key that is not in the schema is refused with `OPTIO
 | `provisioningMarginMinutes` | integer | `10` | Minutes added to an Enterprise job's timeout when checking a schedule's cron gap, from 0 to 240 (default 10). |
 | `probeTimeoutSeconds` | integer | `5` | Seconds each credential and client probe may take, from 1 to 120 (default 5). |
 | `probeKernelStartSeconds` | integer | `60` | Seconds the probe's kernel may take to start during calibration, from 5 to 600 (default 60). |
-| `allowUntestedHost` | boolean | `false` | Allow the plugin to load on an OpenCode version outside >=2.4.5 <2.6.0 (off by default). |
+| `allowUntestedHost` | boolean | `false` | Accepted for configuration compatibility; an untested OpenCode release starts and reports untested status, and only a missing required host API is refused. |
 <!-- /generated:configuration -->
 
 ## Examples
@@ -42,7 +42,7 @@ All options are optional. A key that is not in the schema is refused with `OPTIO
 Ask before every change:
 
 ```json
-{ "plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.7", "options": { "access": "ask-changes" } }] }
+{ "plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta", "options": { "access": "ask-changes" } }] }
 ```
 
 Two accounts, one read-only, and a runtime cap:
@@ -50,7 +50,7 @@ Two accounts, one read-only, and a runtime cap:
 ```json
 {
   "plugins": [{
-    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.7",
+    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta",
     "options": {
       "accounts": { "work": { "access": "write" }, "personal": { "access": "read" } },
       "maxRuntimes": 1,
@@ -65,7 +65,7 @@ An Enterprise account with a project, region and output bucket:
 ```json
 {
   "plugins": [{
-    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.7",
+    "package": "github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta",
     "options": {
       "accounts": { "work": { "backend": "enterprise", "project": "my-project", "region": "us-central1", "outputBucket": "gs://my-notebooks/output" } }
     }

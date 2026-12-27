@@ -13,6 +13,7 @@ import * as execution from "../provider/execution/index.js"
 import * as notebooks from "../provider/notebooks/index.js"
 import { CONTRACTS, type ToolName } from "../domain/contract.js"
 import type { Deps } from "../provider/index.js"
+import type { SpendAuthority } from "../provider/cost/metering.js"
 import type { ToolHandler } from "../provider/types.js"
 import { refuseMcpRead } from "../domain/mcp.js"
 import { emitChanged } from "./changed.js"
@@ -37,7 +38,10 @@ function schema(schema: z.ZodType, io: "input" | "output"): Record<string, unkno
       if (properties !== undefined) {
         delete properties["account"]
         const required = Array.isArray(json["required"]) ? (json["required"] as unknown[]).filter((key) => key !== "account") : []
-        return { ...json, properties, ...(required.length === 0 ? { required: undefined } : { required }) }
+        const result: Record<string, unknown> = { ...json, properties }
+        if (required.length === 0) delete result["required"]
+        else result["required"] = required
+        return result
       }
     }
     return json
@@ -55,7 +59,7 @@ function parse(name: string, schema: z.ZodType, input: unknown, account: string)
 }
 
 /** One entry per provider-backed method. `usage` reuses the rich status read, which is no longer `status`. */
-export function providerHandlers(deps: Deps): Record<string, MethodHandler> {
+export function providerHandlers(deps: Deps, spendAuthority?: SpendAuthority): Record<string, MethodHandler> {
   const entries: Record<string, MethodHandler> = {}
   const names = [...Object.keys(PACKAGE_HANDLERS), "usage"] as const
   for (const name of names) {
@@ -72,7 +76,7 @@ export function providerHandlers(deps: Deps): Record<string, MethodHandler> {
           const parsed = parse(name, contract.input, input, account.alias)
           refuseMcpRead(name, parsed as { schedule?: string; runtime?: string; job?: string }, account)
           if (WRITES.has(name)) assertWritable(account)
-          const ctx = providerContext(deps, account, call)
+          const ctx = providerContext(deps, account, call, spendAuthority)
           // The provider handler's metadata is what a run's ask is bound to: `run` takes the exact cells it recorded.
           if (handler.metadata !== undefined) await handler.metadata(parsed as never, ctx as never)
           const result = await handler.run(parsed as never, ctx as never)

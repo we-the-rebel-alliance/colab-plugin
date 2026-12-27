@@ -1,8 +1,8 @@
 /**
- * `colab_schedules` (design §6, §7.2): the account's Colab Enterprise schedules — cron with its time zone, state, the
- * next five runs, the runs started, the bounds — and each one's worst case: $/h × its own `executionTimeout` per run, and
+ * `colab_schedules` (design §6, §7.2): the account's Colab Enterprise schedules; cron with its time zone, state, the
+ * next five runs, the runs started, the bounds; and each one's worst case: $/h × its own `executionTimeout` per run, and
  * that times the runs the cron gives in the next 30 days. A schedule another client created shows what its job request
- * says; when its machine is not in the dated price table, the costs are omitted rather than guessed.
+ * says; when its machine is not in the unverified bundled price table, the costs are omitted rather than guessed.
  *
  * A schedule's cron, display name and state are Google text: `trust: "untrusted"`, names cut and redacted.
  */

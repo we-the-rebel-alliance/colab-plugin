@@ -9,7 +9,7 @@
  *   `Runtime` = `{ name, runtimeSpec: Key, version?, connectionInfo: { url, token, expireTime } }`; `Key` =
  *   `{ variant, shape, accelerator }`; the proxy token header is `X-Colab-Runtime-Proxy-Token`.
  * - Colab API v1, revision 20261116: `colaboratory.operations.get` is `GET v1/{+name}` and `operations.wait` is
- *   **`GET v1/{+name}:wait`** with `name=operations/{id}` and the duration in the `timeout` query — the create's
+ *   **`GET v1/{+name}:wait`** with `name=operations/{id}` and the duration in the `timeout` query; the create's
  *   long-running operation is followed there (design §9.5's `operations.wait`; the REST reference's
  *   `colaboratory.operations.wait`).
  * - Jupyter Server REST (`/api/kernels`, `/api/sessions`, `/api/contents`, `/files/{path}`) and the kernel WebSocket
@@ -39,7 +39,7 @@ export const COLAB_API_PATHS = {
 
 /**
  * The long-running-operation paths, without the service root: `GET v1/operations/{id}` and `GET v1/operations/{id}:wait`
- * with the `timeout` query (design §9.5; Colab API v1 discovery revision 20261116 — wait is a GET, not a POST).
+ * with the `timeout` query (design §9.5; Colab API v1 discovery revision 20261116; wait is a GET, not a POST).
  */
 export const COLAB_OPERATION_PATHS = { get: "v1/operations", wait: "v1/operations" } as const
 /** The `operations.wait` timeout query value (a google-duration). */
@@ -77,7 +77,7 @@ export const CREDENTIAL_FILES: readonly string[] = [
 /**
  * gcloud's config directory on a Colab runtime (the SDK config variable), and the one file in it whose disappearance means
  * ephemeral auth was enabled: `auth.py`'s `_enable_metadata_server_for_gcloud` deletes `gce`. The probe baselines the
- * directory's listing and digests at calibration and reports a change, never a presence — a stock runtime already has
+ * directory's listing and digests at calibration and reports a change, never a presence; a stock runtime already has
  * `active_config` and `config_sentinel` here.
  */
 export const GCLOUD_CONFIG_DIR = "content/.config"

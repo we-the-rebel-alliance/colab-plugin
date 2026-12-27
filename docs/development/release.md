@@ -1,12 +1,12 @@
 # Release
 
-A release is a GitHub Release on a `v*` tag. The tag is cut on a `master` commit whose CI passed, by the owner; an
-agent never pushes a tag on its own.
+An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. `v0.0.0-beta` is a beta release for
+OpenCode 2.6.7.
 
 ## The tag
 
-The tag names the package's version: `v0.0.7` matches `"version": "0.0.7"` in `package.json`. The commit must carry a
-current `dist/`, because the tag is what a person installs and there is no build on install.
+The tag names the package's version: `v<version>` matches the `"version"` field in `package.json`. The commit must
+carry a current `dist/`, because the tag is what a person installs and there is no build on install.
 
 ## What the workflow publishes
 
@@ -33,7 +33,7 @@ Nothing is published to npm. The package installs as a git dependency and its `d
 A person pins the tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v<version>
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta
 ```
 
 The plugin loads the committed bundle, so the tag runs the code CI checked.

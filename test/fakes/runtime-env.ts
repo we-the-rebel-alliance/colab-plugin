@@ -106,6 +106,7 @@ export async function createRuntimeFixture(input: RuntimeFixtureInput = {}): Pro
         keep: ["/content/outputs/**"],
         lease: { releaseAfterIdleMinutes: 20, maxHours: 4 },
         state: "ready",
+        tier: "SUBSCRIPTION_TIER_FREE",
         ...record,
       }
       await ledger.putRuntime(full)

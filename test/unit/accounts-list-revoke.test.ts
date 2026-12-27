@@ -148,7 +148,7 @@ describe("multi-account registration, accounts_list and per-alias revoke", () =>
         deps,
         manifest,
         version,
-        hostVersion: "2.6.4",
+        hostVersion: "2.6.7",
         profiles,
         problems: [],
         accountEvents: silentAccountEvents,

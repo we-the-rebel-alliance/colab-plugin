@@ -4,6 +4,8 @@
 // moves on. Every release goes through the one release function.
 import { describe, expect, it } from "vitest"
 import { cleanupActions, cleanupReport } from "../../src/provider/cost/cleanup.js"
+import { registerCommands } from "../../src/commands.js"
+import { manifest, version } from "../../src/manifest.js"
 import { loadOptions } from "../../src/options.js"
 import type { Release, RuntimeRecord } from "../../src/provider/ports.js"
 import { FakeClock, FakeRelease, MemoryLedger, T4 } from "../fakes/index.js"
@@ -57,5 +59,53 @@ describe("what the command lists", () => {
     expect(report).toContain("Files outside keep and memory are lost at release")
     expect(report).toContain("runtime.stop plan")
     expect(report).toContain("Each release is a change")
+  })
+})
+
+describe("the /colab-cleanup command", () => {
+  it("reports what costs money and releases nothing, even at access all", async () => {
+    const worldOf = await world()
+    const commands: { name: string; execute: (input: { sessionID: string; delivery: "steer" | "queue" }) => Promise<void> }[] = []
+    const synthetic: string[] = []
+    let asked = 0
+    const ctx = {
+      command: {
+        async transform(callback: (editor: { add(entry: (typeof commands)[number]): void }) => void) {
+          callback({ add: (entry) => void commands.push(entry) })
+          return { dispose: async () => undefined }
+        },
+      },
+      permission: {
+        async assert() {
+          asked += 1
+          throw new Error("permission denied")
+        },
+      },
+      session: {
+        async synthetic(input: { text: string }) {
+          synthetic.push(input.text)
+        },
+      },
+    } as never
+    const registration = await registerCommands(ctx, {
+      deps: worldOf.deps as never,
+      manifest,
+      options: worldOf.options,
+      profiles: worldOf.options.accounts,
+      version,
+      hostVersion: "2.6.7",
+      host: {} as never,
+    })
+    try {
+      const cleanup = commands.find((entry) => entry.name === "colab-cleanup")
+      expect(cleanup).toBeDefined()
+      await cleanup!.execute({ sessionID: "s1", delivery: "steer" })
+      expect(worldOf.release.released).toEqual([])
+      expect(asked).toBe(0)
+      expect(synthetic.join("\n")).toContain(A)
+      expect(synthetic.join("\n")).toContain(B)
+    } finally {
+      await registration.dispose()
+    }
   })
 })

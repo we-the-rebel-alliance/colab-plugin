@@ -1,10 +1,10 @@
 /**
- * Design §15.1 "Cost": Enterprise estimates against the dated price table (§8.1's worked examples as fixtures), the
+ * Design §15.1 "Cost": Enterprise estimates against the unverified bundled price table (§8.1's worked examples as fixtures), the
  * cap and the ceiling, ESTIMATE_UNKNOWN and `rates`, schedule bounds and SCHEDULE_OVERLAP with CRON_TZ, and a
  * schedule's worst case per run and per month.
  *
- * Prices come from Google's Colab Enterprise pricing page (us-central1, on-demand, fetched 2026-11-17) and the
- * machine shapes from Compute Engine machine types; src/provider/enterprise/prices.ts holds both citations.
+ * The bundled table has unverified provenance and illustrative machine shapes; src/provider/enterprise/prices.ts
+ * records that gap explicitly.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -57,7 +57,7 @@ function setup(options: unknown, directory?: string) {
   return { deps, fakes, vertex, gcs, runner }
 }
 
-describe("the dated price table", () => {
+describe("the unverified bundled price table", () => {
   it("reproduces design §8.1's worked examples with a 100 GB SSD disk", () => {
     const near = (machine: string, expected: number, accelerator?: string) => {
       const price = priceOf({ machine, ...(accelerator !== undefined ? { accelerator } : {}) })
@@ -79,7 +79,7 @@ describe("the dated price table", () => {
     expect(price.diskGb).toBe(100)
     expect(price.accelerator).toBeUndefined()
     expect(price.usdPerHour).toBeCloseTo(price.vCpuUsdPerHour + price.memoryUsdPerHour + price.diskUsdPerHour, 6)
-    expect(PRICES_AS_OF).toBe("2026-11-17")
+    expect(PRICES_AS_OF).toBe("unverified")
     expect(Object.keys(MACHINES)).toContain("e2-standard-4")
   })
 
@@ -102,7 +102,7 @@ describe("a job's estimate against the cap and the ceiling", () => {
     expect(planned.preview).toMatchObject({
       action: "job.create",
       notebook: { source: "path", ref: path.replace(directory + "/", ""), cells: 2, secrets: { found: 0, kinds: [] } },
-      compute: { source: "customEnvironmentSpec", machine: "e2-standard-4", accelerator: "NONE", usdPerHour: 0.22, diskGb: 100, pricesAsOf: "2026-11-17" },
+      compute: { source: "customEnvironmentSpec", machine: "e2-standard-4", accelerator: "NONE", usdPerHour: 0.22, diskGb: 100, pricesAsOf: "unverified" },
       executionTimeout: { minutes: 60, seconds: 3600 },
       identity: { as: "serviceAccount", label: "runner@proj.iam.gserviceaccount.com" },
       outputBucket: "gs://results",
@@ -136,7 +136,7 @@ describe("a job's estimate against the cap and the ceiling", () => {
   it("answers ESTIMATE_UNKNOWN for a machine the table does not price, unless rates names it", async () => {
     const { directory, path } = notebookAt()
     const plain = setup(ENTERPRISE, directory)
-    expect(await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path }, machine: "n9-unknown" } }, call(), plain.runner)).toMatchObject({ state: "refused", error: "INPUT_INVALID", message: expect.stringContaining("2026-11-17") })
+    expect(await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path }, machine: "n9-unknown" } }, call(), plain.runner)).toMatchObject({ state: "refused", error: "INPUT_INVALID", message: expect.stringContaining("unverified") })
     const priced = setup({ ...ENTERPRISE, rates: { "n9-unknown": 1.5 } }, directory)
     expect(await runTool("plan", { action: "job.create", account: "work", params: { notebook: { path }, machine: "n9-unknown" } }, call(), priced.runner)).toMatchObject({ state: "ok", preview: { compute: { machine: "n9-unknown" } } })
   })
@@ -314,7 +314,7 @@ describe("the Day 0 seams package E builds (Budget, Prices) and read accounts", 
   it("prices through the Prices seam for package D and F, with the table's region and date", () => {
     const { deps } = setup(ENTERPRISE)
     const prices = createPrices(deps)
-    expect(prices.asOf).toBe("2026-11-17")
+    expect(prices.asOf).toBe("unverified")
     expect(prices.region).toBe("us-central1")
     expect(prices.usdPerHour({ machine: "e2-standard-4" })).toBeCloseTo(0.220235, 6)
     expect(prices.usdPerHour({ machine: "e2-standard-4", region: "europe-west4" })).toBeUndefined()

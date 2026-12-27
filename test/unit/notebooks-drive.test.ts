@@ -2,7 +2,7 @@
 // Drive half of L8/L8b: pull refuses over local edits, the four sync states, pushOutputs strips by default (Q10), the
 // secret note comes first in a preview, the replaced revision is pinned and the 200 cap reports REVISION_PIN_SKIPPED,
 // and a commit re-reads the local hash, the Drive head and the sync record.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -87,6 +87,34 @@ describe("the Drive pull", () => {
     writeFileSync(join(directory, ".colab/files/analysis.ipynb"), fixture().replace('print(1)\\n', 'print(2)\\n'))
     const refused = await Promise.resolve(driveSync().pull("default", { drive: "f1", overwrite: true }, new AbortController().signal, read)).catch((error: unknown) => error)
     expect(refused).toMatchObject({ code: "LOCAL_CHANGED" })
+  })
+
+  it("refuses changed bytes at the same Drive revision and leaves the workspace untouched", async () => {
+    seedDrive()
+    const original = Buffer.from(fixture())
+    const expected = {
+      sourceRev: "drive:f1:rev-1|2026-11-17T09:00:00.000Z",
+      sourceSha256: notebookHash(original),
+      targetSha256: null,
+    }
+    fakes.drive.files.set("f1", { ...fakes.drive.files.get("f1")!, bytes: Buffer.from(fixture().replace("print(1)\\n", "print(2)\\n")) })
+    const refused = await Promise.resolve(driveSync().pull("default", { drive: "f1", expected }, new AbortController().signal, read)).catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: "PLAN_CHANGED" })
+    expect(existsSync(join(directory, ".colab/files/analysis.ipynb"))).toBe(false)
+  })
+
+  it("refuses a Drive file whose revision moves while its bytes are being read", async () => {
+    seedDrive()
+    const originalGet = fakes.drive.get.bind(fakes.drive)
+    let gets = 0
+    fakes.drive.get = async (account: string, fileId: string) => {
+      gets += 1
+      const file = await originalGet(account, fileId)
+      return gets === 2 && file ? { ...file, headRevisionId: "rev-2" } : file
+    }
+    const refused = await Promise.resolve(driveSync().pull("default", { drive: "f1" }, new AbortController().signal, read)).catch((error: unknown) => error)
+    expect(refused).toMatchObject({ code: "PLAN_CHANGED" })
+    expect(existsSync(join(directory, ".colab/files/analysis.ipynb"))).toBe(false)
   })
 
   it("refuses a Drive file that is not an nbformat 4 notebook", async () => {

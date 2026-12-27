@@ -3,9 +3,10 @@
  * function. A run recorded running, or a create that never finished, is reported and left alone. The command `/colab`
  * runs the same work for every alias.
  */
-import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { cleanupActions, cleanupReport, type CleanupDeps } from "../provider/cost/cleanup.js"
 import type { Deps } from "../provider/index.js"
+import type { PlanExpectation } from "../provider/types.js"
 import { assertWritable, providerAccount } from "./context.js"
 import { mapped } from "./errors.js"
 
@@ -38,10 +39,17 @@ export function cleanupHandler(deps: Deps): MethodHandler {
         assertWritable(account)
         const now = deps.clock.now()
         const actions = (await cleanupActions(cleanupDeps(deps), now)).filter((action) => action.record.account === account.alias)
+        const expectedRelease = (call as MethodCall & { readonly planExpectation?: PlanExpectation }).planExpectation?.cleanup?.release
+        const previewed = expectedRelease === undefined ? undefined : new Set(expectedRelease)
         const released: string[] = []
         const blocked: string[] = []
         const failed: { runtime: string; code: string }[] = []
         for (const action of actions) {
+          // A commit releases only the runtime ids plan_cleanup showed; one that appeared after the preview is left alone.
+          if (previewed !== undefined && !previewed.has(action.record.id)) {
+            if (action.blocked) blocked.push(action.record.id)
+            continue
+          }
           if (action.blocked) {
             blocked.push(action.record.id)
             continue

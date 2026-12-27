@@ -9,7 +9,9 @@
  * handler's own checks still run: a cancel on a run that ended, an upload to a runtime that gained a client, a pause
  * of a schedule that completed.
  */
+import { createHash } from "node:crypto"
 import * as z from "zod"
+import { canonicalJson } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { COMMIT_INPUT, refusal, RegisterError, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { CONTRACTS, type ToolName } from "../domain/contract.js"
 import type { Deps } from "../provider/index.js"
@@ -19,10 +21,11 @@ import { notebookHash, parseNotebook } from "../provider/notebooks/model.js"
 import { safeName } from "../provider/notebooks/pull.js"
 import { exists, readOptionalFile, resolveWorkspacePath } from "../provider/notebooks/paths.js"
 import { baseName, downloadDefault, localKind, readFolder, readLocal, resolveLocal, uploadDefault } from "../provider/execution/paths.js"
-import { codeCells, previewOf, selectCells, type SourceCell } from "../provider/execution/run.js"
-import { sha256Tag } from "../provider/execution/support.js"
+import { boundTimeout, codeCells, previewCells, selectCells, summarizeCellsForChanges, type SourceCell } from "../provider/execution/run.js"
+import { consumerRunCost, consumerRunUnknownCost, FREE_TIER, previewCostBound, refusePaidConsumerPath, type SpendAuthority } from "../provider/cost/metering.js"
+import { oursById, sha256Tag } from "../provider/execution/support.js"
 import { screenUpload } from "../provider/execution/upload.js"
-import type { HandlerContext } from "../provider/types.js"
+import type { HandlerContext, PlanExpectation } from "../provider/types.js"
 import { assertWritable, providerAccount, providerContext } from "./context.js"
 import { providerHandlers } from "./provider.js"
 import { asRefusal, mapped } from "./errors.js"
@@ -37,6 +40,9 @@ export const planMethodName = (tool: DirectTool) => `plan_${tool}`
 /** What a preview answers, and the input the commit will run. */
 interface Draft {
   readonly preview: Readonly<Record<string, unknown>>
+  readonly cost?: Readonly<Record<string, unknown>>
+  /** The spend bound the plan answer carries: exact USD micros or the unhosted unknown-price shape. */
+  readonly spend?: Readonly<Record<string, unknown>>
   readonly payload: Readonly<Record<string, unknown>>
   readonly fingerprint: Readonly<Record<string, unknown>>
   readonly changes: readonly string[]
@@ -78,18 +84,10 @@ const inputOf = (tool: DirectTool, raw: Readonly<Record<string, unknown>>, accou
 }
 
 /** The account and provider context a preview or a commit runs with. */
-function contextOf(deps: Deps, call: MethodCall): { readonly account: ReturnType<typeof providerAccount>; readonly ctx: HandlerContext } {
+function contextOf(deps: Deps, call: MethodCall, spendAuthority?: SpendAuthority): { readonly account: ReturnType<typeof providerAccount>; readonly ctx: HandlerContext } {
   const account = providerAccount(deps, call.account)
   assertWritable(account)
-  return { account, ctx: providerContext(deps, account, call) }
-}
-
-const bytes = (value: unknown) => {
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
+  return { account, ctx: providerContext(deps, account, call, spendAuthority) }
 }
 
 /** `edit`: the notebook's hash now, and the operations the person will see applied. */
@@ -138,21 +136,45 @@ async function draftRun(input: Record<string, unknown>, deps: Deps, ctx: Handler
   }
   const hashes = selected.map(({ cell }) => ({ id: cell.id, sha256: sha256Tag(cell.source) }))
   const what = parsed.notebook !== undefined ? `${selected.length} cell${selected.length === 1 ? "" : "s"} of ${parsed.notebook.path}` : "code"
+  let timeoutSec: number
+  try {
+    timeoutSec = boundTimeout(parsed.timeoutSec, deps.options.maxRunSeconds)
+  } catch (error) {
+    return refusalOf(error)
+  }
+  const authority = ctx.spendAuthority ?? "plugin-local"
+  const tier = record.tier ?? "SUBSCRIPTION_TIER_PRO"
+  if (tier !== FREE_TIER && authority === "host") refusePaidConsumerPath("run")
+  const cost = consumerRunCost({
+    tier,
+    timeoutSec,
+    maxRunSeconds: deps.options.maxRunSeconds,
+    runtimeSpec: `${record.spec.variant}/${record.spec.shape}/${record.spec.accelerator}`,
+    authority,
+  })
+  const sourceCells = selected.map(({ cell }) => cell)
+  const summary = previewCells(sourceCells)
   return {
     preview: {
       runtime: record.id,
       spec: record.spec.accelerator,
       what,
-      cells: selected.slice(0, 20).map(({ cell }) => previewOf(cell)),
-      allCells: hashes,
-      ...(selected.length > 20 ? { moreCells: selected.length - 20 } : {}),
-      timeoutSec: parsed.timeoutSec ?? null,
+      cells: summary.cells,
+      allCells: summary.allCells,
+      ...(summary.moreCells !== undefined ? { moreCells: summary.moreCells, moreBytes: summary.moreBytes, moreNote: summary.moreNote } : {}),
+      ...(summary.moreLines > 0 ? { moreLines: summary.moreLines, moreLinesNote: summary.moreLinesNote } : {}),
+      ...(summary.flaggedLines.length > 0 ? { flaggedLines: summary.flaggedLines } : {}),
+      timeoutSec,
+      maxRunSeconds: deps.options.maxRunSeconds,
+      cost,
       binding: "the sha256 of every selected cell; the run refuses when the notebook or the code moved",
       trust: "untrusted",
     },
+    cost,
+    ...(tier !== FREE_TIER ? { spend: { ...consumerRunUnknownCost(deps.options.maxRunSeconds) } } : {}),
     payload: parsed,
     fingerprint: { runtime: record.id, state: record.state, notebook: parsed.notebook?.path ?? null, cells: hashes },
-    changes: [`Run ${what} on runtime ${record.id}.`],
+    changes: summarizeCellsForChanges(`Run ${what} on runtime ${record.id}`, sourceCells, summary),
   }
 }
 
@@ -186,6 +208,7 @@ async function draftUpload(input: Record<string, unknown>, deps: Deps, ctx: Hand
   const parsed = inputOf("upload", input, ctx.account.alias) as { runtime: string; path: string; to?: string }
   const target = await resolveLocal(parsed.path, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const kind = await localKind(target)
+  if (kind === "other") throw new RegisterError(refusal("INPUT_INVALID", "The path is not a regular file or a folder", "Choose a file or a folder with files."))
   const files: { path: string; bytes: number; sha256: string }[] = []
   let total = 0
   if (kind === "file") {
@@ -206,29 +229,79 @@ async function draftUpload(input: Record<string, unknown>, deps: Deps, ctx: Hand
   return {
     preview: { runtime: parsed.runtime, from: target.relative, to, files: files.slice(0, 20), moreFiles: Math.max(0, files.length - 20), bytes: total, trust: "untrusted" },
     payload: parsed,
-    // Every file's name and content hash: a file that changed between the preview and the commit refuses.
-    fingerprint: { runtime: parsed.runtime, path: target.relative, files: files.map((file) => `${file.path}:${file.sha256}`) },
+    // Every file's name and content hash, and whether the source was a file or a folder: a change refuses.
+    fingerprint: { runtime: parsed.runtime, path: target.relative, kind, files: files.map((file) => `${file.path}:${file.sha256}`) },
     changes: [`Upload ${files.length} file${files.length === 1 ? "" : "s"} (${total} bytes) from ${target.relative} to ${to} on runtime ${parsed.runtime}.`],
   }
 }
 
-/** `download`: the file that lands, and whether it would replace one. */
+/** Hash a source stream within the download cap: the exact bytes the commit will write. */
+async function hashChunks(chunks: AsyncIterable<Uint8Array>, maxBytes: number): Promise<string> {
+  const hash = createHash("sha256")
+  let bytes = 0
+  for await (const chunk of chunks) {
+    bytes += chunk.byteLength
+    if (bytes > maxBytes) throw new RegisterError(refusal("INPUT_INVALID", `The source is over maxDownloadBytes (${maxBytes} bytes)`, "Raise maxDownloadBytes, or read part of it another way."))
+    hash.update(chunk)
+  }
+  return `sha256:${hash.digest("hex")}`
+}
+
+/** `download`: the file that lands, its source revision and bytes, and the exact target bytes a replacement would overwrite. */
 async function draftDownload(input: Record<string, unknown>, deps: Deps, ctx: HandlerContext): Promise<Draft> {
   const parsed = inputOf("download", input, ctx.account.alias) as { runtime?: string; path?: string; drive?: string; gcs?: string; to?: string; overwrite?: boolean }
   const source = parsed.drive !== undefined ? `Drive file ${parsed.drive}` : parsed.gcs !== undefined ? `GCS object ${parsed.gcs}` : `${parsed.path} on runtime ${parsed.runtime}`
   // Each source names the file the pull writes, exactly as that pull resolves it. A Drive file's own name comes from
   // `drive.files.get`, so the preview checks the target file, never the work folder a previous download made.
   let destination = parsed.to
-  if (destination === undefined) {
-    if (parsed.path !== undefined) destination = downloadDefault(deps.options.workDir, baseName(parsed.path))
-    else if (parsed.gcs !== undefined) destination = downloadDefault(deps.options.workDir, baseName(parsed.gcs))
-    else {
-      const file = await deps.drive.get(ctx.account.alias, parsed.drive!, ctx.call.signal)
-      if (file === undefined) {
-        throw new RegisterError(refusal("INPUT_INVALID", `Drive has no notebook the plugin may see with id ${String(parsed.drive)}`, 'colab_find({ where: "drive" }) lists the notebooks the plugin may see.'))
-      }
-      destination = downloadDefault(deps.options.workDir, safeName(file.name))
+  let sourceRev: string
+  let sourceSha256: string | undefined
+  if (parsed.drive !== undefined) {
+    const before = await deps.drive.get(ctx.account.alias, parsed.drive, ctx.call.signal)
+    if (before === undefined) {
+      throw new RegisterError(refusal("INPUT_INVALID", `Drive has no notebook the plugin may see with id ${String(parsed.drive)}`, 'colab_find({ where: "drive" }) lists the notebooks the plugin may see.'))
     }
+    if (destination === undefined) destination = downloadDefault(deps.options.workDir, safeName(before.name))
+    const bytes = await deps.drive.download(ctx.account.alias, parsed.drive, ctx.call.signal)
+    if (bytes.length > deps.options.maxDownloadBytes) {
+      throw new RegisterError(refusal("INPUT_INVALID", "The Drive file is over maxDownloadBytes", "Raise maxDownloadBytes, or read the file another way."))
+    }
+    // Metadata read before the download can describe another revision: require it to be unchanged after the bytes.
+    const file = await deps.drive.get(ctx.account.alias, parsed.drive, ctx.call.signal)
+    if (
+      file === undefined ||
+      file.id !== before.id ||
+      file.name !== before.name ||
+      file.headRevisionId !== before.headRevisionId ||
+      file.modifiedTime !== before.modifiedTime
+    ) {
+      throw new RegisterError(refusal("PLAN_INVALID", "The Drive file changed while the plan was reading it", "Plan the download again."))
+    }
+    sourceSha256 = sha256Tag(bytes)
+    const revision = `${file.headRevisionId ?? ""}|${file.modifiedTime ?? ""}`
+    sourceRev = revision !== "|" ? `drive:${file.id}:${revision}` : sourceSha256
+  } else if (parsed.gcs !== undefined) {
+    if (destination === undefined) destination = downloadDefault(deps.options.workDir, baseName(parsed.gcs))
+    const listed = await deps.gcs.list(ctx.account.alias, parsed.gcs, ctx.call.signal)
+    const entry = listed.find((item) => item.uri === parsed.gcs)
+    if (entry === undefined) sourceRev = `missing:${parsed.gcs}`
+    else {
+      if (entry.size > deps.options.maxDownloadBytes) {
+        throw new RegisterError(refusal("INPUT_INVALID", `The object is ${entry.size} bytes, over maxDownloadBytes`, "Raise maxDownloadBytes, or read the object another way."))
+      }
+      const bytes = await deps.gcs.read(ctx.account.alias, parsed.gcs, ctx.call.signal)
+      if (bytes.length > deps.options.maxDownloadBytes) {
+        throw new RegisterError(refusal("INPUT_INVALID", "The object is over maxDownloadBytes", "Raise maxDownloadBytes, or read the object another way."))
+      }
+      sourceSha256 = sha256Tag(bytes)
+      sourceRev = sourceSha256
+    }
+  } else {
+    if (destination === undefined) destination = downloadDefault(deps.options.workDir, baseName(parsed.path!))
+    const found = await oursById(deps.ledger, ctx.account.alias, parsed.runtime!)
+    const stream = await deps.runtime.files.read(found.target, parsed.path!, ctx.call.signal)
+    sourceRev = await hashChunks(stream, deps.options.maxDownloadBytes)
+    sourceSha256 = sourceRev
   }
   const local = await resolveLocal(destination, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
   const target = await resolveWorkspacePath(destination, { directory: deps.directory, allowedRoots: deps.options.allowedRoots })
@@ -236,10 +309,12 @@ async function draftDownload(input: Record<string, unknown>, deps: Deps, ctx: Ha
   if (present && parsed.overwrite !== true) {
     throw new RegisterError(refusal("INPUT_INVALID", `The destination ${target.relative} exists`, "Pass overwrite: true after the person agrees, or download to another path."))
   }
+  const existing = present ? await readOptionalFile(target) : undefined
+  const targetSha256 = existing === undefined ? null : sha256Tag(existing)
   return {
-    preview: { source, to: local.relative, replaces: present, trust: "untrusted" },
+    preview: { source, to: local.relative, replaces: present, revision: sourceRev, ...(sourceSha256 === undefined ? {} : { sha256: sourceSha256 }), trust: "untrusted" },
     payload: parsed,
-    fingerprint: { source, to: local.relative, present },
+    fingerprint: { source, sourceRev, sourceSha256: sourceSha256 ?? null, to: local.relative, present, targetSha256 },
     changes: [`Download ${source} to ${local.relative}${present ? ", replacing the file there" : ""}.`],
   }
 }
@@ -289,10 +364,12 @@ const DRAFTS: Record<DirectTool, (input: Record<string, unknown>, deps: Deps, ct
 }
 
 /** The preview fields a draft answers, in contract §8's order. */
-function answerOf(draft: Draft, tool: DirectTool): Record<string, unknown> {
+function answerOf(draft: Draft, tool: DirectTool, authority: SpendAuthority): Record<string, unknown> {
+  const cost = draft.spend ?? (draft.cost === undefined ? undefined : previewCostBound(draft.cost, authority))
   return {
     method: tool,
     output: draft.preview,
+    ...(cost === undefined ? {} : { cost }),
     changes: [...draft.changes],
     trust: "untrusted" as const,
     ...(draft.warnings === undefined ? {} : { warnings: [...draft.warnings] }),
@@ -322,24 +399,66 @@ const INPUT: Readonly<Record<DirectTool, Record<string, unknown>>> = {
 }
 
 /** One `plan_<tool>` method: it reads, writes nothing, and stores the input the commit will run. */
-export function directPlanHandler(tool: DirectTool, deps: Deps): MethodHandler {
+export function directPlanHandler(tool: DirectTool, deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  const authority = spendAuthority ?? "plugin-local"
   return {
     description: `Preview ${tool}: ${DESCRIPTION[tool]} It writes nothing and answers the planId ${tool} commits.`,
     input: INPUT[tool],
     output: { type: "object", additionalProperties: true },
     async run(input, call) {
       return mapped(async () => {
-        const { ctx } = contextOf(deps, call)
+        const { ctx } = contextOf(deps, call, authority)
         const draft = await DRAFTS[tool](input as Record<string, unknown>, deps, ctx)
         const plan: StoredDirectPlan = { tool, input: draft.payload, fingerprint: draft.fingerprint }
-        return { ...answerOf(draft, tool), plan }
+        return { ...answerOf(draft, tool, authority), plan }
       })
     },
   }
 }
 
+/**
+ * The expectation a verified fingerprint carries: derived at commit time rather than stored beside the fingerprint,
+ * so the 64 KB plan budget holds one copy of every file hash. The commit just re-read and verified this fingerprint,
+ * so the expectation binds the same revision and bytes as the plan.
+ */
+function expectationOf(tool: DirectTool, fingerprint: Readonly<Record<string, unknown>>): PlanExpectation | undefined {
+  const malformed = (): never => changed(`What ${tool} planned changed before it committed`)
+  switch (tool) {
+    case "upload": {
+      const kind = fingerprint["kind"]
+      if (kind !== "file" && kind !== "directory") return malformed()
+      const files = fingerprint["files"]
+      if (!Array.isArray(files)) return malformed()
+      const hashes: Record<string, string> = {}
+      for (const entry of files) {
+        const match = typeof entry === "string" ? /^(.*):(sha256:[0-9a-f]{64})$/.exec(entry) : null
+        if (match === null) return malformed()
+        hashes[match[1]!] = match[2]!
+      }
+      return { upload: { kind, files: hashes } }
+    }
+    case "download": {
+      const sourceRev = fingerprint["sourceRev"]
+      const sourceSha256 = fingerprint["sourceSha256"]
+      const targetSha256 = fingerprint["targetSha256"]
+      if (typeof sourceRev !== "string") return malformed()
+      if (sourceSha256 !== null && typeof sourceSha256 !== "string") return malformed()
+      if (targetSha256 !== null && typeof targetSha256 !== "string") return malformed()
+      return { download: { sourceRev, ...(sourceSha256 === null ? {} : { sourceSha256 }), targetSha256 } }
+    }
+    case "cleanup": {
+      const release = fingerprint["release"]
+      if (!Array.isArray(release) || !release.every((id) => typeof id === "string")) return malformed()
+      return { cleanup: { release: [...(release as string[])] } }
+    }
+    default:
+      return undefined
+  }
+}
+
 /** One `tool` commit: it takes only `{ planId }`, re-reads what the preview read, and runs the tool. */
-export function directCommitHandler(tool: DirectTool, deps: Deps): MethodHandler {
+export function directCommitHandler(tool: DirectTool, deps: Deps, spendAuthority?: SpendAuthority): MethodHandler {
+  const authority = spendAuthority ?? "plugin-local"
   return {
     description: `Commit a ${planMethodName(tool)}: ${DESCRIPTION[tool]} It takes only the planId the preview answered.`,
     input: COMMIT_INPUT,
@@ -347,14 +466,21 @@ export function directCommitHandler(tool: DirectTool, deps: Deps): MethodHandler
     async run(_input, call) {
       return mapped(async () => {
         const plan = planOf(call, tool)
-        const { ctx } = contextOf(deps, call)
+        const { ctx } = contextOf(deps, call, authority)
         const now = await DRAFTS[tool](plan.input as Record<string, unknown>, deps, ctx)
-        if (bytes(now.fingerprint) !== bytes(plan.fingerprint)) changed(`What ${tool} planned changed before it committed`)
-        const handler = tool === "cleanup" ? cleanupHandler(deps) : providerHandlers(deps)[tool]
+        if (canonicalJson(now.fingerprint) !== canonicalJson(plan.fingerprint)) changed(`What ${tool} planned changed before it committed`)
+        const handler = tool === "cleanup" ? cleanupHandler(deps) : providerHandlers(deps, authority)[tool]
         if (handler === undefined) throw new RegisterError(refusal("UNAVAILABLE", `${tool} has no handler in this build`, "Check the plugin's status."))
-        const result = await handler.run(plan.input as never, call)
-        // Contract §8: a commit answers the action's own output, marked untrusted, beside the tool's own result.
-        return { ...(typeof result === "object" && result !== null ? result : { result }), output: result, trust: "untrusted" as const }
+        const expectation = expectationOf(tool, now.fingerprint)
+        const commitCall = expectation === undefined ? call : ({ ...call, planExpectation: expectation } as MethodCall)
+        const result = await handler.run(plan.input as never, commitCall)
+        // Contract §8: a commit answers the action's own output, marked untrusted, beside the tool's own result. The
+        // top-level cost is the spend bound the contract parses; the detailed cost block stays in output.cost.
+        const details = typeof result === "object" && result !== null ? (result as Readonly<Record<string, unknown>>) : undefined
+        const resultCost = details?.["cost"]
+        const detailed = typeof resultCost === "object" && resultCost !== null ? (resultCost as Readonly<Record<string, unknown>>) : undefined
+        const cost = now.spend ?? (detailed === undefined ? undefined : previewCostBound(detailed, authority))
+        return { ...(details ?? { result }), ...(cost === undefined ? {} : { cost }), output: result, trust: "untrusted" as const }
       })
     },
   }
@@ -367,7 +493,10 @@ function inputSchema(tool: ToolName): Record<string, unknown> {
   delete properties["account"]
   const required = ((json["required"] as string[] | undefined) ?? []).filter((key) => key !== "account")
   const { $schema: _schema, ...rest } = json
-  return titled({ ...rest, properties, ...(required.length === 0 ? { required: undefined } : { required }) }) as Record<string, unknown>
+  const result: Record<string, unknown> = { ...rest, properties }
+  if (required.length === 0) delete result["required"]
+  else result["required"] = required
+  return titled(result) as Record<string, unknown>
 }
 
 /** A key as a person reads it: `ifHash` reads "If hash", `timeoutSec` reads "Timeout sec". */

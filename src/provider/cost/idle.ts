@@ -3,7 +3,7 @@
  *
  * A consumer runtime of ours is idle when:
  *
- * - every kernel reports `execution_state: "idle"` — any other state (`busy`, `starting`, `dead`, or a value a later
+ * - every kernel reports `execution_state: "idle"`; any other state (`busy`, `starting`, `dead`, or a value a later
  *   Jupyter adds) blocks, because the plugin never releases what it does not understand;
  * - no session but the plugin's own is open: every `/api/sessions` name starts `oc-<nonce>-` (the nonce is public; a
  *   session without it is foreign, design §5);
@@ -14,7 +14,7 @@
  *   `maxRuntimeHours` with all of the above still true (reason `lifetime`, for a `last_activity` Jupyter never moved).
  *
  * Shapes: Jupyter Server's REST API (https://jupyter-server.readthedocs.io/en/stable/developers/rest-api.html, design
- * §18 [19]) — `/api/kernels` gives `execution_state`, `last_activity` and `connections`; `/api/sessions` gives
+ * §18 [19]); `/api/kernels` gives `execution_state`, `last_activity` and `connections`; `/api/sessions` gives
  * `{ id, name, path, kernel }`.
  */
 import { ColabError, type ErrorCode } from "../../domain/errors.js"
