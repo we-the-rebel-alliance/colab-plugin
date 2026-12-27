@@ -10,6 +10,7 @@ import type { EventsOwner } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Deps } from "./index.js"
 import type { ResolvedAccount } from "../options.js"
+import { accessNextStep } from "./auth/host.js"
 
 /** The plugin's synthetic owner id for an account Google does not name. */
 export const syntheticOwnerId = (alias: string) => `colab:account:${alias}`
@@ -40,9 +41,9 @@ export function localOwner(): EventsOwner {
   return localOwnerOf(user, hostname())
 }
 
-function notSignedIn(alias: string): RegisterError {
+function notSignedIn(account: ResolvedAccount): RegisterError {
   return new RegisterError(
-    refusal("NEEDS_SIGN_IN", `The Colab account "${alias}" is not signed in`, `Sign in with /connect and choose Colab, then call it again.`),
+    refusal("NEEDS_SIGN_IN", `The Colab account "${account.alias}" is not signed in`, accessNextStep(account)),
   )
 }
 
@@ -51,10 +52,10 @@ export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAcc
   const alias = account.alias
   if (account.mode === "interactive") {
     const scopes = await deps.auth.scopes(alias)
-    if (scopes.length === 0) throw notSignedIn(alias)
+    if (scopes.length === 0) throw notSignedIn(account)
   } else if (account.mode === "token") {
     await deps.auth.token(alias, [], signal).catch(() => {
-      throw notSignedIn(alias)
+      throw notSignedIn(account)
     })
     return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (an access token from the environment; Google is not asked whose it is)`) }
   }

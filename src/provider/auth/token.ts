@@ -15,7 +15,7 @@ import { resolveAccount, type Options, type ResolvedAccount } from "../../option
 import { ColabError } from "../../domain/errors.js"
 import { integrationIdFor, integrationNames } from "./form.js"
 import { refreshGoogle, type OAuthCredential } from "./google.js"
-import { activeCredential, hostFor, reportNeedsSignIn, signInRequired, type AuthHost } from "./host.js"
+import { activeCredential, hostFor, reportNeedsSignIn, serverNameFor, signInNextStep, signInRequired, type AuthHost } from "./host.js"
 import { readSignIn } from "./credential.js"
 import { missingScopes, SCOPES } from "./scopes.js"
 import { adcIdentity, adcToken, isManagedHost, type AdcEnvironment, type AdcToken } from "./adc.js"
@@ -116,13 +116,13 @@ export class GoogleAuth implements Auth {
     const signIn = readSignIn(credential.metadata)
     if (!signIn) {
       throw new ColabError("AUTH_REQUIRED", `The stored Google sign-in for ${account.alias} has no scope record, so its grant cannot be checked.`, {
-        next: `Run /connect and choose ${name} again.`,
+        next: signInNextStep(account.alias),
       })
     }
     const missing = missingScopes(signIn.grantedScopes, scopes)
     if (missing.length > 0) {
       throw new ColabError("AUTH_SCOPE_MISSING", `The sign-in for ${account.alias} does not hold ${missing.join(", ")}, and Google was not called.`, {
-        next: `Sign in again with /connect and approve every scope, choosing ${signIn.access === "write" ? "Read and write" : "Read-only"}.`,
+        next: `Run opencode mcp auth ${serverNameFor(account.alias)} in a terminal where OpenCode runs and choose ${signIn.access === "write" ? "Read and write" : "Read-only"} (the app does not list this sign-in because the server works without one).`,
       })
     }
     return credential.access
@@ -162,7 +162,7 @@ export class GoogleAuth implements Auth {
     const value = (this.environment.env ?? process.env)[account.tokenEnv]
     if (!value || !value.trim()) {
       throw new ColabError("AUTH_REQUIRED", `The variable ${account.tokenEnv} of the account ${account.alias} is empty.`, {
-        next: `Set ${account.tokenEnv} in the environment, or sign in interactively with /connect.`,
+        next: `Set ${account.tokenEnv} in the environment, or use interactive mode and run opencode mcp auth ${serverNameFor(account.alias)} in a terminal (the app does not list this sign-in because the server works without one).`,
       })
     }
     return value.trim()

@@ -17,6 +17,7 @@ import { DISPLAY_NAME, PLUGIN_NAME } from "../../constants.js"
 import { ColabError } from "../../domain/errors.js"
 import type { ResolvedAccount } from "../../options.js"
 import { clientFromJson, desktopClient, isClientId, isClientSecret, type ClientChoice, type OAuthClient } from "./client.js"
+import { signInNextStep } from "./host.js"
 import { redirectProblem, resolveRedirect, type Redirect } from "./redirect.js"
 import { accountScopes, shortScopes, writeScopes, type SignInLevel } from "./scopes.js"
 
@@ -62,8 +63,8 @@ export function integrationIdFor(alias: string): string {
 }
 
 /**
- * The name `/connect` shows: "Colab", plus the alias when more than one interactive account can sign in. Headless
- * accounts (adc, token) have no sign-in and no method.
+ * The label the sign-in flow carries: "Colab", plus the alias when more than one interactive account can sign in.
+ * Headless accounts (adc, token) have no sign-in and no method.
  */
 export function integrationNames(accounts: readonly Pick<ResolvedAccount, "alias" | "mode">[]): Map<string, string> {
   const interactive = accounts.filter((account) => account.mode === "interactive")
@@ -187,15 +188,21 @@ export function signInForm(alias: string, account: ResolvedAccount, configured: 
   return fields
 }
 
-const text = (answer: Readonly<Record<string, unknown>>, key: string): string => {
+const text = (answer: Readonly<Record<string, unknown>>, key: string, alias?: string): string => {
   const value = answer[key]
   if (value === undefined || value === null) return ""
-  if (typeof value !== "string") throw new ColabError("AUTH_CLIENT_INVALID", `The sign-in form's ${key} answer is not text.`, { next: "Run /connect again and enter the OAuth client." })
+  if (typeof value !== "string") {
+    const next =
+      alias !== undefined
+        ? signInNextStep(alias)
+        : "Run opencode mcp auth <server> (colab or colab-<alias>) in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one)."
+    throw new ColabError("AUTH_CLIENT_INVALID", `The sign-in form's ${key} answer is not text.`, { next })
+  }
   return value.trim()
 }
 
-function enteredClient(answer: Readonly<Record<string, unknown>>): OAuthClient | undefined {
-  const json = text(answer, "clientJson")
+function enteredClient(answer: Readonly<Record<string, unknown>>, alias?: string): OAuthClient | undefined {
+  const json = text(answer, "clientJson", alias)
   if (json) {
     const client = clientFromJson(json)
     if (!client) {
@@ -205,8 +212,8 @@ function enteredClient(answer: Readonly<Record<string, unknown>>): OAuthClient |
     }
     return client
   }
-  const clientId = text(answer, "clientId")
-  const clientSecret = text(answer, "clientSecret")
+  const clientId = text(answer, "clientId", alias)
+  const clientSecret = text(answer, "clientSecret", alias)
   if (!clientId && !clientSecret) return undefined
   if ((clientId && !isClientId(clientId)) || (clientSecret && !isClientSecret(clientSecret)) || !clientId || !clientSecret) {
     throw new ColabError("AUTH_CLIENT_INVALID", "The OAuth client needs both a client ID (…apps.googleusercontent.com) and its secret, and both must be well formed.", {
@@ -218,8 +225,8 @@ function enteredClient(answer: Readonly<Record<string, unknown>>): OAuthClient |
   return client
 }
 
-function enteredRedirect(answer: Readonly<Record<string, unknown>>): RedirectConfig {
-  const redirectUri = text(answer, "redirectUri")
+function enteredRedirect(answer: Readonly<Record<string, unknown>>, alias?: string): RedirectConfig {
+  const redirectUri = text(answer, "redirectUri", alias)
   const raw = answer["callbackPort"]
   let callbackPort: number | undefined
   if (typeof raw === "number") callbackPort = raw
@@ -241,8 +248,8 @@ export interface SignInAnswer {
  * any network call or listener.
  */
 export function readAnswer(answer: Readonly<Record<string, unknown>>, account: ResolvedAccount): SignInAnswer {
-  const pasted = enteredClient(answer)
-  const redirect = enteredRedirect(answer)
+  const pasted = enteredClient(answer, account.alias)
+  const redirect = enteredRedirect(answer, account.alias)
   const problem = redirect.redirectUri ? redirectProblem(redirect.redirectUri) : undefined
   if (problem) throw new ColabError("AUTH_REDIRECT_INVALID", `The sign-in redirect ${problem}.`, { next: "Set redirectUri to an absolute https URL, or leave it unset for a loopback redirect." })
   if (redirect.callbackPort !== undefined && (!Number.isInteger(redirect.callbackPort) || redirect.callbackPort < 1 || redirect.callbackPort > 65_535)) {

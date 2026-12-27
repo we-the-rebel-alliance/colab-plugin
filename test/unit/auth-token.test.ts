@@ -1,7 +1,10 @@
 // §15.1 auth: the `Auth` port per mode; the interactive credential and its local scope check, refresh and reporting,
 // ADC's refusal and opt-in, token mode, identity and scopes; and no token or secret in an error.
+import { readdirSync, readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { createAuth } from "../../src/provider/auth/index.js"
+import { serverNameFor, signInNextStep } from "../../src/provider/auth/host.js"
 import { SCOPES } from "../../src/provider/auth/scopes.js"
 import { loadOptions } from "../../src/options.js"
 import { FakeClock } from "../fakes/index.js"
@@ -49,9 +52,15 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
     await expect(auth.token("home", [SCOPES.colaboratoryReadonly], signal())).resolves.toBe(invented("ya29.", "test-access-token"))
   })
 
-  it("§15.1 auth; no connection is AUTH_REQUIRED with /connect as the next step, and a scope-less record is refused", async () => {
+  it("§15.1 auth; no connection is AUTH_REQUIRED with opencode mcp auth as the next step, and a scope-less record is refused", async () => {
     const { host, auth } = setup()
-    await expect(auth.token("default", [], signal())).rejects.toMatchObject({ code: "AUTH_REQUIRED", next: expect.stringContaining("/connect") })
+    await expect(auth.token("default", [], signal())).rejects.toMatchObject({
+      code: "AUTH_REQUIRED",
+      next: expect.stringContaining("opencode mcp auth colab"),
+    })
+    await expect(auth.token("default", [], signal())).rejects.toMatchObject({
+      next: expect.stringMatching(/does not list this sign-in/i),
+    })
     host.credentials.set("colab", storedCredential({ now: NOW.getTime() }))
     ;(host.credentials.get("colab") as { metadata?: unknown }).metadata = { clientId }
     await expect(auth.token("default", [], signal())).rejects.toThrow(/^AUTH_REQUIRED: .*no scope record/)
@@ -127,5 +136,37 @@ describe("the Auth port (design §4, src/provider/ports.ts)", () => {
       { env: {} },
     )
     await expect(missing.auth.token("work", [], signal())).rejects.toThrow(/^AUTH_REQUIRED: .*COLAB_TOKEN/)
+  })
+})
+
+function collectFiles(path: string): string[] {
+  const info = statSync(path)
+  if (!info.isDirectory()) return [path]
+  const out: string[] = []
+  for (const name of readdirSync(path)) {
+    out.push(...collectFiles(join(path, name)))
+  }
+  return out
+}
+
+describe("sign-in guidance", () => {
+  it("names opencode mcp auth <server> and stays within 200 characters even for a 32-character alias", () => {
+    expect(serverNameFor("default")).toBe("colab")
+    expect(serverNameFor("work")).toBe("colab-work")
+    const longest = signInNextStep("a".repeat(32))
+    expect(longest).toContain(`opencode mcp auth colab-${"a".repeat(32)}`)
+    expect(longest).toMatch(/does not list this sign-in/i)
+    expect(longest.length).toBeLessThanOrEqual(200)
+  })
+
+  it("never sends a person to /connect across src, skills, README or docs", () => {
+    const roots = ["src", "skills", "README.md", "docs"]
+    const hits: string[] = []
+    for (const root of roots) {
+      for (const file of collectFiles(root)) {
+        if (readFileSync(file, "utf8").includes("/connect")) hits.push(file)
+      }
+    }
+    expect(hits).toEqual([])
   })
 })

@@ -35,10 +35,10 @@ export const ERRORS = {
   AUTH_REQUIRED: entry(
     "refused",
     "No usable credential; reason session-control when a Workspace reauthentication policy expired a cloud-platform grant.",
-    "Run /connect and choose the Colab server's integration; for session control, sign in again, and the admin may exempt the client as a trusted app.",
+    "Run opencode mcp auth <server> (colab or colab-<alias>) in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one), or for a headless account renew its ADC or its token variable; for session control, the admin may exempt the client as a trusted app.",
   ),
   AUTH_SCOPE_MISSING: entry("refused", "The sign-in lacks the scope this call needs; Google was not called.", "Sign in again at Read and write, or approve the scope."),
-  AUTH_CLIENT_REQUIRED: entry("refused", "No OAuth client is configured.", "Enter a Desktop client in /connect, or set oauthClient."),
+  AUTH_CLIENT_REQUIRED: entry("refused", "No OAuth client is configured.", "Enter a Desktop client via opencode mcp auth <server> in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one), or set oauthClient."),
   MCP_HANDOFF: entry(
     "refused",
     "The Enterprise read is served by Google's Agent Platform MCP server, so the plugin's own copy does not run it.",

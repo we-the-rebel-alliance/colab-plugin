@@ -15,7 +15,7 @@ import { readSignIn, signInClient } from "./credential.js"
 import { Doctor, type DoctorRuntimeProbe } from "./doctor.js"
 import { integrationIdFor, integrationNames, readAnswer, signInForm, signInRedirect } from "./form.js"
 import { authorizeGoogle, refreshGoogle, type GoogleAuthOptions } from "./google.js"
-import { activeCredential, attachHost, type AuthHost, type HostCredential } from "./host.js"
+import { activeCredential, attachHost, serverNameFor, type AuthHost, type HostCredential } from "./host.js"
 import { accountScopes } from "./scopes.js"
 import { GoogleAuth, type GoogleAuthEnvironment } from "./token.js"
 
@@ -98,7 +98,7 @@ export function authMethodsFor(
       const client = resolveClient({ account: configured.account?.client, plugin: configured.plugin?.client, ...(answer.pasted ? { pasted: answer.pasted } : {}), ...(previous ? { previous } : {}) })
       if (!client) {
         throw new ColabError("AUTH_CLIENT_REQUIRED", `No OAuth client is configured for ${account.alias}.`, {
-          next: `Run /connect and choose ${name}, then enter your Desktop OAuth client ID and secret, or ask your administrator for oauthClient.`,
+          next: `Run opencode mcp auth ${serverNameFor(account.alias)} in a terminal on the machine where OpenCode runs to enter a Desktop OAuth client (the app does not list this sign-in because the server works without one), or set oauthClient.`,
         })
       }
       const mismatch = redirectMismatch(client.client, redirect.uri || undefined)

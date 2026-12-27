@@ -33,8 +33,9 @@ Accounts are held by the **mcp** mechanism: the vendor's MCP server holds them.
 ## Sign in
 
 1. Add the aliases to `options.accounts`.
-2. Run `/connect`, choose the Colab server's integration for the alias, and paste a Google Desktop OAuth client ID and
-   secret (or set `oauthClient` in the profile or the plugin options).
+2. Run `opencode mcp auth <server>` (`colab` for `default`, `colab-<alias>` for another alias) in a terminal on the
+   machine where OpenCode runs, and paste a Google Desktop OAuth client ID and secret (or set `oauthClient` in the
+   profile or the plugin options). OpenCode's app does not list this sign-in because the server works without one.
 3. Choose Read-only or Read and write. The form lists every scope it requests before Google's own consent screen.
 
 A `read` profile refuses every change on that account even if the sign-in holds a write scope. A `write` profile follows

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.0-beta.2 (2026-12-27)
+
+- **Sign-in instructions:** name `opencode mcp auth <server>` (`colab` for `default`, `colab-<alias>` otherwise), run in a terminal on the machine where OpenCode runs, and note that OpenCode's app does not list this sign-in because the server works without one. `status` names the command as its next step.
+- **Headless accounts:** an account with `mode: "adc"` or `mode: "token"` is told to renew its credentials or its variable.
+
 ## 0.0.0-beta.1 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.

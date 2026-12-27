@@ -8,8 +8,10 @@ answer for an agent, and `usage` is the rich status `/colab` reads.
 
 ## `status` says `needs_sign_in`
 
-Run `/connect` and choose the Colab server's integration for that alias. A headless account with `mode: "adc"` needs
-Application Default Credentials; one with `mode: "token"` needs the variable named by `tokenEnv`.
+Run `opencode mcp auth <server>` (`colab` for `default`, `colab-<alias>` for another alias) in a terminal on the machine
+where OpenCode runs. OpenCode's app does not list this sign-in because the server works without one. A headless account
+with `mode: "adc"` needs Application Default Credentials; one with `mode: "token"` needs the variable named by
+`tokenEnv`.
 
 ## `HOST_UNTESTED`
 

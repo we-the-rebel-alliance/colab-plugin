@@ -29,6 +29,7 @@ import { buildAuthorizeUrl, createPkce, createState, GOOGLE_METHOD_ID, TOKEN_END
 import type { ClientChoice } from "./client.js"
 import type { SignInLevel } from "./scopes.js"
 import { readSignIn, signInClient, signInMetadata, type IdentityClaims } from "./credential.js"
+import { signInNextStep } from "./host.js"
 import type { Redirect } from "./redirect.js"
 
 /** The hosts the auth module may contact: Google's endpoints, and the ADC metadata server for metadata mode only. */
@@ -114,14 +115,19 @@ export function tokenFailure(status: number, json: Readonly<Record<string, unkno
       return new ColabError(
         "AUTH_REQUIRED",
         "Google requires a fresh sign-in for this account: a Workspace session-control policy limits how long a Cloud session lasts, and the grant expired.",
-        { reason: "session-control", next: "Sign in again with /connect; the Workspace administrator can exempt this client as a trusted app so it is not cut short." },
+        {
+          reason: "session-control",
+          next: "Run opencode mcp auth <server> (colab or colab-<alias>) in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one); the admin can exempt this client as a trusted app.",
+        },
       )
     }
-    return new ColabError("AUTH_REQUIRED", "Google rejected the stored sign-in: the grant expired or was revoked.", { next: "Run /connect and sign in again." })
+    return new ColabError("AUTH_REQUIRED", "Google rejected the stored sign-in: the grant expired or was revoked.", {
+      next: "Run opencode mcp auth <server> (colab or colab-<alias>) in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one).",
+    })
   }
   if (error === "invalid_client" || error === "deleted_client" || error === "disabled_client") {
     return new ColabError("AUTH_CLIENT_REQUIRED", "Google refused the OAuth client of this sign-in: it was deleted, disabled, or does not match.", {
-      next: "Enter a current Desktop app client in /connect, or update oauthClient.",
+      next: "Enter a current Desktop app client via opencode mcp auth <server> in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one), or update oauthClient.",
     })
   }
   if (error === "invalid_scope" || error === "access_denied") {
@@ -137,7 +143,9 @@ export function tokenFailure(status: number, json: Readonly<Record<string, unkno
   if (status === 429) return new ColabError("RATE_LIMITED", undefined, retryAfterSec !== undefined ? { retryAfterSec } : {})
   if (status >= 500) return new ColabError("UNAVAILABLE", "Google's token endpoint is unavailable right now.")
   const named = error ? ` (${redact(error)})` : ""
-  return new ColabError("UNAVAILABLE", `Google's token endpoint refused the request${named}.`, { next: "Try again; if it persists, sign in again with /connect." })
+  return new ColabError("UNAVAILABLE", `Google's token endpoint refused the request${named}.`, {
+    next: "Try again; if it persists, run opencode mcp auth <server> in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one).",
+  })
 }
 
 export interface TokenSet {
@@ -200,7 +208,11 @@ export async function requestTokens(
   }
   if (!response.ok) throw tokenFailure(response.status, json, retryAfterSeconds(response))
   const access = typeof json["access_token"] === "string" ? json["access_token"] : ""
-  if (!access) throw new ColabError("AUTH_REQUIRED", "Google's token endpoint returned no access token.", { next: "Sign in again with /connect." })
+  if (!access) {
+    throw new ColabError("AUTH_REQUIRED", "Google's token endpoint returned no access token.", {
+      next: "Run opencode mcp auth <server> (colab or colab-<alias>) in a terminal on the machine where OpenCode runs (OpenCode's app does not list this sign-in because the server works without one).",
+    })
+  }
   const rawExpires = typeof json["expires_in"] === "number" ? json["expires_in"] : Number(json["expires_in"])
   const expiresIn = Number.isFinite(rawExpires) && rawExpires > 0 ? Math.floor(rawExpires) : 3600
   const refresh = typeof json["refresh_token"] === "string" && json["refresh_token"] ? json["refresh_token"] : undefined
@@ -354,7 +366,7 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
     await closeServer(server)
     if (error) fail(error)
     else if (credential) settle(credential)
-    else fail(new ColabError("AUTH_REQUIRED", "The sign-in ended without a credential.", { next: `Run /connect and choose ${input.name}.` }))
+    else fail(new ColabError("AUTH_REQUIRED", "The sign-in ended without a credential.", { next: signInNextStep(input.alias) }))
   }
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -381,19 +393,19 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
       }
       if (!stateMatches(stateParam, state)) {
         respond(response, 400, "failed", "Sign-in failed", "The OAuth state did not match. Start the sign-in again.")
-        await finish(new ColabError("AUTH_REQUIRED", "The sign-in callback's OAuth state did not match, so it was refused.", { next: `Run /connect and choose ${input.name} again.` }))
+        await finish(new ColabError("AUTH_REQUIRED", "The sign-in callback's OAuth state did not match, so it was refused.", { next: signInNextStep(input.alias) }))
         return
       }
       if (oauthError) {
         const named = /^[A-Za-z0-9_.-]{1,80}$/.test(oauthError) ? oauthError : "an error"
         respond(response, 400, named === "access_denied" ? "cancelled" : "failed")
-        const next = named === "access_denied" ? "Approve the consent screen to sign in." : `Run /connect and choose ${input.name} again.`
+        const next = named === "access_denied" ? "Approve the consent screen to sign in." : signInNextStep(input.alias)
         await finish(new ColabError("AUTH_REQUIRED", `Google refused the sign-in (${named}).`, { next }))
         return
       }
       if (!code) {
         respond(response, 400, "failed", "Sign-in failed", "The callback did not include an authorisation code.")
-        await finish(new ColabError("AUTH_REQUIRED", "The sign-in callback carried no authorization code.", { next: `Run /connect and choose ${input.name} again.` }))
+        await finish(new ColabError("AUTH_REQUIRED", "The sign-in callback carried no authorization code.", { next: signInNextStep(input.alias) }))
         return
       }
       if (processing) {
@@ -451,12 +463,12 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
   }
 
   server.on("error", () => {
-    void finish(new ColabError("UNAVAILABLE", "The sign-in's local callback server stopped unexpectedly.", { next: `Run /connect and choose ${input.name} again.` }))
+    void finish(new ColabError("UNAVAILABLE", "The sign-in's local callback server stopped unexpectedly.", { next: signInNextStep(input.alias) }))
   })
 
   timer = setTimeout(() => {
     const minutes = Math.max(1, Math.round(timeoutMs / 60_000))
-    void finish(new ColabError("AUTH_REQUIRED", `The sign-in timed out after ${minutes} minute${minutes === 1 ? "" : "s"}.`, { next: `Run /connect and choose ${input.name} again.` }))
+    void finish(new ColabError("AUTH_REQUIRED", `The sign-in timed out after ${minutes} minute${minutes === 1 ? "" : "s"}.`, { next: signInNextStep(input.alias) }))
   }, timeoutMs)
   timer.unref?.()
 
@@ -504,7 +516,7 @@ export async function refreshGoogle(input: {
   const signIn = readSignIn(input.credential.metadata)
   if (!input.credential.refresh || !signIn) {
     throw new ColabError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has no refresh token or no scope record, so it cannot be renewed.`, {
-      next: `Run /connect, choose ${input.name}, and sign in again.`,
+      next: signInNextStep(input.alias),
     })
   }
   const options = input.options ?? {}

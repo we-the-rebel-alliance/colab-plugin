@@ -26,6 +26,7 @@ import { join } from "node:path"
 import { ColabError } from "../../domain/errors.js"
 import { redact } from "../../redact.js"
 import { requestTokens, googleFetch } from "./google.js"
+import { ADC_NEXT_STEP } from "./host.js"
 import { TOKEN_ENDPOINT } from "./pkce.js"
 import { SCOPES } from "./scopes.js"
 
@@ -193,12 +194,12 @@ async function sourceToken(source: AdcSource, scopes: readonly string[], environ
   return { token: tokens.access, expiresAt: now + tokens.expiresIn * 1000 }
 }
 
-/** A token-endpoint refusal with ADC's next step instead of `/connect`. */
+/** A token-endpoint refusal with ADC's next step instead of `opencode mcp auth`. */
 function rethrowAdc(error: unknown): never {
-  if (ColabError.is(error) && (error.code === "AUTH_REQUIRED" || error.code === "AUTH_CLIENT_REQUIRED")) {
+  if (ColabError.is(error) && (error.code === "AUTH_REQUIRED" || error.code === "AUTH_CLIENT_REQUIRED" || error.next.includes("opencode mcp auth"))) {
     throw new ColabError(error.code, error.detail, {
       ...(error.reason !== undefined ? { reason: error.reason } : {}),
-      next: "Refresh the credentials with gcloud auth application-default login, or set GOOGLE_APPLICATION_CREDENTIALS to a current service account key.",
+      next: ADC_NEXT_STEP,
     })
   }
   throw error
