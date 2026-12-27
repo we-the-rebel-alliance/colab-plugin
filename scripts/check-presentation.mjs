@@ -63,6 +63,46 @@ try {
     })
     assert.equal(wrongAccount.stage, "failed")
     assert.ok(!JSON.stringify(wrongAccount).includes("person:other"))
+
+    const descriptions = presentation.connection.scopeDescriptions ?? {}
+    const granted = requested.slice(0, 1)
+    const denied = requested.slice(1)
+    for (const brand of [undefined, { name: "Example Host", accent: "#0f766e" }]) {
+      const base = { ...input, ...(brand ? { brand } : {}) }
+      const reviewPage = connectionPage(base)
+      for (const scope of requested) {
+        const text = descriptions[scope] ?? scope
+        assert.ok(reviewPage.includes(text), `review page missing ${scope} for ${brand?.name ?? "neutral"}`)
+      }
+      const connectedInput = {
+        ...base,
+        stage: "connected",
+        target,
+        observation: { target, state: "ready", grantedScopes: granted },
+      }
+      const connectedView = connectionView(connectedInput)
+      assert.equal(connectedView.stage, "connected")
+      assert.deepEqual(connectedView.access.map((entry) => entry.scope), granted)
+      const connectedPage = connectionPage(connectedInput)
+      for (const scope of granted) {
+        assert.ok(connectedPage.includes(descriptions[scope] ?? scope), `connected page missing granted ${scope} for ${brand?.name ?? "neutral"}`)
+      }
+      for (const scope of denied) {
+        assert.ok(!connectedPage.includes(descriptions[scope] ?? scope), `connected page leaked ungranted ${scope} for ${brand?.name ?? "neutral"}`)
+      }
+      const otherInput = {
+        ...base,
+        stage: "connected",
+        target,
+        observation: { target: { ...target, subject: "person:other" }, state: "ready", grantedScopes: requested },
+      }
+      const otherView = connectionView(otherInput)
+      assert.equal(otherView.stage, "failed")
+      assert.ok(!JSON.stringify(otherView).includes("person:other"))
+      const otherPage = connectionPage(otherInput)
+      assert.ok(!otherPage.includes("person:other"))
+      assert.ok(otherPage.includes("failed") || otherPage.includes("could not") || otherPage.includes("Try again") || otherPage.includes("Sign in"))
+    }
   } else {
     assert.throws(() => connectionView({ ...input, stage: "review" }))
   }

@@ -36,7 +36,7 @@ function contractPin(): ContractPin {
 /** The organisation's reusable workflows, each at the ref this repository runs it from. */
 const reusable = (workflow: string) => `we-the-rebel-alliance/.github/.github/workflows/${workflow}@master`
 /** The commit of we-the-rebel-alliance/.github that the org standard reviewed for the release workflow. */
-const RELEASE_PIN = "df619fa03ec7fcd69cf0c415170edc204c6418b9"
+const RELEASE_PIN = "676c58ee37ae4d3661ffca68150f37bfe84adabc"
 
 type Step = { readonly if?: string; readonly run?: string; readonly uses?: string; readonly env?: Record<string, string> }
 type Job = {
@@ -195,7 +195,7 @@ describe("the repository style", () => {
       devDependencies: Record<string, string>
       capabilities: { version: number; plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(manifest.version).toBe("0.0.0-beta.2")
+    expect(manifest.version).toBe("0.0.0-beta.3")
     expect(manifest.capabilities.version).toBe(2)
     expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
     for (const name of ["@opencode/client", "@opencode/plugin", "@opencode/sdk"]) expect(manifest.devDependencies[name], name).toBe("2.6.7")
@@ -359,14 +359,14 @@ describe("the repository style", () => {
     }
   })
 
-  test("the package is private, on version 0.0.0-beta.2, and publishes nothing to npm", () => {
+  test("the package is private, on version 0.0.0-beta.3, and publishes nothing to npm", () => {
     const manifest = JSON.parse(read("package.json")) as {
       version: string
       private?: boolean
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.0-beta.2")
+    expect(manifest.version).toBe("0.0.0-beta.3")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)
