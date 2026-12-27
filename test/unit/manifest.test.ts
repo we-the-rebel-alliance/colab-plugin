@@ -54,7 +54,7 @@ describe("the manifest", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.0-beta")
+    expect(version).toBe("0.0.0-beta.1")
     expect(manifest.version).toBe(2)
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
