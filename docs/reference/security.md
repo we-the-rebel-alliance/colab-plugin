@@ -39,10 +39,19 @@ before dispatch.
 
 A change with a cost or a destructive effect is previewed by `plan_write` or `plan_delete`, which writes nothing and
 names the exact target and effects. The person sees the preview; `write` or `delete` commits only `{ planId }`, reads
-the plan the register kept, and re-checks the target. A plan expires after 15 minutes and commits once. Runtime release
-is never performed by `/colab-cleanup` (it reports only), and the background automation is off by default: it releases
-only after the person explicitly sets `automation` to `auto` or `on`. A download binds the source revision and the
-exact existing target bytes; an upload writes the same bytes whose hash the plan bound.
+the plan the register kept, and re-checks the target. `register` keeps each preview and its result locally in
+`opencode/plugin-data/colab/execution.sqlite` under `$XDG_DATA_HOME` (otherwise `~/.local/share`), readable only by
+that person's account. It holds the whole preview (and whatever the question shortens) and no sign-in token or key: for
+`edit`, the planned cell operations and their source text; for `run`, `job.create` and `schedule.create`, up to 200
+lines of secret-screened code across up to 20 cells plus up to 40 flagged lines (and the full inline `code` for an
+inline `run`); and for a completed `run`, the returned cell outputs (`stdout`, `stderr`, `result`, `error` and output
+paths). A plan can be committed for 15 minutes, including after a restart, and still asks as always. A preview's content
+is deleted when its commit ends, or at the next preview, start or late commit after its 15 minutes if nobody commits it; its ids and
+times and the answer of a successful commit stay for at least seven days, and a commit with an unknown outcome stays on
+record without the content, so nothing is sent twice. Runtime release is never performed by `/colab-cleanup` (it reports
+only), and the background automation is off by default: it releases only after the person explicitly sets `automation`
+to `auto` or `on`. A download binds the source revision and the exact existing target bytes; an upload writes the same
+bytes whose hash the plan bound.
 
 ## Files
 

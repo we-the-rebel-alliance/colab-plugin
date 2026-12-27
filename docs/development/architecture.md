@@ -27,8 +27,12 @@ ask still confirms a write.
   append-only `events.jsonl`, one cross-process lock, pruned after `ledgerDays`. It never holds cell text, tokens or
   runtime URLs.
 - **Cursors** are the contract's bound codec, keyed by `(colab, runs, account)`.
-- **Plans** live in the register's per-instance store for 15 minutes; a plan commits once, as the account and method it
-  was made for.
+- **Plans** are kept locally by `register` in `opencode/plugin-data/colab/execution.sqlite` under `$XDG_DATA_HOME`
+  (otherwise `~/.local/share`), readable only by that person's account, including across restarts. A plan can be
+  committed for 15 minutes and commits once, as the account and method it was made for. A preview's content is deleted
+  when its commit ends, or at the next preview, start or late commit after its 15 minutes; its ids, times and a
+  successful commit's result stay for at least seven days, and an uncertain outcome stays without the content so nothing
+  runs twice.
 - **Snapshots** are built on read; nothing is cached.
 
 ## OpenCode APIs

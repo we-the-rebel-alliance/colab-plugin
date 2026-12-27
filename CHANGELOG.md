@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.0-beta.1 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.
+- **Stored plans:** document `opencode/plugin-data/colab/execution.sqlite`, what notebook code and outputs a plan or completed run holds, and retention under `plugin-contract` v0.0.0-beta.2.
+
 ## 0.0.0-beta (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
