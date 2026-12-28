@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.0-beta.5 (2026-12-28)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`, and rebuilds `dist/index.js`.
+
 ## 0.0.0-beta.4 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.5, commit `3081bcae078bbaa07cdee097e6dc96427004bce5`.
