@@ -74,7 +74,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.5", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.6", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
@@ -108,14 +108,55 @@ describe("status, probe and usage", () => {
     })
   })
 
-  test("probe names the local owner for runs and the account owner for runtimes", async () => {
+  test("status, probe and events_list report the same account owner for runs and runtimes", async () => {
     const { handlers } = table()
+    const status = (await handlers.status!.run({}, call("default"))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
+    const statusOwner = status.accounts.find((account) => account.alias === "work")?.owner
+    expect(statusOwner?.id).toMatch(/^(mailto:|colab:account:)/)
     const runs = (await handlers.probe!.run({ source: "runs" }, call("work"))) as Record<string, unknown>
     expect(runs).toMatchObject({ source: "runs", account: "work", trust: "untrusted" })
-    expect((runs.owner as { id: string }).id).toMatch(/^os-user:/)
+    expect((runs.owner as { id: string }).id).toBe(statusOwner?.id)
+    const page = (await handlers.events_list!.run({ source: "runs" }, call("work"))) as Record<string, unknown>
+    expect((page.owner as { id: string }).id).toBe(statusOwner?.id)
     const runtimes = (await handlers.probe!.run({ source: "runtimes" }, call("work"))) as Record<string, unknown>
     expect(runtimes).toMatchObject({ source: "runtimes", account: "work", trust: "untrusted" })
-    expect((runtimes.owner as { id: string }).id).toMatch(/^(mailto:|colab:account:)/)
+    expect((runtimes.owner as { id: string }).id).toBe(statusOwner?.id)
+  })
+
+  test("status, probe and events_list share the same verified email owner and token synthetic owner", async () => {
+    const interactiveRaw = { access: "all", accounts: { work: { access: "write" } } }
+    const interactive = fakeDeps({ options: interactiveRaw, directory })
+    interactive.fakes.auth.grants.set("work", ["https://www.googleapis.com/auth/colaboratory"])
+    interactive.fakes.auth.emails.set("work", "alice@example.test")
+    const interactiveHandlers = createHandlers({ deps: interactive.deps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, interactiveRaw), problems: [], accountEvents: silentAccountEvents })
+    const iStatus = (await interactiveHandlers.status!.run({}, call("default"))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
+    const iRunsProbe = (await interactiveHandlers.probe!.run({ source: "runs" }, call("work"))) as { owner: { id: string } }
+    const iRuntimesProbe = (await interactiveHandlers.probe!.run({ source: "runtimes" }, call("work"))) as { owner: { id: string } }
+    const iPage = (await interactiveHandlers.events_list!.run({ source: "runs" }, call("work"))) as { owner: { id: string } }
+    expect(iStatus.accounts[0]?.owner?.id).toBe("mailto:alice@example.test")
+    expect(iRunsProbe.owner.id).toBe("mailto:alice@example.test")
+    expect(iRuntimesProbe.owner.id).toBe("mailto:alice@example.test")
+    expect(iPage.owner.id).toBe("mailto:alice@example.test")
+
+    const prevVar = process.env.COLAB_OWNER_PARITY_TEST_VAR
+    process.env.COLAB_OWNER_PARITY_TEST_VAR = "synthetic-value-for-test"
+    try {
+      const tokenRaw = { access: "all", accounts: { work: { mode: "token", tokenEnv: "COLAB_OWNER_PARITY_TEST_VAR" } } }
+      const tokenDeps = fakeDeps({ options: tokenRaw, directory })
+      tokenDeps.fakes.auth.grants.set("work", [])
+      const tokenHandlers = createHandlers({ deps: tokenDeps.deps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, tokenRaw), problems: [], accountEvents: silentAccountEvents })
+      const tStatus = (await tokenHandlers.status!.run({}, call("default"))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
+      const tRunsProbe = (await tokenHandlers.probe!.run({ source: "runs" }, call("work"))) as { owner: { id: string } }
+      const tRuntimesProbe = (await tokenHandlers.probe!.run({ source: "runtimes" }, call("work"))) as { owner: { id: string } }
+      const tPage = (await tokenHandlers.events_list!.run({ source: "runs" }, call("work"))) as { owner: { id: string } }
+      expect(tStatus.accounts[0]?.owner?.id).toBe("colab:account:work")
+      expect(tRunsProbe.owner.id).toBe("colab:account:work")
+      expect(tRuntimesProbe.owner.id).toBe("colab:account:work")
+      expect(tPage.owner.id).toBe("colab:account:work")
+    } finally {
+      if (prevVar === undefined) delete process.env.COLAB_OWNER_PARITY_TEST_VAR
+      else process.env.COLAB_OWNER_PARITY_TEST_VAR = prevVar
+    }
   })
 
   test("usage is the rich product status", async () => {

@@ -1,9 +1,8 @@
 /**
  * Whose a source is, as `probe` and every page name it.
  *
- * `colab.runs` reads this computer's ledger, so its owner is local: `os-user:<user>@<computer>`. `colab.runtimes` reads
- * Google's listing for the signed-in account, so its owner is the account's verified email or, when Google does not
- * vouch for one, the plugin's own scheme-qualified `colab:account:<alias>`.
+ * `colab.runs` and `colab.runtimes` both report the signed-in account's owner, matching `status`: the account's verified
+ * email or, when Google does not vouch for one, the plugin's own scheme-qualified `colab:account:<alias>`.
  */
 import { createHash } from "node:crypto"
 import { hostname, userInfo } from "node:os"

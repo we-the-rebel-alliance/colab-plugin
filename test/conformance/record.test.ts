@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, test, vi } from "vitest"
+import { describe, expect, test } from "vitest"
 import { resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { redactValue } from "@we-the-rebel-alliance/plugin-contract/kit"
@@ -18,7 +18,6 @@ import { PLAN_ACTIONS, type PlanAction } from "../../src/domain/actions.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { accountSignal } from "../../src/handlers/status.js"
-import * as ownerModule from "../../src/provider/owner.js"
 import { fakeDeps, type Fakes } from "../fakes/index.js"
 import { ScriptedGcs } from "../fakes/enterprise-gcs.js"
 import { ScriptedVertex } from "../fakes/enterprise-vertex.js"
@@ -27,8 +26,10 @@ import type { RunRecord, RuntimeRecord } from "../../src/provider/ports.js"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 const NOW = "2026-11-21T09:00:00.000Z"
-/** A fixed local owner: the ledger source names this computer, and a fixture must be the same everywhere. */
-const FIXTURE_OWNER = { id: "os-user:recorded@fixture", label: "recorded on fixture" }
+/** Fixed verified owners for the two synthetic accounts so recorded fixtures match everywhere. */
+const FIXTURE_OWNER = { id: "mailto:work@example.test", label: "work@example.test" }
+const PERSONAL_OWNER = { id: "mailto:personal@example.test", label: "personal@example.test" }
+const OTHER_OWNER = "other@example.test"
 
 const runtime = (id: string, account: string): RuntimeRecord => ({
   id,
@@ -262,6 +263,8 @@ async function seed(fakes: Fakes): Promise<void> {
   await fakes.ledger.putRun(run("run-personal-1", "personal", personal.id))
   fakes.auth.grants.set("work", ["https://www.googleapis.com/auth/colaboratory"])
   fakes.auth.grants.set("personal", ["https://www.googleapis.com/auth/colaboratory.readonly"])
+  fakes.auth.emails.set("work", "work@example.test")
+  fakes.auth.emails.set("personal", "personal@example.test")
   fakes.colab.runtimes.set("oc-work", { name: `runtimes/${work.id}`, spec: work.spec })
   fakes.colab.runtimes.set("oc-personal", { name: `runtimes/${personal.id}`, spec: personal.spec })
 }
@@ -285,37 +288,28 @@ describe("conformance recording", () => {
     const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
 
-    const ownerSpy = vi.spyOn(ownerModule, "localOwner").mockReturnValue(FIXTURE_OWNER)
-    let workPage: {
+    const workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {
       cursor: string
       account: string
       source: string
+      owner: { id: string; label: string }
       events: readonly { external_id: string }[]
     }
-    let personalPage: { cursor: string; events: readonly { external_id: string }[] }
-    let ownerSwapCode: string
-    let probeRuns: Record<string, unknown>
-    try {
-      workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {
-        cursor: string
-        account: string
-        source: string
-        events: readonly { external_id: string }[]
-      }
-      personalPage = (await handlers.events_list!.run({ source: "runs" }, call("personal", emitted))) as {
-        cursor: string
-        events: readonly { external_id: string }[]
-      }
-      ownerSpy.mockReturnValue({ id: "os-user:other@fixture", label: "other on fixture" })
-      ownerSwapCode = await codeOf(async () =>
-        handlers.events_list!.run({ source: "runs", cursor: workPage.cursor }, call("work", emitted)),
-      )
-      ownerSpy.mockReturnValue(FIXTURE_OWNER)
-      probeRuns = (await handlers.probe!.run({ source: "runs" }, call("work", emitted))) as Record<string, unknown>
-    } finally {
-      ownerSpy.mockRestore()
+    const personalPage = (await handlers.events_list!.run({ source: "runs" }, call("personal", emitted))) as {
+      cursor: string
+      owner: { id: string; label: string }
+      events: readonly { external_id: string }[]
     }
-    const fixed = { ...(workPage as unknown as Record<string, unknown>), owner: FIXTURE_OWNER }
+    fakes.auth.emails.set("work", OTHER_OWNER)
+    const ownerSwapCode = await codeOf(async () =>
+      handlers.events_list!.run({ source: "runs", cursor: workPage.cursor }, call("work", emitted)),
+    )
+    fakes.auth.emails.set("work", "work@example.test")
+    const probeRuns = (await handlers.probe!.run({ source: "runs" }, call("work", emitted))) as Record<string, unknown>
+    expect(workPage.owner).toEqual(FIXTURE_OWNER)
+    expect(personalPage.owner).toEqual(PERSONAL_OWNER)
+    expect((probeRuns.owner as { id: string }).id).toBe(FIXTURE_OWNER.id)
+    const fixed = workPage as unknown as Record<string, unknown>
     const required = resolveAccount(profiles.map((profile) => ({ alias: profile.alias })), {})
     const unknown = resolveAccount(profiles.map((profile) => ({ alias: profile.alias })), { account: "nobodyhere" })
     const crossed = await codeOf(async () => handlers.events_list!.run({ source: "runs", cursor: workPage.cursor }, call("personal", emitted)))
@@ -369,8 +363,8 @@ describe("conformance recording", () => {
         ownerSwap: {
           method: "events_list",
           account: "work",
-          previousOwner: FIXTURE_OWNER.id,
-          nextOwner: "os-user:other@fixture",
+          previousOwner: "mailto:owner-prev",
+          nextOwner: "mailto:owner-next",
           code: ownerSwapCode,
         },
       },
@@ -378,7 +372,7 @@ describe("conformance recording", () => {
         "colab.runs": {
           cases: [
             { input: { source: "runs" }, expect: "page", answer: fixed },
-            { input: { source: "runs" }, expect: "page", answer: { ...(personalPage as unknown as Record<string, unknown>), owner: FIXTURE_OWNER } },
+            { input: { source: "runs" }, expect: "page", answer: personalPage as unknown as Record<string, unknown> },
           ],
           probe: { answer: probeRuns },
         },
