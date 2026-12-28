@@ -10,7 +10,7 @@ import type { Manifest } from "./manifest.js"
 import type { Options, ResolvedAccount } from "./options.js"
 import type { Deps } from "./provider/index.js"
 import { DOCTOR_COMMAND, registerDoctor, type AuthEnv } from "./provider/auth/index.js"
-import { signInNextStep, type AuthHost } from "./provider/auth/host.js"
+import { accessNextStep, signInNextStep, type AuthHost } from "./provider/auth/host.js"
 import { cleanupDeps } from "./handlers/cleanup.js"
 import { cleanupActions, cleanupReport } from "./provider/cost/cleanup.js"
 import { providerHandlers } from "./handlers/provider.js"
@@ -47,9 +47,14 @@ function usageText(alias: string, value: Readonly<Record<string, unknown>>, prof
     .filter((account) => {
       if (account.signedIn === true) return false
       const profile = profiles.find((entry) => entry.alias === String(account.alias))
-      return profile === undefined || profile.mode === "interactive"
+      return profile === undefined || profile.mode === "interactive" || profile.mode === "broker"
     })
-    .map((account) => `Sign in (${String(account.alias)}): ${signInNextStep(String(account.alias))}`)
+    .map((account) => {
+      const accountAlias = String(account.alias)
+      const profile = profiles.find((entry) => entry.alias === accountAlias)
+      const hint = profile !== undefined && profile.mode === "broker" ? accessNextStep(profile) : signInNextStep(accountAlias)
+      return `Sign in (${accountAlias}): ${hint}`
+    })
   const lines = [
     `${DISPLAY_NAME} status (${alias})`,
     `Accounts: ${accounts.map((account) => `${String(account.alias)} (${String(account.backend)}${account.signedIn === true ? "" : ", not signed in"})`).join(", ") || "none"}`,
@@ -111,6 +116,7 @@ export async function registerCommands(ctx: CommandContext, input: CommandsInput
         options: input.options,
         clock: input.deps.clock,
         host: input.host,
+        auth: input.deps.auth,
       } satisfies AuthEnv),
     )
 

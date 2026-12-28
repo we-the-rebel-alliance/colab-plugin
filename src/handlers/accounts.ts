@@ -22,7 +22,7 @@ export const ACCOUNTS_SCHEMA: JsonSchema = {
           account: { type: "string", minLength: 1 },
           server: { type: "string", minLength: 1 },
           backend: { type: "string", enum: ["colab", "enterprise"] },
-          mode: { type: "string", enum: ["interactive", "adc", "token"] },
+          mode: { type: "string", enum: ["interactive", "adc", "token", "broker"] },
           integrationID: { type: "string", minLength: 1 },
           credentialID: { type: "string", minLength: 1 },
           label: { type: "string", minLength: 1 },

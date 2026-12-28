@@ -69,7 +69,13 @@ export function createProvider(input: { readonly options: Options; readonly dire
   const clock: Clock = { now: () => new Date() }
   const ledger = new FileLedger(ledgerDir(input.env), { ledgerDays: input.options.ledgerDays, clock })
   const fetch = input.fetch ?? globalThis.fetch
-  const auth = createAuth({ options: input.options, clock, fetch, ...(input.integrationIDs !== undefined ? { integrationIDs: input.integrationIDs } : {}) })
+  const auth = createAuth({
+    options: input.options,
+    clock,
+    fetch,
+    ...(input.env !== undefined ? { env: input.env } : {}),
+    ...(input.integrationIDs !== undefined ? { integrationIDs: input.integrationIDs } : {}),
+  })
   const env: PortEnv = { options: input.options, directory: input.directory, clock, auth, ledger, fetch }
   const runtimePorts = createRuntimePorts(env)
   const enterprisePorts = createEnterprisePorts(env)

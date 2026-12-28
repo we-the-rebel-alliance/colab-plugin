@@ -148,7 +148,7 @@ export class Doctor {
     const scopes = account.backend === "colab" ? [SCOPES.colaboratoryReadonly] : [SCOPES.cloudPlatform]
     let token: string
     try {
-      token = await this.environment.auth.token(account.alias, scopes, this.environment.signal ?? new AbortController().signal)
+      token = await this.environment.auth.token(account.alias, scopes, this.environment.signal ?? new AbortController().signal, { sessionID })
     } catch (error) {
       return accountFailure(account, check, error)
     }
@@ -211,7 +211,7 @@ export class Doctor {
         }
       }
       checks.push(await this.runtimeCheck(account, sessionID))
-      const granted = await this.environment.auth.scopes(account.alias).catch(() => [])
+      const granted = await this.environment.auth.scopes(account.alias, { sessionID }).catch(() => [])
       if (widerThanAccess(account, granted)) {
         checks.push({ account: account.alias, backend: account.backend, check: "access", status: "SKIPPED", detail: "the sign-in holds cloud-platform, which reaches more than this account's read access (SCOPE_WIDER_THAN_ACCESS)." })
       }

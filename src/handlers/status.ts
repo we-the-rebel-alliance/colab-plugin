@@ -9,24 +9,31 @@ import { ColabError } from "../domain/errors.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
 import type { Identity } from "../provider/ports.js"
-import { accessNextStep } from "../provider/auth/host.js"
+import { accessNextStep, BROKER_NOT_CONFIGURED_MESSAGE } from "../provider/auth/host.js"
 import { googleOwner, isAbortError, localOwner, mailtoOwner } from "../provider/owner.js"
+import type { AuthTokenOptions } from "../provider/ports.js"
 import type { ResolvedAccount } from "../options.js"
 
 const EMPTY = { type: "object", properties: {}, additionalProperties: false }
 
-/** One alias's state, without a Google call: the host's credential store, ADC metadata or an environment variable. */
-export async function accountSignal(deps: Deps, account: ResolvedAccount): Promise<AccountSignal> {
+/** One alias's state, without a Google call: the host's credential store, the connector broker, ADC metadata or an environment variable. */
+export async function accountSignal(
+  deps: Deps,
+  account: ResolvedAccount,
+  options?: AuthTokenOptions,
+): Promise<AccountSignal> {
   try {
-    if (account.mode === "interactive" || account.mode === "token") {
-      return { state: "ready", owner: await googleOwner(deps, account, new AbortController().signal) }
+    if (account.mode === "interactive" || account.mode === "token" || account.mode === "broker") {
+      return { state: "ready", owner: await googleOwner(deps, account, new AbortController().signal, options) }
     }
     let identity: Identity | undefined
     try {
-      identity = await deps.auth.identity(account.alias, new AbortController().signal)
+      identity = await deps.auth.identity(account.alias, new AbortController().signal, options)
     } catch (error) {
       if (isAbortError(error)) throw error
-      if (ColabError.is(error) && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" }
+      if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
+        return { state: "needs_sign_in" }
+      }
       identity = undefined
     }
     if (identity && identity.verified) {
@@ -36,7 +43,14 @@ export async function accountSignal(deps: Deps, account: ResolvedAccount): Promi
     return { state: "needs_sign_in" }
   } catch (error) {
     if (error instanceof RegisterError && error.refusal.code === "NEEDS_SIGN_IN") return { state: "needs_sign_in" }
-    if (ColabError.is(error) && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" }
+    if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
+      return error.reason === "broker-not-configured"
+        ? { state: "needs_sign_in", reason: BROKER_NOT_CONFIGURED_MESSAGE }
+        : { state: "needs_sign_in" }
+    }
+    if (ColabError.is(error) && error.code === "RATE_LIMITED") {
+      return { state: "error", reason: redactReason(error.message.length <= 160 ? error.message : `RATE_LIMITED: ${error.next}`) }
+    }
     return { state: "error", reason: redactReason(error instanceof Error ? error.message : String(error)) }
   }
 }
@@ -62,9 +76,10 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
       const problems = [...input.problems]
       const profiles = input.getProfiles?.() ?? input.profiles
       const signals: Record<string, AccountSignal> = {}
+      const sessionOptions = call.sessionID ? { sessionID: call.sessionID } : undefined
       await Promise.all(
         profiles.map(async (account) => {
-          signals[account.alias] = await accountSignal(input.deps, account)
+          signals[account.alias] = await accountSignal(input.deps, account, sessionOptions)
         }),
       )
       const accounts: readonly AccountStatus[] = profiles.length === 0 ? [...NO_ACCOUNTS] : accountStatuses(profiles.map((account) => ({ alias: account.alias })), signals)
@@ -87,8 +102,15 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
         problems,
         unguardedAgents: await call.unguardedAgents(),
       })
+      const failed = accounts.find((account) => account.state === "error")
+      if (failed !== undefined && answer.state !== "error") {
+        return { ...answer, state: "error", nextStep: failed.reason ?? "Check the account error and retry." }
+      }
       const waiting = profiles.find((account) => signals[account.alias]?.state === "needs_sign_in")
-      return answer.state === "needs_sign_in" && waiting !== undefined ? { ...answer, nextStep: accessNextStep(waiting) } : answer
+      const waitingSignal = waiting === undefined ? undefined : signals[waiting.alias]
+      return answer.state === "needs_sign_in" && waiting !== undefined
+        ? { ...answer, nextStep: waitingSignal?.reason ?? accessNextStep(waiting) }
+        : answer
     },
   }
 }

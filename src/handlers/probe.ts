@@ -26,9 +26,10 @@ export function probeHandler(deps: Deps): MethodHandler {
       return mapped(async () => {
         const source = input.source === "runs" ? "runs" : "runtimes"
         const account = providerAccount(deps, call.account)
-        const owner = await googleOwner(deps, account, call.signal)
+        const sessionOptions = call.sessionID ? { sessionID: call.sessionID } : undefined
+        const owner = await googleOwner(deps, account, call.signal, sessionOptions)
         if (source === "runs") return probeResult({ source, account: account.alias, owner })
-        const scopes = account.mode === "interactive" ? await deps.auth.scopes(account.alias) : []
+        const scopes = account.mode === "interactive" || account.mode === "broker" ? await deps.auth.scopes(account.alias, sessionOptions) : []
         return probeResult({ source, account: account.alias, owner }, scopes.length > 0 ? { scopes: [...scopes] } : {})
       })
     },

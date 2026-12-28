@@ -3,6 +3,8 @@
  *
  * - `interactive`: the credential OpenCode stores for `colab-<alias>`, refreshed when it is about to expire, with the
  *   stored grant checked against the scopes the call needs before any request leaves the machine.
+ * - `broker`: short-lived access tokens issued by the host connector-token broker (`connectorToken("colab", ...)`),
+ *   cached only in memory until 30 seconds before expiry.
  * - `adc`: an Enterprise account's Application Default Credentials, impersonating `impersonate` when set (design §4).
  * - `token`: the value of the environment variable `tokenEnv`; no refresh, and nothing proves whose token it is, so
  *   `identity()` is undefined for it (src/provider/ports.ts).
@@ -10,9 +12,10 @@
  * No token, refresh token or client secret is logged, returned in an error or put in an event; messages are built from
  * codes and account aliases, and every unexpected text goes through `redact`.
  */
-import type { Auth, Clock, Identity } from "../ports.js"
+import type { Auth, AuthTokenOptions, Clock, Identity } from "../ports.js"
 import { resolveAccount, type Options, type ResolvedAccount } from "../../options.js"
 import { ColabError } from "../../domain/errors.js"
+import { BROKER_DISCONNECTED_NEXT, createBrokerCredentialCache, type BrokerCredential, type BrokerCredentialCache } from "./broker.js"
 import { integrationIdFor, integrationNames } from "./form.js"
 import { refreshGoogle, type OAuthCredential } from "./google.js"
 import { activeCredential, hostFor, reportNeedsSignIn, serverNameFor, signInNextStep, signInRequired, type AuthHost } from "./host.js"
@@ -35,8 +38,15 @@ const REFRESH_SKEW_MS = 30_000
 export class GoogleAuth implements Auth {
   private readonly refreshed = new Map<string, OAuthCredential>()
   private readonly adcTokens = new Map<string, AdcToken>()
+  private readonly broker: BrokerCredentialCache
 
-  constructor(private readonly environment: GoogleAuthEnvironment) {}
+  constructor(private readonly environment: GoogleAuthEnvironment) {
+    this.broker = createBrokerCredentialCache({
+      ...(environment.env !== undefined ? { env: environment.env } : {}),
+      ...(environment.fetch !== undefined ? { fetch: environment.fetch } : {}),
+      now: () => this.now,
+    })
+  }
 
   private get now(): number {
     return this.environment.clock.now().getTime()
@@ -60,7 +70,7 @@ export class GoogleAuth implements Auth {
     return (alias) => names.get(alias) ?? "Colab"
   }
 
-  async token(account: string, scopes: readonly string[], signal: AbortSignal): Promise<string> {
+  async token(account: string, scopes: readonly string[], signal: AbortSignal, options?: AuthTokenOptions): Promise<string> {
     const config = this.account(account)
     if (signal.aborted) throw new ColabError("CANCELLED")
     // An Enterprise account without its project or region cannot reach Vertex; refuse before any request (design §4).
@@ -81,11 +91,37 @@ export class GoogleAuth implements Auth {
     switch (config.mode) {
       case "interactive":
         return await this.interactiveToken(config, scopes, signal)
+      case "broker":
+        return (await this.brokerToken(config, scopes, signal, options)).access
       case "adc":
         return await this.adcToken(config, scopes, signal)
       case "token":
         return this.environmentToken(config)
     }
+  }
+
+  private async brokerToken(
+    account: ResolvedAccount,
+    scopes: readonly string[],
+    signal: AbortSignal,
+    options?: AuthTokenOptions,
+  ): Promise<BrokerCredential> {
+    const credential = await this.broker(account.alias, account, signal, {
+      ...(options?.forceRefresh === true ? { forceRefresh: true } : {}),
+      ...(options?.sessionID !== undefined && options.sessionID !== "" ? { sessionID: options.sessionID } : {}),
+      scopes,
+    })
+    if (credential.scopesReported && scopes.length > 0) {
+      const missing = missingScopes(credential.grantedScopes, scopes)
+      if (missing.length > 0) {
+        throw new ColabError(
+          "AUTH_SCOPE_MISSING",
+          `The connector grant for ${account.alias} does not hold ${missing.join(", ")}, and Google was not called.`,
+          { next: BROKER_DISCONNECTED_NEXT },
+        )
+      }
+    }
+    return credential
   }
 
   private async interactiveToken(account: ResolvedAccount, scopes: readonly string[], signal: AbortSignal): Promise<string> {
@@ -168,10 +204,22 @@ export class GoogleAuth implements Auth {
     return value.trim()
   }
 
-  async identity(account: string, signal: AbortSignal): Promise<Identity | undefined> {
+  async identity(account: string, signal: AbortSignal, options?: AuthTokenOptions): Promise<Identity | undefined> {
     const config = this.account(account)
     if (signal.aborted) throw new ColabError("CANCELLED")
     if (config.mode === "token") return undefined
+    if (config.mode === "broker") {
+      const probeScopes = config.backend === "enterprise" ? [SCOPES.cloudPlatform] : [SCOPES.colaboratoryReadonly]
+      const credential = await this.broker(config.alias, config, signal, {
+        ...(options?.forceRefresh === true ? { forceRefresh: true } : {}),
+        ...(options?.sessionID !== undefined && options.sessionID !== "" ? { sessionID: options.sessionID } : {}),
+        scopes: probeScopes,
+      })
+      if (credential.email !== undefined && credential.email.trim() !== "") {
+        return { email: credential.email.trim(), verified: true }
+      }
+      return undefined
+    }
     if (config.mode === "adc") {
       try {
         return adcIdentity({
@@ -190,8 +238,11 @@ export class GoogleAuth implements Auth {
     return signIn?.identity ? { email: signIn.identity.email, verified: signIn.identity.verified } : undefined
   }
 
-  async scopes(account: string): Promise<readonly string[]> {
+  async scopes(account: string, options?: AuthTokenOptions): Promise<readonly string[]> {
     const config = this.account(account)
+    if (config.mode === "broker") {
+      return this.broker.peekScopes(account, options?.sessionID)
+    }
     if (config.mode !== "interactive") return []
     const host = this.environment.host ?? hostFor(this.environment.options)
     if (!host) return []
@@ -202,6 +253,7 @@ export class GoogleAuth implements Auth {
 
   revoke(account: string): void {
     this.refreshed.delete(account)
+    this.broker.invalidate(account)
     const prefix = `${account}|`
     for (const key of this.adcTokens.keys()) {
       if (key.startsWith(prefix)) this.adcTokens.delete(key)

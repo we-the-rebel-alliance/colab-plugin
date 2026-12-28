@@ -10,7 +10,7 @@ import type { EventsOwner } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ColabError } from "../domain/errors.js"
 import type { Deps } from "./index.js"
-import type { Identity } from "./ports.js"
+import type { AuthTokenOptions, Identity } from "./ports.js"
 import type { ResolvedAccount } from "../options.js"
 import { accessNextStep } from "./auth/host.js"
 
@@ -114,15 +114,20 @@ function notSignedIn(account: ResolvedAccount): RegisterError {
 }
 
 /** The Google owner of `account`, or NEEDS_SIGN_IN when it has no credential. */
-export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAccount, signal: AbortSignal): Promise<EventsOwner> {
+export async function googleOwner(
+  deps: Pick<Deps, "auth">,
+  account: ResolvedAccount,
+  signal: AbortSignal,
+  options?: AuthTokenOptions,
+): Promise<EventsOwner> {
   if (signal.aborted) throw new ColabError("CANCELLED")
   const alias = account.alias
   if (account.mode === "interactive") {
-    const scopes = await deps.auth.scopes(alias)
+    const scopes = await deps.auth.scopes(alias, options)
     if (scopes.length === 0) throw notSignedIn(account)
   } else if (account.mode === "token") {
     try {
-      await deps.auth.token(alias, [], signal)
+      await deps.auth.token(alias, [], signal, options)
     } catch (error) {
       if (ColabError.is(error) && error.code === "AUTH_REQUIRED") throw notSignedIn(account)
       throw error
@@ -131,16 +136,27 @@ export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAcc
   }
   let identity: Identity | undefined
   try {
-    identity = await deps.auth.identity(alias, signal)
+    identity = await deps.auth.identity(alias, signal, options)
   } catch (error) {
-    if (isAbortError(error) || (ColabError.is(error) && error.code === "AUTH_REQUIRED")) throw error
+    if (
+      isAbortError(error) ||
+      (ColabError.is(error) && (error.code === "AUTH_REQUIRED" || error.code === "RATE_LIMITED")) ||
+      (account.mode === "broker" && ColabError.is(error))
+    ) {
+      throw error
+    }
     identity = undefined
   }
   if (identity && identity.verified) {
     const verified = mailtoOwner(identity.email)
     if (verified !== undefined) return verified
   }
-  const why = account.mode === "adc" ? "application default credentials that name no email" : "Google named no verified email at sign-in"
+  const why =
+    account.mode === "adc"
+      ? "application default credentials that name no email"
+      : account.mode === "broker"
+        ? "Google named no verified email from the connector"
+        : "Google named no verified email at sign-in"
   return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (${why})`) }
 }
 

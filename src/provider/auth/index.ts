@@ -20,6 +20,8 @@ import { accountScopes } from "./scopes.js"
 import { GoogleAuth, type GoogleAuthEnvironment } from "./token.js"
 
 export interface AuthEnv extends GoogleAuthEnvironment {
+  /** Reuse an existing `Auth` port (and its in-memory broker cache) when provided. */
+  readonly auth?: Auth
   /** The runtime probe `/colab-doctor` uses; absent until the host wiring passes the provider, so the check is SKIPPED. */
   readonly doctorRuntimeProbe?: DoctorRuntimeProbe
 }
@@ -137,7 +139,7 @@ export async function registerDoctor(ctx: unknown, env: AuthEnv): Promise<Regist
   const context = ctx as DoctorContext
   const doctor = new Doctor({
     options: env.options,
-    auth: createAuth(env),
+    auth: env.auth ?? createAuth(env),
     ...(env.fetch ? { fetch: env.fetch } : {}),
     assert: (request) => context.permission.assert(request),
     ...(env.doctorRuntimeProbe ? { runtimeProbe: env.doctorRuntimeProbe } : {}),
