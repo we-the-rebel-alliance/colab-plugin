@@ -175,6 +175,7 @@ const ACCESS_RANK: Readonly<Record<string, number>> = { read: 1, write: 2 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
+const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d+)?$|^[a-z0-9.-]+:\d+$/i
 const ENV_TEMPLATE_RE = /\{env:|\$\{/i
 const IDENTIFIER_BAD_RE = /[/\\?#@\s]/
 const SCOPE_BAD_RE = /[/\\?#@\s]|^[a-z][a-z0-9+.-]*:\/\//i
@@ -188,7 +189,7 @@ function dynamicIdentifierProblem(value: unknown, where: string): string | undef
   if (value.length > MAX_IDENTIFIER_LEN) return `${where}: must be at most ${MAX_IDENTIFIER_LEN} characters`
   if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
   if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
-  if (URL_SCHEME_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
     return `${where}: must be a plain identifier, not a URL, host, path or address`
   }
   return undefined
@@ -218,7 +219,7 @@ function dynamicScopeProblem(value: unknown, where: string): string | undefined 
 /** Validate a dynamic account profile against the closed allowlist and the first account's access ceiling. */
 export function dynamicAccountProfileProblems(
   profile: Readonly<Record<string, unknown>>,
-  baseAccount?: Pick<ResolvedAccount, "access">,
+  baseAccount?: Pick<ResolvedAccount, "access"> & { readonly scopes?: readonly string[] | undefined },
   prefix = "profile",
 ): string[] {
   const problems: string[] = []
@@ -303,9 +304,13 @@ export function dynamicAccountProfileProblems(
         problems.push(`${prefix}.scopes: must contain at most ${MAX_LIST_ITEMS} items`)
         continue
       }
+      const allowedScopes = baseAccount !== undefined ? new Set(baseAccount.scopes ?? []) : undefined
       for (let i = 0; i < value.length; i += 1) {
         const issue = dynamicScopeProblem(value[i], `${prefix}.scopes[${i}]`)
         if (issue !== undefined) problems.push(issue)
+        else if (allowedScopes !== undefined && !allowedScopes.has(value[i] as string)) {
+          problems.push(`${prefix}.scopes: "${value[i] as string}" exceeds the scopes allowed on the first account`)
+        }
       }
     }
   }
@@ -323,7 +328,7 @@ export function dynamicAccountProfileProblems(
 function resolveDynamicProfile(
   alias: string,
   raw: unknown,
-  baseAccount: Pick<ResolvedAccount, "access"> | undefined,
+  baseAccount: (Pick<ResolvedAccount, "access"> & { readonly scopes?: readonly string[] | undefined }) | undefined,
   rawOptions: Readonly<Record<string, unknown>>,
 ): ResolvedAccount {
   const stripped: Record<string, unknown> = {}
@@ -345,9 +350,13 @@ function resolveDynamicProfile(
   const explicitMode = stripped.mode as "interactive" | "broker" | undefined
   const mode = explicitMode ?? (shouldAutoBroker(stripped, rawOptions) ? "broker" : "interactive")
   const explicitAccess = stripped.access as "read" | "write" | undefined
-  const access = explicitAccess ?? (alias === "default" ? "write" : "read")
+  const access = explicitAccess ?? baseAccount?.access ?? "read"
   const region = typeof stripped.region === "string" ? stripped.region : undefined
-  const scopes = Array.isArray(stripped.scopes) ? (stripped.scopes as string[]) : undefined
+  const scopes = Array.isArray(stripped.scopes)
+    ? (stripped.scopes as string[])
+    : baseAccount?.scopes !== undefined
+      ? [...baseAccount.scopes]
+      : undefined
   return {
     alias,
     backend: "colab",

@@ -465,6 +465,20 @@ describe("connectorToken broker lifecycle for colab", () => {
       await expect(accounts.add({ alias: "escalate", profile: { access: "write" } })).rejects.toMatchObject({
         code: "INPUT_INVALID",
       })
+      await expect(accounts.add({ alias: "barehost", profile: { clientId: "127.0.0.1:8080" } })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+      await expect(accounts.add({ alias: "bareipv6", profile: { oauth: { clientId: "[::1]:8080" } } })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+      await expect(accounts.add({ alias: "extrascope", profile: { scopes: ["drive.readonly"] } })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+      // Omitting access when adding an account must inherit the first account's read-only access.
+      const readerAdded = await accounts.add({ alias: "reader2", profile: {} })
+      expect(readerAdded.alias).toBe("reader2")
+      const resolvedReader = accounts.resolvedProfiles().find((entry) => entry.alias === "reader2")
+      expect(resolvedReader?.access).toBe("read")
     } finally {
       await accounts.detach()
     }
