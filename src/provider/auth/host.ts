@@ -10,6 +10,8 @@
  * The types are structural twins of `@opencode/plugin`'s integration connection API, so this module imports no host
  * package and is testable with a fake.
  */
+import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { PLUGIN_NAME } from "../../constants.js"
 import { ColabError } from "../../domain/errors.js"
 import type { ResolvedAccount } from "../../options.js"
 
@@ -82,7 +84,7 @@ export async function reportNeedsSignIn(host: AuthHost, integrationID: string, c
 }
 
 /** The MCP server name for one alias (`colab` for `default`, `colab-<alias>` otherwise). */
-export const serverNameFor = (alias: string): string => (alias === "default" ? "colab" : `colab-${alias}`)
+export const serverNameFor = (alias: string): string => accountName(PLUGIN_NAME, alias)
 
 /** Where a person signs in on OpenCode 2.6.7: the server connects without a sign-in, so the app hides it. */
 export const signInNextStep = (alias: string): string =>

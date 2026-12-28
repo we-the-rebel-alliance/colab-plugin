@@ -10,6 +10,8 @@ in Code Mode and over RPC under the id `colab`.
 |---|---|---|---|
 | `status` | read | none | none |
 | `accounts_list` | read | none | none |
+| `accounts_add` | admin | none | none |
+| `accounts_remove` | admin | none | none |
 | `probe` | read | optional | `colab.probe` |
 | `usage` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `specs` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |

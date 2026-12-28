@@ -13,6 +13,7 @@ import type { Deps } from "../provider/index.js"
 import * as enterprise from "../provider/enterprise/index.js"
 import * as execution from "../provider/execution/index.js"
 import * as notebooks from "../provider/notebooks/index.js"
+import { assertPlanOwner, currentMailtoOwnerId } from "../provider/owner.js"
 import type { PlanHandler, PlanHandlers } from "../provider/types.js"
 import { emitChanged } from "./changed.js"
 import { assertWritable, providerAccount, providerContext } from "./context.js"
@@ -56,6 +57,8 @@ interface Planned {
   readonly operation: string
   /** The spend bound the preview answered, carried to the commit answer. */
   readonly spend?: Readonly<Record<string, unknown>>
+  /** Verified `mailto:` owner id recorded at preview time for owner-swap refusal on commit. */
+  readonly ownerId?: string
 }
 
 const costOfResult = (result: unknown): Readonly<Record<string, unknown>> | undefined =>
@@ -191,6 +194,7 @@ function planMethod(category: PlanCategory, deps: Deps, spendAuthority?: SpendAu
         }
         const params = paramsFor(action, input.params)
         const entry = (PLAN_ACTIONS[action].backends as Partial<Record<Backend, { readonly operation: string }>>)[account.backend]!
+        const ownerId = await currentMailtoOwnerId(deps.auth, account.alias, call.signal)
         const previewed = await handler.preview(params as never, providerContext(deps, account, call, authority))
         const spend =
           category === "write"
@@ -204,7 +208,7 @@ function planMethod(category: PlanCategory, deps: Deps, spendAuthority?: SpendAu
           changes: changesOf(action, previewed.preview),
           trust: "untrusted" as const,
           ...(previewed.warnings !== undefined && previewed.warnings.length > 0 ? { warnings: [...previewed.warnings] } : {}),
-          plan: { action, category, preview: {}, payload: previewed.payload, fingerprint: previewed.fingerprint, operation: entry.operation, ...(spend === undefined ? {} : { spend }) } satisfies Planned,
+          plan: { action, category, preview: {}, payload: previewed.payload, fingerprint: previewed.fingerprint, operation: entry.operation, ...(spend === undefined ? {} : { spend }), ...(ownerId === undefined ? {} : { ownerId }) } satisfies Planned,
         }
       })
     },
@@ -225,6 +229,7 @@ function commitMethod(category: PlanCategory, deps: Deps, spendAuthority?: Spend
         }
         const account = providerAccount(deps, call.account)
         assertWritable(account)
+        await assertPlanOwner(deps.auth, account.alias, planned.ownerId, call.signal)
         const handler = providerPlan(planned.action, account.backend)
         const result = await handler.commit({ payload: planned.payload, fingerprint: planned.fingerprint }, providerContext(deps, account, call, authority))
         // Contract §4.7: every commit nudges the area its action changed.

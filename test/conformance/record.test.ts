@@ -18,6 +18,7 @@ import { PLAN_ACTIONS, type PlanAction } from "../../src/domain/actions.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { accountSignal } from "../../src/handlers/status.js"
+import { listRuns } from "../../src/sources/runs.js"
 import { fakeDeps, type Fakes } from "../fakes/index.js"
 import { ScriptedGcs } from "../fakes/enterprise-gcs.js"
 import { ScriptedVertex } from "../fakes/enterprise-vertex.js"
@@ -295,6 +296,21 @@ describe("conformance recording", () => {
     const required = resolveAccount(profiles.map((profile) => ({ alias: profile.alias })), {})
     const unknown = resolveAccount(profiles.map((profile) => ({ alias: profile.alias })), { account: "nobodyhere" })
     const crossed = await codeOf(async () => handlers.events_list!.run({ source: "runs", cursor: workPage.cursor }, call("personal", emitted)))
+    const prevOwnerPage = await listRuns(
+      { ledger: deps.ledger, clock: deps.clock, ledgerDays: deps.options.ledgerDays },
+      "work",
+      { id: "colab:account:prev", label: "prev" },
+      { source: "runs", account: "work", limit: 20 },
+    )
+    const ownerSwapCode = await codeOf(async () =>
+      listRuns(
+        { ledger: deps.ledger, clock: deps.clock, ledgerDays: deps.options.ledgerDays },
+        "work",
+        { id: "colab:account:next", label: "next" },
+        { source: "runs", account: "work", cursor: prevOwnerPage.cursor, limit: 20 },
+      ),
+    )
+    expect(ownerSwapCode).toBe("CURSOR_INVALID")
 
     const probeRuns = { ...((await handlers.probe!.run({ source: "runs" }, call("work", emitted))) as Record<string, unknown>), owner: FIXTURE_OWNER }
     const probeRuntimes = await handlers.probe!.run({ source: "runtimes" }, call("work", emitted))
@@ -328,6 +344,19 @@ describe("conformance recording", () => {
         required: { method: "events_list", code: required.ok ? "ok" : required.code },
         unknown: { method: "events_list", account: "nobodyhere", code: unknown.ok ? "ok" : unknown.code },
         cursors: [{ method: "events_list", account: "work", other: "personal", code: crossed }],
+        isolation: {
+          method: "events_list",
+          first: "work",
+          second: "personal",
+          isolated: (workPage.events as readonly { external_id: string }[]).every((event) => event.external_id === "run-work-1"),
+        },
+        ownerSwap: {
+          method: "events_list",
+          account: "work",
+          previousOwner: "colab:account:prev",
+          nextOwner: "colab:account:next",
+          code: ownerSwapCode,
+        },
       },
       sources: {
         "colab.runs": {

@@ -24,7 +24,20 @@
         "other": "personal",
         "code": "CURSOR_INVALID"
       }
-    ]
+    ],
+    "isolation": {
+      "method": "events_list",
+      "first": "work",
+      "second": "personal",
+      "isolated": true
+    },
+    "ownerSwap": {
+      "method": "events_list",
+      "account": "work",
+      "previousOwner": "colab:account:prev",
+      "nextOwner": "colab:account:next",
+      "code": "CURSOR_INVALID"
+    }
   },
   "sources": {
     "colab.runs": {
@@ -67,7 +80,7 @@
                 "hash": "sha256:876e33a18227e805e2190bb910c65424d6639f352b7c814472f469f90d67e667"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiI0Y2I4ZWY5ZDRlNTRhYzNmIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIn0",
+            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiI0Y2I4ZWY5ZDRlNTRhYzNmIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIiwibyI6IjUyY2IxNTU2ZTk0NjczNDIifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/colab-plugin",
@@ -112,7 +125,7 @@
                 "hash": "sha256:f164c582d58e37a29e214a67038acdde0cb4fc9c35fd609ec2dd267f78fe6701"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiJlNzA0ZWRjOGM1YzI5NzZkIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIn0",
+            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiJlNzA0ZWRjOGM1YzI5NzZkIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIiwibyI6IjUyY2IxNTU2ZTk0NjczNDIifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/colab-plugin",
@@ -219,7 +232,7 @@
     ],
     "status": {
       "name": "colab",
-      "version": "0.0.0-beta.3",
+      "version": "0.0.0-beta.4",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

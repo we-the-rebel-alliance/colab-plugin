@@ -25,6 +25,7 @@ import { boundTimeout, codeCells, previewCells, selectCells, summarizeCellsForCh
 import { consumerRunCost, consumerRunUnknownCost, FREE_TIER, previewCostBound, refusePaidConsumerPath, type SpendAuthority } from "../provider/cost/metering.js"
 import { oursById, sha256Tag } from "../provider/execution/support.js"
 import { screenUpload } from "../provider/execution/upload.js"
+import { assertPlanOwner, currentMailtoOwnerId } from "../provider/owner.js"
 import type { HandlerContext, PlanExpectation } from "../provider/types.js"
 import { assertWritable, providerAccount, providerContext } from "./context.js"
 import { providerHandlers } from "./provider.js"
@@ -54,6 +55,7 @@ interface StoredDirectPlan {
   readonly tool: DirectTool
   readonly input: Readonly<Record<string, unknown>>
   readonly fingerprint: Readonly<Record<string, unknown>>
+  readonly ownerId?: string
 }
 
 const changed = (detail: string): never => {
@@ -407,9 +409,10 @@ export function directPlanHandler(tool: DirectTool, deps: Deps, spendAuthority?:
     output: { type: "object", additionalProperties: true },
     async run(input, call) {
       return mapped(async () => {
-        const { ctx } = contextOf(deps, call, authority)
+        const { account, ctx } = contextOf(deps, call, authority)
+        const ownerId = await currentMailtoOwnerId(deps.auth, account.alias, call.signal)
         const draft = await DRAFTS[tool](input as Record<string, unknown>, deps, ctx)
-        const plan: StoredDirectPlan = { tool, input: draft.payload, fingerprint: draft.fingerprint }
+        const plan: StoredDirectPlan = { tool, input: draft.payload, fingerprint: draft.fingerprint, ...(ownerId === undefined ? {} : { ownerId }) }
         return { ...answerOf(draft, tool, authority), plan }
       })
     },
@@ -466,7 +469,8 @@ export function directCommitHandler(tool: DirectTool, deps: Deps, spendAuthority
     async run(_input, call) {
       return mapped(async () => {
         const plan = planOf(call, tool)
-        const { ctx } = contextOf(deps, call, authority)
+        const { account, ctx } = contextOf(deps, call, authority)
+        await assertPlanOwner(deps.auth, account.alias, plan.ownerId, call.signal)
         const now = await DRAFTS[tool](plan.input as Record<string, unknown>, deps, ctx)
         if (canonicalJson(now.fingerprint) !== canonicalJson(plan.fingerprint)) changed(`What ${tool} planned changed before it committed`)
         const handler = tool === "cleanup" ? cleanupHandler(deps) : providerHandlers(deps, authority)[tool]

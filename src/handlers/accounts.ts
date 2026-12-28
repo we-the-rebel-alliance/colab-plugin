@@ -40,6 +40,7 @@ export const ACCOUNTS_SCHEMA: JsonSchema = {
 
 export interface AccountsListInput {
   readonly profiles: readonly ResolvedAccount[]
+  readonly getProfiles?: (() => readonly ResolvedAccount[]) | undefined
   readonly accountDetails?: ((profile: ResolvedAccount) => Promise<AccountListEntry>) | undefined
 }
 
@@ -72,8 +73,9 @@ export function accountsHandler(input: AccountsListInput): MethodHandler {
       if (extra.length > 0) {
         throw new RegisterError(refusal("INPUT_INVALID", `accounts_list takes no input fields; remove ${extra.join(", ")}`, "Pass {} with no extra fields."))
       }
+      const profiles = input.getProfiles?.() ?? input.profiles
       const accounts = await Promise.all(
-        input.profiles.map((profile) => (input.accountDetails !== undefined ? input.accountDetails(profile) : Promise.resolve(fallbackEntry(profile)))),
+        profiles.map((profile) => (input.accountDetails !== undefined ? input.accountDetails(profile) : Promise.resolve(fallbackEntry(profile)))),
       )
       return { accounts, trust: TRUST }
     },

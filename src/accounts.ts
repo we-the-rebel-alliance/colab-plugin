@@ -8,10 +8,25 @@
  * nothing: its own calls use application default credentials or the token variable, as before.
  */
 import type { Plugin } from "@opencode/plugin"
-import { accountLabel, accountName, accountsOf, registerAccounts, type AccountsRegistration } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import {
+  accountLabel,
+  accountName,
+  accountsOf,
+  createDynamicAccountsManager,
+  registerAccounts,
+  type AccountProfile,
+  type AccountsRegistration,
+  type AccountStorage,
+  type DynamicAccountAddInput,
+  type DynamicAccountAddOutput,
+  type DynamicAccountRemoveInput,
+  type DynamicAccountRemoveOutput,
+  type DynamicAccountsManager,
+} from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { PLUGIN_NAME } from "./constants.js"
+import { ColabError } from "./domain/errors.js"
 import type { Manifest } from "./manifest.js"
-import { loadOptions, type Options, type ResolvedAccount } from "./options.js"
+import { AccountSchema, loadOptions, type Options, type ResolvedAccount } from "./options.js"
 import { attachAuthHost, authMethodsFor, integrationNames } from "./provider/auth/index.js"
 import type { AuthHost, HostConnection, HostCredential } from "./provider/auth/host.js"
 import { notebookMcpServer } from "./provider/notebook-mcp.js"
@@ -60,13 +75,18 @@ interface IntegrationEditor {
 }
 
 /** The parts of the host context account registration needs. */
-type AccountsContext = Pick<Plugin.Context, "integration" | "mcp" | "event">
+type AccountsContext = Pick<Plugin.Context, "integration" | "mcp" | "event"> & { readonly storage?: unknown }
 
 /** What registering the servers and attaching the plugin's sign-in did, and what it could not. */
 export interface ColabAccounts {
   readonly registration: AccountsRegistration
   /** alias → the integration id that holds the alias's sign-in, which the provider reads at call time. */
   readonly integrationIDs: Map<string, string>
+  profiles(): readonly AccountProfile[]
+  resolvedProfiles(): readonly ResolvedAccount[]
+  sync(): Promise<AccountsRegistration>
+  add(input?: DynamicAccountAddInput): Promise<DynamicAccountAddOutput>
+  remove(input: DynamicAccountRemoveInput): Promise<DynamicAccountRemoveOutput>
   problems(): readonly string[]
   revoke(alias: string): Promise<void>
   detach(): Promise<void>
@@ -90,6 +110,72 @@ const MCP_RESUBSCRIBE_MS = 5_000
 const WATCHED_EVENTS = ["integration.updated", "mcp.status.changed", "credential.updated", "credential.switched"] as const
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+function hostStorageOf(ctx: AccountsContext): AccountStorage | undefined {
+  const candidate = ctx.storage
+  if (typeof candidate !== "object" || candidate === null) return undefined
+  const record = candidate as { get?: unknown; set?: unknown }
+  if (typeof record.get !== "function" || typeof record.set !== "function") return undefined
+  return candidate as AccountStorage
+}
+
+function strictAddOutput(value: DynamicAccountAddOutput): DynamicAccountAddOutput {
+  return {
+    alias: value.alias,
+    name: value.name,
+    addedAt: value.addedAt,
+    ...(value.label === undefined ? {} : { label: value.label }),
+    ...(value.ownerId === undefined ? {} : { ownerId: value.ownerId }),
+    problems: [...value.problems],
+  }
+}
+
+function strictRemoveOutput(value: DynamicAccountRemoveOutput): DynamicAccountRemoveOutput {
+  return {
+    alias: value.alias,
+    name: value.name,
+    removed: true,
+    problems: [...value.problems],
+  }
+}
+
+function resolveDynamicProfile(alias: string, raw: unknown): ResolvedAccount {
+  const stripped: Record<string, unknown> = {}
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (value !== undefined) Object.defineProperty(stripped, key, { value, enumerable: true, writable: true, configurable: true })
+    }
+  } else if (raw !== undefined) {
+    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" must be an object.`, {
+      next: "Pass a valid Colab account profile object or omit profile.",
+    })
+  }
+  const parsed = AccountSchema.safeParse(stripped)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" is invalid: ${issue?.message ?? "invalid profile"}.`, {
+      next: "Pass only valid Colab account profile fields.",
+    })
+  }
+  const account = parsed.data
+  return {
+    alias,
+    backend: account.backend,
+    mode: account.mode,
+    access: account.access ?? "read",
+    drive: account.drive ?? account.backend === "colab",
+    runAsUser: account.runAsUser,
+    ...(account.project !== undefined ? { project: account.project } : {}),
+    ...(account.region !== undefined ? { region: account.region } : {}),
+    ...(account.outputBucket !== undefined ? { outputBucket: account.outputBucket } : {}),
+    ...(account.serviceAccount !== undefined ? { serviceAccount: account.serviceAccount } : {}),
+    ...(account.tokenEnv !== undefined ? { tokenEnv: account.tokenEnv } : {}),
+    ...(account.impersonate !== undefined ? { impersonate: account.impersonate } : {}),
+    ...(account.oauthClient !== undefined ? { oauthClient: account.oauthClient } : {}),
+    ...(account.scopes !== undefined ? { scopes: account.scopes } : {}),
+    ...(account.budget !== undefined ? { budget: account.budget } : {}),
+  }
+}
 
 function sanitizeLabel(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined
@@ -200,25 +286,98 @@ export async function registerColabAccounts(
     readonly integrationIDs?: Map<string, string>
     readonly problems?: string[]
     readonly onRevoke?: (alias: string) => void | Promise<void>
+    readonly onAccountsChanged?: () => void
+    /** When true, defer `manager.sync()` / `registerAccounts()` until the caller invokes `sync()` after `register(...)`. */
+    readonly deferSync?: boolean
   },
 ): Promise<ColabAccounts> {
   const detachHost = attachAuthHost(input.options, input.host)
-  const names = integrationNames(input.options.accounts)
-  const byAlias = new Map(input.options.accounts.map((account) => [account.alias, account]))
-  const servers = new Map(input.options.accounts.map((account) => [account.alias, accountName(PLUGIN_NAME, account.alias)]))
-  const serverToAlias = new Map<string, string>(input.options.accounts.map((account) => [accountName(PLUGIN_NAME, account.alias), account.alias]))
+  const staticAccounts = new Map(input.options.accounts.map((account) => [account.alias, account]))
+  let currentResolved: readonly ResolvedAccount[] = [...input.options.accounts]
+  let names = integrationNames(currentResolved)
+  const byAlias = new Map(currentResolved.map((account) => [account.alias, account]))
+  const servers = new Map(currentResolved.map((account) => [account.alias, accountName(PLUGIN_NAME, account.alias)]))
+  const serverToAlias = new Map<string, string>(currentResolved.map((account) => [accountName(PLUGIN_NAME, account.alias), account.alias]))
   const integrationIDs = input.integrationIDs ?? new Map<string, string>()
   for (const [alias, name] of servers) if (!integrationIDs.has(alias)) integrationIDs.set(alias, name)
-  const registration = await registerAccounts(ctx, {
-    manifest: input.manifest,
-    options: input.rawOptions,
-    server: () => notebookMcpServer(),
-  })
+  const storage = hostStorageOf(ctx)
+  const manager: DynamicAccountsManager | undefined =
+    storage === undefined
+      ? undefined
+      : createDynamicAccountsManager(
+          {
+            integration: ctx.integration,
+            mcp: ctx.mcp,
+            storage,
+          },
+          {
+            manifest: input.manifest,
+            options: input.rawOptions,
+            server: () => notebookMcpServer(),
+          },
+        )
   const problems = input.problems ?? []
-  problems.push(...registration.problems)
+  const staticProblems: string[] = [...problems]
+  let registration: AccountsRegistration = {
+    mechanism: "mcp",
+    accounts: currentResolved.map((account) => ({ alias: account.alias, name: accountName(PLUGIN_NAME, account.alias) })),
+    problems: [],
+  }
   const stopped = new AbortController()
   const attached = new Map<string, { readonly id: string; dispose: () => Promise<void> }>()
   const lastState = new Map<string, { readonly connected: boolean; readonly credentialID?: string }>()
+  let queue: Promise<void> = Promise.resolve()
+  const runSerialized = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.then(work, work)
+    queue = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
+  }
+
+  const applyProfiles = (profiles: readonly AccountProfile[]): readonly string[] => {
+    const nextResolved: ResolvedAccount[] = []
+    const profileProblems: string[] = []
+    for (const entry of profiles) {
+      const existing = staticAccounts.get(entry.alias)
+      if (existing !== undefined) {
+        nextResolved.push(existing)
+        continue
+      }
+      try {
+        nextResolved.push(resolveDynamicProfile(entry.alias, entry.profile))
+      } catch (error) {
+        profileProblems.push(`accounts.${entry.alias}: ${messageOf(error)}`)
+      }
+    }
+    currentResolved = nextResolved
+    ;(input.options as { accounts: readonly ResolvedAccount[] }).accounts = nextResolved
+    names = integrationNames(nextResolved)
+    byAlias.clear()
+    servers.clear()
+    serverToAlias.clear()
+    for (const account of nextResolved) {
+      const server = accountName(PLUGIN_NAME, account.alias)
+      byAlias.set(account.alias, account)
+      servers.set(account.alias, server)
+      serverToAlias.set(server, account.alias)
+      if (!integrationIDs.has(account.alias)) integrationIDs.set(account.alias, server)
+    }
+    for (const alias of [...integrationIDs.keys()]) {
+      if (!byAlias.has(alias)) integrationIDs.delete(alias)
+    }
+    for (const alias of [...lastState.keys()]) {
+      if (!byAlias.has(alias)) lastState.delete(alias)
+    }
+    input.onAccountsChanged?.()
+    return profileProblems
+  }
+
+  const setProblems = (next: readonly string[]): void => {
+    const merged = [...new Set([...staticProblems, ...next])]
+    problems.splice(0, problems.length, ...merged)
+  }
 
   const revoke = async (alias: string): Promise<void> => {
     if (!byAlias.has(alias)) return
@@ -332,42 +491,141 @@ export async function registerColabAccounts(
     }
   }
 
-  const listen = (async () => {
-    while (!stopped.signal.aborted) {
-      await forEachIntegrationEvent(ctx.event.subscribe, stopped.signal, (event) => {
-        const fired = event as { readonly type?: string; readonly data?: { readonly server?: string } }
-        if (fired.type === "mcp.status.changed" && fired.data?.server !== undefined) {
-          const alias = serverToAlias.get(fired.data.server)
-          void checkDisconnects(alias)
-          return
-        }
-        if (fired.type === "credential.updated" || fired.type === "credential.switched") {
-          void checkDisconnects()
-          return
-        }
-        void schedule()
-      }).catch(() => undefined)
-      if (!stopped.signal.aborted) void schedule()
-      await wait(MCP_RESUBSCRIBE_MS, stopped.signal)
-    }
-  })()
-  const startup = (async () => {
-    const until = Date.now() + MCP_STARTUP_WINDOW_MS
-    while (!stopped.signal.aborted && Date.now() < until) {
-      await schedule()
-      await wait(MCP_STARTUP_POLL_MS, stopped.signal)
-    }
-  })()
-  // The host may already have the server's integration when a reload registers the accounts; attach before returning.
-  await schedule()
+  const syncOnce = async (): Promise<AccountsRegistration> => {
+    const reg =
+      manager !== undefined
+        ? await manager.sync()
+        : await registerAccounts(ctx, {
+            manifest: input.manifest,
+            options: input.rawOptions,
+            server: () => notebookMcpServer(),
+          })
+    registration = reg
+    const profileProblems = manager === undefined ? [] : applyProfiles(manager.profiles())
+    setProblems([...reg.problems, ...profileProblems])
+    // The host may already have the server's integration when a reload registers the accounts; attach before returning.
+    await schedule()
+    return { ...reg, problems: [...problems] }
+  }
+
+  let startup: Promise<void> = Promise.resolve()
+  let listen: Promise<void> = Promise.resolve()
+  let backgroundStarted = false
+  const startBackground = (): void => {
+    if (backgroundStarted || stopped.signal.aborted) return
+    backgroundStarted = true
+    listen = (async () => {
+      while (!stopped.signal.aborted) {
+        await forEachIntegrationEvent(ctx.event.subscribe, stopped.signal, (event) => {
+          const fired = event as { readonly type?: string; readonly data?: { readonly server?: string } }
+          if (fired.type === "mcp.status.changed" && fired.data?.server !== undefined) {
+            const alias = serverToAlias.get(fired.data.server)
+            void checkDisconnects(alias)
+            return
+          }
+          if (fired.type === "credential.updated" || fired.type === "credential.switched") {
+            void checkDisconnects()
+            return
+          }
+          void schedule()
+        }).catch(() => undefined)
+        if (!stopped.signal.aborted) void schedule()
+        await wait(MCP_RESUBSCRIBE_MS, stopped.signal)
+      }
+    })()
+    startup = (async () => {
+      const until = Date.now() + MCP_STARTUP_WINDOW_MS
+      while (!stopped.signal.aborted && Date.now() < until) {
+        await schedule()
+        await wait(MCP_STARTUP_POLL_MS, stopped.signal)
+      }
+    })()
+  }
+
+  if (input.deferSync !== true) {
+    await runSerialized(syncOnce)
+    startBackground()
+  }
 
   return {
-    registration,
+    get registration() {
+      return registration
+    },
     integrationIDs,
+    profiles: () =>
+      manager !== undefined
+        ? manager.profiles()
+        : currentResolved.map((account) => ({ alias: account.alias, profile: {} })),
+    resolvedProfiles: () => currentResolved,
+    sync() {
+      return runSerialized(async () => {
+        if (stopped.signal.aborted) {
+          throw new ColabError("UNAVAILABLE", "The account controller has already been disposed.", { next: "Reload the plugin and try again." })
+        }
+        const reg = await syncOnce()
+        startBackground()
+        return reg
+      })
+    },
+    add(addInput) {
+      return runSerialized(async () => {
+        if (stopped.signal.aborted) {
+          throw new ColabError("UNAVAILABLE", "The account controller has already been disposed.", { next: "Reload the plugin and try again." })
+        }
+        if (manager === undefined) {
+          throw new ColabError("INPUT_INVALID", "This host does not provide persistent storage for dynamic accounts.", {
+            next: "Configure accounts under options.accounts in opencode.json and reload.",
+          })
+        }
+        const requestedAlias = addInput?.alias
+        if (requestedAlias === "default") {
+          throw new ColabError("INPUT_INVALID", 'Dynamic accounts cannot use the alias "default".', {
+            next: "Omit alias or pass a non-default alias.",
+          })
+        }
+        if (addInput?.profile !== undefined) {
+          resolveDynamicProfile(requestedAlias ?? "dynamic", addInput.profile)
+        }
+        const result = await manager.add(addInput)
+        if (!result.ok) {
+          throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
+        }
+        const profileProblems = applyProfiles(manager.profiles())
+        setProblems([...result.value.problems, ...profileProblems])
+        await schedule()
+        return strictAddOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
+      })
+    },
+    remove(removeInput) {
+      return runSerialized(async () => {
+        if (stopped.signal.aborted) {
+          throw new ColabError("UNAVAILABLE", "The account controller has already been disposed.", { next: "Reload the plugin and try again." })
+        }
+        if (manager === undefined) {
+          throw new ColabError("INPUT_INVALID", "This host does not provide persistent storage for dynamic accounts.", {
+            next: "Remove static accounts from options.accounts in opencode.json and reload.",
+          })
+        }
+        const result = await manager.remove(removeInput)
+        if (!result.ok) {
+          throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
+        }
+        const removedAlias = result.value.alias
+        const held = attached.get(removedAlias)
+        attached.delete(removedAlias)
+        await held?.dispose().catch(() => undefined)
+        const profileProblems = applyProfiles(manager.profiles())
+        setProblems([...result.value.problems, ...profileProblems])
+        lastState.delete(removedAlias)
+        await input.onRevoke?.(removedAlias)
+        return strictRemoveOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
+      })
+    },
     problems: () => problems,
     revoke,
     async detach() {
       stopped.abort()
+      await queue.catch(() => undefined)
       await Promise.allSettled([startup, listen])
       for (const entry of attached.values()) await entry.dispose().catch(() => undefined)
       detachHost()

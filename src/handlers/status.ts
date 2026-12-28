@@ -8,7 +8,7 @@ import { DISPLAY_NAME } from "../constants.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
 import { accessNextStep } from "../provider/auth/host.js"
-import { googleOwner, localOwner, syntheticOwnerId } from "../provider/owner.js"
+import { googleOwner, localOwner, mailtoOwner, syntheticOwnerId } from "../provider/owner.js"
 import type { ResolvedAccount } from "../options.js"
 
 const EMPTY = { type: "object", properties: {}, additionalProperties: false }
@@ -27,7 +27,10 @@ export async function accountSignal(deps: Deps, account: ResolvedAccount): Promi
       return { state: "ready", owner: { id: syntheticOwnerId(account.alias), label: `${account.alias} (an access token from the environment)` } }
     }
     const identity = await deps.auth.identity(account.alias, new AbortController().signal).catch(() => undefined)
-    if (identity && identity.verified && identity.email.includes("@")) return { state: "ready", owner: { id: `mailto:${identity.email}`, label: identity.email } }
+    if (identity && identity.verified) {
+      const verified = mailtoOwner(identity.email)
+      if (verified !== undefined) return { state: "ready", owner: verified }
+    }
     return { state: "needs_sign_in" }
   } catch (error) {
     return { state: "error", reason: redactReason(error instanceof Error ? error.message : String(error)) }
@@ -39,9 +42,11 @@ export interface StatusHandlerInput {
   readonly version: string
   readonly hostVersion: string
   readonly profiles: readonly ResolvedAccount[]
+  readonly getProfiles?: (() => readonly ResolvedAccount[]) | undefined
   readonly problems: readonly string[]
   readonly deps: Deps
   readonly accountEvents: AccountTelemetry
+  readonly onAccountStates?: ((states: readonly { readonly state: "ready" | "needs_sign_in" | "error" }[]) => void | Promise<void>) | undefined
 }
 
 export function statusHandler(input: StatusHandlerInput): MethodHandler {
@@ -51,13 +56,21 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
     output: STATUS_SCHEMA,
     async run(_input, call) {
       const problems = [...input.problems]
+      const profiles = input.getProfiles?.() ?? input.profiles
       const signals: Record<string, AccountSignal> = {}
       await Promise.all(
-        input.profiles.map(async (account) => {
+        profiles.map(async (account) => {
           signals[account.alias] = await accountSignal(input.deps, account)
         }),
       )
-      const accounts: readonly AccountStatus[] = input.profiles.length === 0 ? [...NO_ACCOUNTS] : accountStatuses(input.profiles.map((account) => ({ alias: account.alias })), signals)
+      const accounts: readonly AccountStatus[] = profiles.length === 0 ? [...NO_ACCOUNTS] : accountStatuses(profiles.map((account) => ({ alias: account.alias })), signals)
+      if (input.onAccountStates !== undefined) {
+        try {
+          await input.onAccountStates(accounts)
+        } catch {
+          // Observer failures must not fail status.
+        }
+      }
       input.accountEvents.record(accounts, {
         traceparent: call.traceparent,
         ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
@@ -70,7 +83,7 @@ export function statusHandler(input: StatusHandlerInput): MethodHandler {
         problems,
         unguardedAgents: await call.unguardedAgents(),
       })
-      const waiting = input.profiles.find((account) => signals[account.alias]?.state === "needs_sign_in")
+      const waiting = profiles.find((account) => signals[account.alias]?.state === "needs_sign_in")
       return answer.state === "needs_sign_in" && waiting !== undefined ? { ...answer, nextStep: accessNextStep(waiting) } : answer
     },
   }

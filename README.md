@@ -85,7 +85,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 2, targeting the
   OpenCode beta release 2.6.7; other releases start and report untested status), `conformance.json` and `SHA256SUMS`;
   nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.3`, at commit `adf52f959f68bab604d8a28c457f7d60a1517986`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.5`, at commit `3081bcae078bbaa07cdee097e6dc96427004bce5`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -95,7 +95,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.3/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.5/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -115,10 +115,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ## 30-second start
 
-`v0.0.0-beta.3` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.4` is a beta release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.3
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.4
 opencode
 ```
 
@@ -174,6 +174,8 @@ MIT. See [LICENSE](LICENSE).
 |---|---|---|---|
 | `status` | read | none | none |
 | `accounts_list` | read | none | none |
+| `accounts_add` | admin | none | none |
+| `accounts_remove` | admin | none | none |
 | `probe` | read | optional | `colab.probe` |
 | `usage` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `specs` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |

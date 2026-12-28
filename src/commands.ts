@@ -68,6 +68,7 @@ export interface CommandsInput {
   readonly manifest: Manifest
   readonly options: Options
   readonly profiles: readonly ResolvedAccount[]
+  readonly getProfiles?: (() => readonly ResolvedAccount[]) | undefined
   readonly version: string
   readonly hostVersion: string
   readonly host: AuthHost
@@ -84,12 +85,17 @@ export async function registerCommands(ctx: CommandContext, input: CommandsInput
           name: PLUGIN_NAME,
           description: `Show ${DISPLAY_NAME}'s accounts, runtimes, cost and what to do next`,
           execute: async ({ sessionID, delivery }) => {
-            const aliases = input.profiles.length > 0 ? input.profiles.map((account) => account.alias) : ["default"]
+            const profiles = input.getProfiles?.() ?? input.profiles
+            const aliases = profiles.map((account) => account.alias)
+            if (aliases.length === 0) {
+              await ctx.session.synthetic({ sessionID, delivery, text: `${DISPLAY_NAME}: no accounts are configured.`, description: `${DISPLAY_NAME} status`, resume: false })
+              return
+            }
             const parts: string[] = []
             for (const alias of aliases) {
               try {
                 const answer = (await usage.run({}, call(sessionID, alias))) as Readonly<Record<string, unknown>>
-                parts.push(usageText(alias, answer, input.profiles))
+                parts.push(usageText(alias, answer, profiles))
               } catch (error) {
                 parts.push(`${DISPLAY_NAME} status (${alias}) is unavailable: ${error instanceof Error ? error.message.split("\n", 1)[0] : String(error)}`)
               }
@@ -114,7 +120,12 @@ export async function registerCommands(ctx: CommandContext, input: CommandsInput
           name: CLEANUP_COMMAND,
           description: `List what ${DISPLAY_NAME} costs now and show which idle runtimes plan_cleanup would release; release nothing`,
           execute: async ({ sessionID, delivery }) => {
-            const aliases = input.profiles.length > 0 ? input.profiles.map((account) => account.alias) : ["default"]
+            const profiles = input.getProfiles?.() ?? input.profiles
+            const aliases = profiles.map((account) => account.alias)
+            if (aliases.length === 0) {
+              await ctx.session.synthetic({ sessionID, delivery, text: `${DISPLAY_NAME}: no accounts are configured.`, description: `${DISPLAY_NAME} cleanup report`, resume: false })
+              return
+            }
             const lines: string[] = []
             const now = input.deps.clock.now()
             const deps = cleanupDeps(input.deps)

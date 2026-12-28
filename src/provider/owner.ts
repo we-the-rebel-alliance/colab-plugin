@@ -5,17 +5,76 @@
  * Google's listing for the signed-in account, so its owner is the account's verified email or, when Google does not
  * vouch for one, the plugin's own scheme-qualified `colab:account:<alias>`.
  */
+import { createHash } from "node:crypto"
 import { hostname, userInfo } from "node:os"
 import type { EventsOwner } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
+import { ColabError } from "../domain/errors.js"
 import type { Deps } from "./index.js"
 import type { ResolvedAccount } from "../options.js"
 import { accessNextStep } from "./auth/host.js"
+
+const EMAIL_LABEL = /^[^\s@/?#\\]+@[^\s@/?#\\]+\.[^\s@/?#\\]+$/u
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u
 
 /** The plugin's synthetic owner id for an account Google does not name. */
 export const syntheticOwnerId = (alias: string) => `colab:account:${alias}`
 
 const cutLabel = (text: string) => (text.length <= 200 ? text : `${text.slice(0, 199)}…`)
+
+/** Validate and normalise a verified email address into a `mailto:` owner identity. */
+export function mailtoOwner(raw: string | undefined): EventsOwner | undefined {
+  const email = raw?.trim().toLowerCase()
+  if (email === undefined || email === "" || email.length > 200 || CONTROL_CHAR.test(email) || LONE_SURROGATE.test(email) || !EMAIL_LABEL.test(email)) {
+    return undefined
+  }
+  const at = email.indexOf("@")
+  const domain = email.slice(at + 1)
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) {
+    return undefined
+  }
+  return { id: `mailto:${email}`, label: cutLabel(email) }
+}
+
+/** Short SHA-256 digest binding an events cursor to the owner that produced it. */
+export function ownerHash(ownerId: string): string {
+  return createHash("sha256").update(ownerId).digest("hex").slice(0, 16)
+}
+
+/** True when a cursor owner-hash field has the expected 16 lowercase hex digit shape. */
+export function isOwnerHash(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{16}$/u.test(value)
+}
+
+/**
+ * Verify that a resumed cursor belongs to the current owner of `account`.
+ * A mismatched digest is always refused. A verified `mailto:` owner also refuses cursors missing `o`.
+ */
+export function assertCursorOwner(cursorHash: string | undefined, owner: EventsOwner, account: string): void {
+  const expected = ownerHash(owner.id)
+  if (cursorHash !== undefined) {
+    if (cursorHash !== expected) {
+      throw new RegisterError(
+        refusal(
+          "CURSOR_INVALID",
+          `The cursor belongs to a different account owner for ${account}`,
+          "Call events_list again without a cursor, with since, to start over.",
+        ),
+      )
+    }
+    return
+  }
+  if (owner.id.startsWith("mailto:")) {
+    throw new RegisterError(
+      refusal(
+        "CURSOR_INVALID",
+        `The cursor is not bound to the current owner of ${account}`,
+        "Call events_list again without a cursor, with since, to start over.",
+      ),
+    )
+  }
+}
 
 const slug = (text: string, max: number) =>
   text
@@ -60,7 +119,49 @@ export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAcc
     return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (an access token from the environment; Google is not asked whose it is)`) }
   }
   const identity = await deps.auth.identity(alias, signal).catch(() => undefined)
-  if (identity && identity.verified && identity.email.includes("@")) return { id: `mailto:${identity.email}`, label: cutLabel(identity.email) }
+  if (identity && identity.verified) {
+    const verified = mailtoOwner(identity.email)
+    if (verified !== undefined) return verified
+  }
   const why = account.mode === "adc" ? "application default credentials that name no email" : "Google named no verified email at sign-in"
   return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (${why})`) }
+}
+
+/** Resolve only a verified `mailto:` owner id for binding plans; returns `undefined` when unavailable. */
+export async function currentMailtoOwnerId(auth: Pick<Deps["auth"], "identity">, account: string, signal: AbortSignal): Promise<string | undefined> {
+  try {
+    const identity = await auth.identity(account, signal)
+    if (!identity || !identity.verified) return undefined
+    return mailtoOwner(identity.email)?.id
+  } catch (error) {
+    if (ColabError.is(error) && error.code === "CANCELLED") throw error
+    return undefined
+  }
+}
+
+/** Fail closed with `ACCOUNT_MISMATCH` if a plan recorded a `mailto:` owner and the currently signed-in owner differs. */
+export async function assertPlanOwner(
+  auth: Pick<Deps["auth"], "identity">,
+  account: string,
+  plannedOwnerId: string | undefined,
+  signal: AbortSignal,
+): Promise<void> {
+  if (plannedOwnerId === undefined) return
+  let current: string | undefined
+  try {
+    const identity = await auth.identity(account, signal)
+    current = identity && identity.verified ? mailtoOwner(identity.email)?.id : undefined
+  } catch (error) {
+    if (ColabError.is(error) && (error.code === "CANCELLED" || error.code === "AUTH_REQUIRED")) throw error
+    current = undefined
+  }
+  if (current !== plannedOwnerId) {
+    throw new RegisterError(
+      refusal(
+        "ACCOUNT_MISMATCH",
+        `The signed-in owner of account "${account}" changed since this plan was made`,
+        "Plan the action again for the currently signed-in account.",
+      ),
+    )
+  }
 }

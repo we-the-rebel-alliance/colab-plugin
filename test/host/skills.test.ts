@@ -47,9 +47,51 @@ describe("the real host skill registration", () => {
     expect(ids.length).toBeGreaterThan(0)
 
     const project = mkdtempSync(join(tmpdir(), "colab-skill-project-"))
+    const tokenEnv = "COLAB_SKILL_TEST_TOKEN"
+    const previousToken = process.env[tokenEnv]
     try {
-      const host = (await OpenCode.create({
+      delete process.env[tokenEnv]
+      const quietHost = (await OpenCode.create({
         plugins: [definition!],
+        config: { directory: project },
+        app: { name: "opencode", version: "2.6.7" },
+        log: { level: "error", emit: () => undefined },
+      })) as unknown as Host
+      try {
+        const session = await quietHost.sessions.create({ location: { directory: project }, agent: "build", permissions: [] })
+        await quietHost.sessions.prompt({ sessionID: session.id, text: "check quiet skills", delivery: "queue" }).catch(() => undefined)
+        await waitForActivation({
+          isActive: async () => {
+            const list = await quietHost.plugin.list({ location: { directory: project } }).catch(() => undefined)
+            return list?.data.some((item) => item.id === definition!.id) ?? false
+          },
+          timeoutMs: 20_000,
+        })
+        const quietSkills = await quietHost.skill.list({ location: { directory: project } })
+        for (const id of ids) {
+          expect(quietSkills.data.find((candidate) => candidate.id === id), `skill ${id} should stay quiet without a connected account`).toBeUndefined()
+        }
+      } finally {
+        await quietHost.close()
+      }
+
+      process.env[tokenEnv] = "synthetic-skill-token"
+      const connectedDefinition: Plugin.Plugin = {
+        ...definition!,
+        setup: (ctx: unknown) => {
+          const proxy = new Proxy(ctx as Record<string, unknown>, {
+            get(target, property) {
+              if (property === "options") {
+                return { accounts: { work: { mode: "token", tokenEnv } } }
+              }
+              return Reflect.get(target, property)
+            },
+          })
+          return definition!.setup(proxy as never)
+        },
+      }
+      const host = (await OpenCode.create({
+        plugins: [connectedDefinition],
         config: { directory: project },
         app: { name: "opencode", version: "2.6.7" },
         log: { level: "error", emit: () => undefined },
@@ -88,6 +130,8 @@ describe("the real host skill registration", () => {
         await host.close()
       }
     } finally {
+      if (previousToken === undefined) delete process.env[tokenEnv]
+      else process.env[tokenEnv] = previousToken
       rmSync(project, { recursive: true, force: true })
     }
   }, 60_000)

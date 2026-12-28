@@ -10,6 +10,7 @@ import { decodeBoundCursor, encodeBoundCursor, type CursorBinding } from "@we-th
 import { eventsListResult, makeEvent, oldestFirst, screenEvents, type EventsGap, type EventsListRequest, type EventsListResult, type EventsOwner, type RefusedEvent, type SourceEvent } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { isFinal } from "../provider/ledger/store.js"
+import { assertCursorOwner, isOwnerHash, ownerHash } from "../provider/owner.js"
 import type { Clock, Ledger, LedgerEvent, RunRecord, RuntimeRecord } from "../provider/ports.js"
 
 /** The plugin's package name: every page names it. */
@@ -30,6 +31,8 @@ export interface RunsCursor {
   /** The `since` floor the read started with; every later page keeps it. (`s` is reserved by the cursor codec.) */
   readonly w: string
   readonly t: string
+  /** Short SHA-256 digest of the owner id that produced this cursor. */
+  readonly o?: string
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
@@ -38,7 +41,13 @@ const isIso = (value: unknown): value is string => typeof value === "string" && 
 export const runsBinding = (account: string): CursorBinding => ({ plugin: "colab", source: RUNS, account })
 
 export function encodeRunsCursor(account: string, state: RunsCursor): string {
-  return encodeBoundCursor(runsBinding(account), { q: state.q, ...(state.h !== undefined ? { h: state.h } : {}), w: state.w, t: state.t })
+  return encodeBoundCursor(runsBinding(account), {
+    q: state.q,
+    ...(state.h !== undefined ? { h: state.h } : {}),
+    w: state.w,
+    t: state.t,
+    ...(state.o !== undefined ? { o: state.o } : {}),
+  })
 }
 
 export function decodeRunsCursor(account: string, cursor: string): RunsCursor {
@@ -48,11 +57,12 @@ export function decodeRunsCursor(account: string, cursor: string): RunsCursor {
   const h = state?.["h"]
   const w = state?.["w"]
   const t = state?.["t"]
-  const keys = state ? Object.keys(state).filter((key) => key !== "q" && key !== "h" && key !== "w" && key !== "t") : []
-  if (!state || typeof q !== "number" || !Number.isSafeInteger(q) || q < 0 || !isIso(w) || !isIso(t) || (h !== undefined && !isIso(h)) || keys.length > 0) {
+  const o = state?.["o"]
+  const keys = state ? Object.keys(state).filter((key) => key !== "q" && key !== "h" && key !== "w" && key !== "t" && key !== "o") : []
+  if (!state || typeof q !== "number" || !Number.isSafeInteger(q) || q < 0 || !isIso(w) || !isIso(t) || (h !== undefined && !isIso(h)) || (o !== undefined && !isOwnerHash(o)) || keys.length > 0) {
     throw new RegisterError(refusal("CURSOR_INVALID", `The cursor is ${decoded.ok ? "not one colab.runs issued" : decoded.reason} for the account ${account}`, "Call events_list again without a cursor, with since, to start over."))
   }
-  return { q, ...(h !== undefined ? { h } : {}), w, t }
+  return { q, ...(h !== undefined ? { h } : {}), w, t, ...(o !== undefined ? { o } : {}) }
 }
 
 export interface RunsDeps {
@@ -158,6 +168,7 @@ const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 /** One page of `colab.runs` for `account`, whose owner the caller resolved. */
 export async function listRuns(deps: RunsDeps, account: string, owner: EventsOwner, request: EventsListRequest): Promise<EventsListResult> {
   const from = request.cursor === undefined ? undefined : decodeRunsCursor(account, request.cursor)
+  if (from !== undefined) assertCursorOwner(from.o, owner, account)
   const now = deps.clock.now().getTime()
 
   let log = await deps.ledger.eventsSince(0, Number.MAX_SAFE_INTEGER)
@@ -241,7 +252,7 @@ export async function listRuns(deps: RunsDeps, account: string, owner: EventsOwn
     t = entry.at > t ? entry.at : t
   }
 
-  const cursor = encodeRunsCursor(account, { q, ...(h !== undefined ? { h } : {}), w, t })
+  const cursor = encodeRunsCursor(account, { q, ...(h !== undefined ? { h } : {}), w, t, o: ownerHash(owner.id) })
   return eventsListResult({ source: RUNS, account, owner }, oldestFirst(events), cursor, more, {
     ...(refused.length > 0 ? { refused } : {}),
     ...(gap ? { gap } : {}),
