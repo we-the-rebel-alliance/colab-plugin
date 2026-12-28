@@ -80,7 +80,8 @@ in Code Mode and over RPC under the id `colab`.
 ## The sources
 
 - **`colab.runs`** is a personal, `work`-category events source over the plugin's own ledger: one event per finished
-  consumer run or Enterprise job, with the backend, state, error code and accelerator as labels. It needs no sign-in.
+  consumer run or Enterprise job, with the backend, state, error code and accelerator as labels. It requires a signed-in
+  account and reports that account's owner, matching `status` and `colab.runtimes`.
   The cursor is bound to the account, and the source nudges the bus after a write.
 - **`colab.runtimes`** is a personal, `work`-category snapshot table of the account's Colab or Enterprise runtimes: spec,
   state, whether the plugin created it, taint, unverified price when the bundled table knows it, and idle shutdown. It declares the

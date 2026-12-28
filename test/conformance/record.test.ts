@@ -327,8 +327,10 @@ describe("conformance recording", () => {
     const snapshot = await handlers.runtimes_read!.run({ source: "runtimes" }, call("work", emitted))
     const status = (await handlers.status!.run({}, call("default", emitted))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
     expect((probeRuntimes.owner as { id: string }).id).toBe(FIXTURE_OWNER.id)
-    expect(status.accounts.find((account) => account.alias === "work")?.owner?.id).toBe(FIXTURE_OWNER.id)
-    expect(status.accounts.find((account) => account.alias === "personal")?.owner?.id).toBe(PERSONAL_OWNER.id)
+    expect(probeRuntimes.owner).toEqual(workPage.owner)
+    expect(probeRuns.owner).toEqual(workPage.owner)
+    expect(status.accounts.find((account) => account.alias === "work")?.owner).toEqual(workPage.owner)
+    expect(status.accounts.find((account) => account.alias === "personal")?.owner).toEqual(personalPage.owner)
 
     // `cleanup` is a commit now, so the recorder drives its preview and then its commit.
     const cleanupPlan = (await handlers.plan_cleanup!.run({}, call("work", emitted))) as Record<string, unknown>

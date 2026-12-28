@@ -113,8 +113,9 @@ function notSignedIn(account: ResolvedAccount): RegisterError {
   )
 }
 
-/** The Google owner of `account`, or NEEDS_SIGN_IN when it has no credential (matching `status`). */
+/** The Google owner of `account`, or NEEDS_SIGN_IN when it has no credential. */
 export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAccount, signal: AbortSignal): Promise<EventsOwner> {
+  if (signal.aborted) throw new ColabError("CANCELLED")
   const alias = account.alias
   if (account.mode === "interactive") {
     const scopes = await deps.auth.scopes(alias)
@@ -139,11 +140,11 @@ export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAcc
     const verified = mailtoOwner(identity.email)
     if (verified !== undefined) return verified
   }
-  if (account.mode === "adc") throw notSignedIn(account)
-  return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (Google named no verified email at sign-in)`) }
+  const why = account.mode === "adc" ? "application default credentials that name no email" : "Google named no verified email at sign-in"
+  return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (${why})`) }
 }
 
-function isAbortError(error: unknown): boolean {
+export function isAbortError(error: unknown): boolean {
   return (ColabError.is(error) && error.code === "CANCELLED") || (error instanceof Error && error.name === "AbortError")
 }
 

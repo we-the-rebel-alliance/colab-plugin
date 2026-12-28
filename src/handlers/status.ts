@@ -3,12 +3,14 @@
  * state and the agents the generated access rules miss. No content, no token, no provider request.
  */
 import { accountStatuses, NO_ACCOUNTS, redactReason, STATUS_SCHEMA, statusAnswer, type AccountSignal, type AccountStatus, type AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
+import { RegisterError, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { DISPLAY_NAME } from "../constants.js"
+import { ColabError } from "../domain/errors.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
+import type { Identity } from "../provider/ports.js"
 import { accessNextStep } from "../provider/auth/host.js"
-import { googleOwner, localOwner, mailtoOwner, tokenOwner } from "../provider/owner.js"
+import { googleOwner, isAbortError, localOwner, mailtoOwner } from "../provider/owner.js"
 import type { ResolvedAccount } from "../options.js"
 
 const EMPTY = { type: "object", properties: {}, additionalProperties: false }
@@ -16,23 +18,25 @@ const EMPTY = { type: "object", properties: {}, additionalProperties: false }
 /** One alias's state, without a Google call: the host's credential store, ADC metadata or an environment variable. */
 export async function accountSignal(deps: Deps, account: ResolvedAccount): Promise<AccountSignal> {
   try {
-    if (account.mode === "interactive") {
-      const scopes = await deps.auth.scopes(account.alias)
-      if (scopes.length === 0) return { state: "needs_sign_in" }
+    if (account.mode === "interactive" || account.mode === "token") {
       return { state: "ready", owner: await googleOwner(deps, account, new AbortController().signal) }
     }
-    if (account.mode === "token") {
-      const value = account.tokenEnv ? process.env[account.tokenEnv] : undefined
-      if (!value || value.trim() === "") return { state: "needs_sign_in" }
-      return { state: "ready", owner: tokenOwner(account.alias) }
+    let identity: Identity | undefined
+    try {
+      identity = await deps.auth.identity(account.alias, new AbortController().signal)
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      if (ColabError.is(error) && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" }
+      identity = undefined
     }
-    const identity = await deps.auth.identity(account.alias, new AbortController().signal).catch(() => undefined)
     if (identity && identity.verified) {
       const verified = mailtoOwner(identity.email)
       if (verified !== undefined) return { state: "ready", owner: verified }
     }
     return { state: "needs_sign_in" }
   } catch (error) {
+    if (error instanceof RegisterError && error.refusal.code === "NEEDS_SIGN_IN") return { state: "needs_sign_in" }
+    if (ColabError.is(error) && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" }
     return { state: "error", reason: redactReason(error instanceof Error ? error.message : String(error)) }
   }
 }
