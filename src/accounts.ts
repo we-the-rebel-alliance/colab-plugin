@@ -328,7 +328,7 @@ export function dynamicAccountProfileProblems(
 function resolveDynamicProfile(
   alias: string,
   raw: unknown,
-  baseAccount: (Pick<ResolvedAccount, "access"> & { readonly scopes?: readonly string[] | undefined }) | undefined,
+  baseAccount: (Pick<ResolvedAccount, "access"> & { readonly scopes?: readonly string[] | undefined; readonly drive?: boolean | undefined }) | undefined,
   rawOptions: Readonly<Record<string, unknown>>,
 ): ResolvedAccount {
   const stripped: Record<string, unknown> = {}
@@ -362,7 +362,7 @@ function resolveDynamicProfile(
     backend: "colab",
     mode,
     access,
-    drive: true,
+    drive: baseAccount?.drive ?? false,
     runAsUser: false,
     ...(region !== undefined ? { region } : {}),
     ...(scopes !== undefined ? { scopes } : {}),

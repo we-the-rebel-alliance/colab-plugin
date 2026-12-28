@@ -438,7 +438,7 @@ describe("connectorToken broker lifecycle for colab", () => {
       [DYNAMIC_ACCOUNTS_STORAGE_KEY]: [...storedInvalidPolicy, storedValid],
     })
     const ctx = makeCtx(storage)
-    const rawOptions = { accounts: { reader: { access: "read" } } }
+    const rawOptions = { accounts: { reader: { access: "read", drive: false } } }
     const options = loadOptions(rawOptions, {})
     const problems: string[] = []
     const accounts = await registerColabAccounts(ctx as never, {
@@ -474,11 +474,12 @@ describe("connectorToken broker lifecycle for colab", () => {
       await expect(accounts.add({ alias: "extrascope", profile: { scopes: ["drive.readonly"] } })).rejects.toMatchObject({
         code: "INPUT_INVALID",
       })
-      // Omitting access when adding an account must inherit the first account's read-only access.
+      // Omitting access/drive when adding an account must inherit the first account's read-only access and drive: false.
       const readerAdded = await accounts.add({ alias: "reader2", profile: {} })
       expect(readerAdded.alias).toBe("reader2")
       const resolvedReader = accounts.resolvedProfiles().find((entry) => entry.alias === "reader2")
       expect(resolvedReader?.access).toBe("read")
+      expect(resolvedReader?.drive).toBe(false)
     } finally {
       await accounts.detach()
     }
