@@ -11,6 +11,7 @@ import {
   BROKER_RATE_LIMITED_NEXT,
   brokerScopesFor,
   COLAB_CONNECTOR_KIND,
+  createBrokerCredentialCache,
   hasHostBroker,
   isBrokerConnectorUnconfigured,
   isBrokerRateLimited,
@@ -529,6 +530,86 @@ describe("connectorToken broker lifecycle for colab", () => {
       expect(persisted.map((entry) => entry.alias)).toEqual([...schemaRejectedKeys, "good"])
     } finally {
       await schemaAccounts.detach()
+    }
+  })
+
+  test("8. abort maps to CANCELLED, broker edge cases fail closed, and omitted access defaults to read", async () => {
+    expect(isBrokerConnectorUnconfigured("PERMISSION_DENIED", "bridge status: 404")).toBe(true)
+    expect(isBrokerConnectorUnconfigured("PERMISSION_DENIED", "access denied")).toBe(false)
+    expect(isBrokerRateLimited("UNAVAILABLE", "bridge status=429")).toBe(true)
+    expect(brokerScopesFor({ backend: "colab", access: "read", drive: false }, [SCOPES.colaboratory])).toEqual([
+      "openid",
+      "https://www.googleapis.com/auth/userinfo.email",
+      SCOPES.colaboratoryReadonly,
+    ])
+
+    const store = globalThis as unknown as Record<symbol, unknown>
+    const key = Symbol.for("opencode.plugin.connectorToken")
+    const prev = store[key]
+    try {
+      const ac = new AbortController()
+      store[key] = async () => {
+        ac.abort()
+        return { ok: false, status: 401, message: "aborted" }
+      }
+      const cache = createBrokerCredentialCache({ env: {} })
+      await expect(cache("default", { backend: "colab", access: "read", drive: false }, ac.signal)).rejects.toMatchObject({
+        code: "CANCELLED",
+      })
+
+      store[key] = async () => ({ ok: true, accessToken: invented("omitted") })
+      const cred = await cache("omitted", { backend: "colab", access: "read", drive: false }, new AbortController().signal, {
+        sessionID: "ses_omitted",
+      })
+      expect(cred.grantedScopes).toEqual([])
+      expect(cred.scopesReported).toBe(false)
+    } finally {
+      if (prev === undefined) delete store[key]
+      else store[key] = prev
+    }
+
+    const writeRaw = { accounts: { writer: { access: "write", drive: true } } }
+    const writeAccounts = await registerColabAccounts(makeCtx(makeStorage()) as never, {
+      manifest,
+      rawOptions: writeRaw,
+      options: loadOptions(writeRaw, {}),
+      host: new FakeAuthHost(),
+      problems: [],
+    })
+    try {
+      await writeAccounts.add({ alias: "omitted", profile: {} })
+      const omitted = writeAccounts.resolvedProfiles().find((entry) => entry.alias === "omitted")
+      expect(omitted?.access).toBe("read")
+      expect(omitted?.drive).toBe(false)
+      await expect(writeAccounts.add({ alias: "undefkey", profile: { tokenEnv: undefined } })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+      const nonEnum: Record<string, unknown> = {}
+      Object.defineProperty(nonEnum, "tokenEnv", { value: "SECRET", enumerable: false })
+      await expect(writeAccounts.add({ alias: "nonenum", profile: nonEnum })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+    } finally {
+      await writeAccounts.detach()
+    }
+
+    const emptyRaw = { accounts: {} }
+    const emptyAccounts = await registerColabAccounts(makeCtx(makeStorage()) as never, {
+      manifest,
+      rawOptions: emptyRaw,
+      options: loadOptions(emptyRaw, {}),
+      host: new FakeAuthHost(),
+      problems: [],
+    })
+    try {
+      await expect(emptyAccounts.add({ alias: "escalate", profile: { access: "write" } })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+      await expect(emptyAccounts.add({ alias: "scope", profile: { scopes: ["drive.file"] } })).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      })
+    } finally {
+      await emptyAccounts.detach()
     }
   })
 })

@@ -104,7 +104,7 @@ export function shouldAutoBroker(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
   if (!hasHostBroker(undefined, env)) return false
-  if (typeof rawOptions.oauthClient === "string" && rawOptions.oauthClient.trim() !== "") return false
+  if (Object.hasOwn(rawOptions, "oauthClient") && typeof rawOptions.oauthClient === "string" && rawOptions.oauthClient.trim() !== "") return false
   if (rawAccount !== undefined) {
     if (Object.hasOwn(rawAccount, "mode") && rawAccount.mode !== undefined) return false
     if (Object.hasOwn(rawAccount, "oauthClient") && rawAccount.oauthClient !== undefined) return false

@@ -28,7 +28,7 @@ export const REFRESH_MARGIN_MS = 30_000
 const MAX_CACHED_KEYS = 512
 
 const BROKER_RATE_LIMIT_PATTERNS = [
-  /\b(?:answered|status|http)\s*429\b/iu,
+  /\b(?:answered|status|http)\s*[:=]?\s*429\b/iu,
   /\brate\s*[- ]?limit(?:ed|\s+reached|\s+exceeded)\b/iu,
   /\bhourly host token ceiling\s+(?:reached|exceeded)\b/iu,
 ] as const
@@ -45,7 +45,7 @@ const BROKER_UNCONFIGURED_PATTERNS = [
   /\bclient_not_configured\b/iu,
 ] as const
 
-const BROKER_404_PATTERN = /\b(?:answered|status|http)\s*404\b/iu
+const BROKER_404_PATTERN = /\b(?:answered|status|http)\s*[:=]?\s*404\b/iu
 
 /** True when a connector-token broker failure represents a rate limit or HTTP 429 response. */
 export function isBrokerRateLimited(code: string, what: string): boolean {
@@ -118,11 +118,13 @@ export function brokerScopesFor(
     )
   }
   const level =
-    requestedScopes.length === 0
-      ? account.access
-      : requestedScopes.includes(SCOPES.colaboratory)
-        ? "write"
-        : "read"
+    account.access === "read"
+      ? "read"
+      : requestedScopes.length === 0
+        ? account.access
+        : requestedScopes.includes(SCOPES.colaboratory)
+          ? "write"
+          : "read"
   return accountScopes(
     {
       backend: "colab",
@@ -176,6 +178,9 @@ async function resolveBrokerCredential(
   })
 
   if (!result.ok) {
+    if (signal?.aborted) {
+      throw new ColabError("CANCELLED", result.what || "The request was cancelled.", { next: result.next || "Retry when ready." })
+    }
     if (isBrokerRateLimited(result.code, result.what)) {
       const what =
         result.what.replace(/[.\s]+$/u, "").trim() ||
@@ -200,9 +205,6 @@ async function resolveBrokerCredential(
     }
     if (result.code === "INPUT_INVALID") {
       throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
-    }
-    if (signal?.aborted) {
-      throw new ColabError("CANCELLED", result.what || "The request was cancelled.", { next: result.next || "Retry when ready." })
     }
     throw new ColabError("UNAVAILABLE", result.what, { next: result.next })
   }
@@ -258,6 +260,7 @@ export function createBrokerCredentialCache(options: {
       for (const oldest of invalidated) {
         if (!inFlight.has(oldest)) {
           invalidated.delete(oldest)
+          cleanupMeta(oldest)
           if (invalidated.size <= MAX_CACHED_KEYS) break
         }
       }

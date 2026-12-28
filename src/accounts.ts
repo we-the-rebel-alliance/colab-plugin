@@ -260,21 +260,22 @@ function resolveDynamicProfile(
   baseAccount: (Pick<ResolvedAccount, "access"> & { readonly scopes?: readonly string[] | undefined; readonly drive?: boolean | undefined }) | undefined,
   rawOptions: Readonly<Record<string, unknown>>,
 ): ResolvedAccount {
+  if (raw !== undefined && !isPlainObject(raw)) {
+    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" must be an object.`, {
+      next: "Pass a valid Colab account profile object or omit profile.",
+    })
+  }
+  const policyProblems = raw === undefined ? [] : dynamicAccountProfileProblems(raw, baseAccount)
+  if (policyProblems.length > 0) {
+    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" is invalid: ${policyProblems[0]}.`, {
+      next: "Pass only allowed dynamic account profile fields with access within the first account ceiling.",
+    })
+  }
   const stripped: Record<string, unknown> = {}
   if (isPlainObject(raw)) {
     for (const [key, value] of Object.entries(raw)) {
       if (value !== undefined) Object.defineProperty(stripped, key, { value, enumerable: true, writable: true, configurable: true })
     }
-  } else if (raw !== undefined) {
-    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" must be an object.`, {
-      next: "Pass a valid Colab account profile object or omit profile.",
-    })
-  }
-  const policyProblems = dynamicAccountProfileProblems(stripped, baseAccount)
-  if (policyProblems.length > 0) {
-    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" is invalid: ${policyProblems[0]}.`, {
-      next: "Pass only allowed dynamic account profile fields with access within the first account ceiling.",
-    })
   }
   const explicitMode = stripped.mode as "interactive" | "broker" | undefined
   const mode = explicitMode ?? (shouldAutoBroker(stripped, rawOptions) ? "broker" : "interactive")
