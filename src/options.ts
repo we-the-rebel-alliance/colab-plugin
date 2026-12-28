@@ -5,6 +5,7 @@ import * as z from "zod"
 import { ACCESS_VALUES } from "./constants.js"
 import { ColabError } from "./domain/errors.js"
 import { positiveUsdMicros, usdMicros } from "./provider/cost/micros.js"
+import { hasHostBroker } from "./provider/auth/broker-detect.js"
 import type { AccountConfig } from "./provider/ports.js"
 
 /** A positive USD amount that converts exactly to whole safe integer microdollars. */
@@ -27,7 +28,7 @@ const Bytes = z.union([
 export const AccountSchema = z
   .strictObject({
     backend: z.enum(["colab", "enterprise"]).default("colab"),
-    mode: z.enum(["interactive", "adc", "token"]).default("interactive"),
+    mode: z.enum(["interactive", "adc", "token", "broker"]).default("interactive"),
     access: z.enum(["read", "write"]).optional(),
     drive: z.boolean().optional(),
     project: z.string().min(1).optional(),
@@ -87,8 +88,34 @@ export type ResolvedAccount = AccountConfig & { readonly oauthClient?: string; r
 
 const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/colab-plugin", "options": { "access": "ask-changes" } }]`
 
-/** The defaults, with no options at all: one `default` account, backend colab, interactive (design §4). */
-export function loadOptions(raw: unknown): Options {
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+/**
+ * True when an unconfigured consumer account should automatically operate in `broker` mode
+ * because a host connector-token source is present.
+ */
+export function shouldAutoBroker(
+  rawAccount: Readonly<Record<string, unknown>> | undefined,
+  rawOptions: Readonly<Record<string, unknown>>,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (!hasHostBroker(undefined, env)) return false
+  if (typeof rawOptions.oauthClient === "string" && rawOptions.oauthClient.trim() !== "") return false
+  if (rawAccount !== undefined) {
+    if (Object.hasOwn(rawAccount, "mode") && rawAccount.mode !== undefined) return false
+    if (Object.hasOwn(rawAccount, "oauthClient") && rawAccount.oauthClient !== undefined) return false
+    if (Object.hasOwn(rawAccount, "tokenEnv") && rawAccount.tokenEnv !== undefined) return false
+    if (rawAccount.backend !== undefined && rawAccount.backend !== "colab") return false
+  }
+  return true
+}
+
+/** The defaults, with no options at all: one `default` account, backend colab, interactive (or broker under a host). */
+export function loadOptions(raw: unknown, env: Readonly<Record<string, string | undefined>> = process.env): Options {
   const result = OptionsSchema.safeParse(raw ?? {})
   if (!result.success) {
     const issue = result.error.issues[0]
@@ -102,27 +129,36 @@ export function loadOptions(raw: unknown): Options {
   if (rest.maxJobUsd > rest.maxJobUsdCeiling) {
     throw new ColabError("OPTIONS_INVALID", `Invalid plugin option "maxJobUsd": it is over maxJobUsdCeiling (${rest.maxJobUsdCeiling}).`, { next: "Lower maxJobUsd or raise maxJobUsdCeiling." })
   }
+  const rawRecord = isPlainRecord(raw) ? raw : {}
+  const rawAccounts = isPlainRecord(rawRecord.accounts) ? rawRecord.accounts : undefined
   const entries = Object.entries(accounts ?? { default: AccountSchema.parse({}) })
   return {
     ...rest,
-    accounts: entries.map(([alias, account]) => ({
-      alias,
-      backend: account.backend,
-      mode: account.mode,
-      // `write` for `default`, `read` otherwise (design §4).
-      access: account.access ?? (alias === "default" ? "write" : "read"),
-      drive: account.drive ?? account.backend === "colab",
-      runAsUser: account.runAsUser,
-      ...(account.project !== undefined ? { project: account.project } : {}),
-      ...(account.region !== undefined ? { region: account.region } : {}),
-      ...(account.outputBucket !== undefined ? { outputBucket: account.outputBucket } : {}),
-      ...(account.serviceAccount !== undefined ? { serviceAccount: account.serviceAccount } : {}),
-      ...(account.tokenEnv !== undefined ? { tokenEnv: account.tokenEnv } : {}),
-      ...(account.impersonate !== undefined ? { impersonate: account.impersonate } : {}),
-      ...(account.oauthClient !== undefined ? { oauthClient: account.oauthClient } : {}),
-      ...(account.scopes !== undefined ? { scopes: account.scopes } : {}),
-      ...(account.budget !== undefined ? { budget: account.budget } : {}),
-    })),
+    accounts: entries.map(([alias, account]) => {
+      const rawAccount =
+        rawAccounts !== undefined && Object.hasOwn(rawAccounts, alias) && isPlainRecord(rawAccounts[alias])
+          ? rawAccounts[alias]
+          : undefined
+      const mode = shouldAutoBroker(rawAccount, rawRecord, env) ? "broker" : account.mode
+      return {
+        alias,
+        backend: account.backend,
+        mode,
+        // `write` for `default`, `read` otherwise (design §4).
+        access: account.access ?? (alias === "default" ? "write" : "read"),
+        drive: account.drive ?? account.backend === "colab",
+        runAsUser: account.runAsUser,
+        ...(account.project !== undefined ? { project: account.project } : {}),
+        ...(account.region !== undefined ? { region: account.region } : {}),
+        ...(account.outputBucket !== undefined ? { outputBucket: account.outputBucket } : {}),
+        ...(account.serviceAccount !== undefined ? { serviceAccount: account.serviceAccount } : {}),
+        ...(account.tokenEnv !== undefined ? { tokenEnv: account.tokenEnv } : {}),
+        ...(account.impersonate !== undefined ? { impersonate: account.impersonate } : {}),
+        ...(account.oauthClient !== undefined ? { oauthClient: account.oauthClient } : {}),
+        ...(account.scopes !== undefined ? { scopes: account.scopes } : {}),
+        ...(account.budget !== undefined ? { budget: account.budget } : {}),
+      }
+    }),
   }
 }
 

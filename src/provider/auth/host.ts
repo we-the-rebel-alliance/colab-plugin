@@ -93,10 +93,20 @@ export const signInNextStep = (alias: string): string =>
 /** ADC's next step: it has no sign-in in OpenCode. */
 export const ADC_NEXT_STEP = "Refresh the credentials with gcloud auth application-default login, or set GOOGLE_APPLICATION_CREDENTIALS to a current service account key."
 
-/** What renews one account's access: the sign-in, ADC, or the variable that holds its token. */
+/** Message shown when the host connector-token broker has no Google Colab connector configured yet. */
+export const BROKER_NOT_CONFIGURED_MESSAGE = "Your administrator has not set up Google Colab yet"
+
+/** Next step shown when a broker-mode account is disconnected in the host connector settings. */
+export const BROKER_DISCONNECTED_NEXT = "Authorise Google Colab in your workspace connector settings and try again."
+
+/** Next step shown when the host connector-token broker rate limit is reached. */
+export const BROKER_RATE_LIMITED_NEXT = "Rate limit reached; wait for the limit window to reset and retry."
+
+/** What renews one account's access: the sign-in, the connector broker, ADC, or the variable that holds its token. */
 export const accessNextStep = (account: Pick<ResolvedAccount, "alias" | "mode" | "tokenEnv">): string => {
   if (account.mode === "adc") return ADC_NEXT_STEP
   if (account.mode === "token") return `Set ${account.tokenEnv ?? `the variable that accounts.${account.alias}.tokenEnv names`} to a current access token.`
+  if (account.mode === "broker") return BROKER_DISCONNECTED_NEXT
   return signInNextStep(account.alias)
 }
 

@@ -19,7 +19,7 @@ import type { ErrorCode, WarningCode } from "../domain/errors.js"
 export interface AccountConfig {
   readonly alias: string
   readonly backend: Backend
-  readonly mode: "interactive" | "adc" | "token"
+  readonly mode: "interactive" | "adc" | "token" | "broker"
   readonly access: "read" | "write"
   readonly drive: boolean
   readonly project?: string
@@ -37,15 +37,20 @@ export interface Identity {
   readonly verified: boolean
 }
 
+export interface AuthTokenOptions {
+  readonly sessionID?: string
+  readonly forceRefresh?: boolean
+}
+
 /**
  * Credentials for one account. `token` decides AUTH_SCOPE_MISSING locally (as gws): it never calls Google with a token
  * that lacks a scope. An `invalid_grant` with a reauth reason is AUTH_REQUIRED with reason `session-control`.
  */
 export interface Auth {
-  token(account: string, scopes: readonly string[], signal: AbortSignal): Promise<string>
-  identity(account: string, signal: AbortSignal): Promise<Identity | undefined>
+  token(account: string, scopes: readonly string[], signal: AbortSignal, options?: AuthTokenOptions): Promise<string>
+  identity(account: string, signal: AbortSignal, options?: AuthTokenOptions): Promise<Identity | undefined>
   /** The scopes the stored grant holds, without a network call; empty when not signed in. */
-  scopes(account: string): Promise<readonly string[]>
+  scopes(account: string, options?: AuthTokenOptions): Promise<readonly string[]>
   /** Evict in-memory cached credentials for one alias when its sign-in is revoked or disconnected. */
   revoke?(account: string): void
 }

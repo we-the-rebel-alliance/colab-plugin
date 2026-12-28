@@ -135,7 +135,8 @@
                 "enum": [
                   "interactive",
                   "adc",
-                  "token"
+                  "token",
+                  "broker"
                 ]
               },
               "access": {

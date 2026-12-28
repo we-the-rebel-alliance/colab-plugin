@@ -26,9 +26,10 @@ import {
 import { PLUGIN_NAME } from "./constants.js"
 import { ColabError } from "./domain/errors.js"
 import type { Manifest } from "./manifest.js"
-import { AccountSchema, loadOptions, type Options, type ResolvedAccount } from "./options.js"
+import { loadOptions, shouldAutoBroker, type Options, type ResolvedAccount } from "./options.js"
 import { attachAuthHost, authMethodsFor, integrationNames } from "./provider/auth/index.js"
 import type { AuthHost, HostConnection, HostCredential } from "./provider/auth/host.js"
+import type { Auth } from "./provider/ports.js"
 import { notebookMcpServer } from "./provider/notebook-mcp.js"
 
 /** The profile's fields, each optional so `{}` is a valid profile. */
@@ -37,7 +38,7 @@ export const PROFILE_SCHEMA = {
   description: "One profile per account alias; every field is optional.",
   properties: {
     backend: { type: "string", enum: ["colab", "enterprise"], default: "colab", description: "colab for a consumer runtime, enterprise for Colab Enterprise jobs and schedules." },
-    mode: { type: "string", enum: ["interactive", "adc", "token"], default: "interactive", description: "interactive signs in with Google; adc uses application default credentials; token reads an environment variable." },
+    mode: { type: "string", enum: ["interactive", "adc", "token", "broker"], default: "interactive", description: "interactive signs in with Google; broker obtains short-lived tokens from the host connector-token broker; adc uses application default credentials; token reads an environment variable." },
     access: { type: "string", enum: ["read", "write"], description: "read refuses every change on this account; write allows plans and commits." },
     drive: { type: "boolean", description: "Whether Drive notebooks are read and pushed on this account." },
     project: { type: "string", minLength: 1, description: "The Google Cloud project for an enterprise account." },
@@ -97,7 +98,7 @@ export interface AccountListEntry {
   readonly account: string
   readonly server: string
   readonly backend: "colab" | "enterprise"
-  readonly mode: "interactive" | "adc" | "token"
+  readonly mode: "interactive" | "adc" | "token" | "broker"
   readonly integrationID?: string
   readonly credentialID?: string
   readonly label?: string
@@ -145,7 +146,186 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-function resolveDynamicProfile(alias: string, raw: unknown): ResolvedAccount {
+/** Closed allowlist of top-level fields permitted on dynamically added account profiles. */
+export const DYNAMIC_ACCOUNT_PROFILE_FIELDS = [
+  "access",
+  "mode",
+  "method",
+  "auth",
+  "environment",
+  "region",
+  "accountId",
+  "clientId",
+  "attribution",
+  "features",
+  "scopes",
+  "oauth",
+] as const
+
+/** Closed allowlist of fields permitted inside `profile.oauth` on dynamically added account profiles. */
+export const DYNAMIC_OAUTH_FIELDS = ["clientId"] as const
+
+const ALLOWED_DYNAMIC_FIELDS: ReadonlySet<string> = new Set(DYNAMIC_ACCOUNT_PROFILE_FIELDS)
+const ALLOWED_DYNAMIC_OAUTH_FIELDS: ReadonlySet<string> = new Set(DYNAMIC_OAUTH_FIELDS)
+const ALLOWED_DYNAMIC_MODES: ReadonlySet<string> = new Set(["interactive", "broker"])
+const ALLOWED_DYNAMIC_ACCESS: ReadonlySet<string> = new Set(["read", "write"])
+const DYNAMIC_ENUM_FIELDS: ReadonlySet<string> = new Set(["method", "auth", "environment", "region"])
+const DYNAMIC_IDENTIFIER_FIELDS: ReadonlySet<string> = new Set(["accountId", "clientId"])
+const ACCESS_RANK: Readonly<Record<string, number>> = { read: 1, write: 2 }
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
+const ENV_TEMPLATE_RE = /\{env:|\$\{/i
+const IDENTIFIER_BAD_RE = /[/\\?#@\s]/
+const SCOPE_BAD_RE = /[/\\?#@\s]|^[a-z][a-z0-9+.-]*:\/\//i
+const MAX_IDENTIFIER_LEN = 256
+const MAX_SCOPE_LEN = 256
+const MAX_LIST_ITEMS = 64
+
+function dynamicIdentifierProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string identifier`
+  if (value.trim().length === 0) return `${where}: must not be empty`
+  if (value.length > MAX_IDENTIFIER_LEN) return `${where}: must be at most ${MAX_IDENTIFIER_LEN} characters`
+  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
+  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
+  if (URL_SCHEME_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
+    return `${where}: must be a plain identifier, not a URL, host, path or address`
+  }
+  return undefined
+}
+
+function dynamicEnumProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string`
+  if (value.trim().length === 0) return `${where}: must not be empty`
+  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
+  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
+  if (value.includes("://") || value.includes("/") || value.includes("\\")) {
+    return `${where}: must be a fixed option name, not a URL or path`
+  }
+  return undefined
+}
+
+function dynamicScopeProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string`
+  if (value.trim().length === 0) return `${where}: must not be empty`
+  if (value.length > MAX_SCOPE_LEN) return `${where}: must be at most ${MAX_SCOPE_LEN} characters`
+  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
+  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
+  if (SCOPE_BAD_RE.test(value)) return `${where}: must be a plain scope name, not a URL or path`
+  return undefined
+}
+
+/** Validate a dynamic account profile against the closed allowlist and the first account's access ceiling. */
+export function dynamicAccountProfileProblems(
+  profile: Readonly<Record<string, unknown>>,
+  baseAccount?: Pick<ResolvedAccount, "access">,
+  prefix = "profile",
+): string[] {
+  const problems: string[] = []
+  for (const key of Object.keys(profile)) {
+    if (!ALLOWED_DYNAMIC_FIELDS.has(key)) {
+      problems.push(`${prefix}.${key}: is not allowed on a dynamically added account`)
+      continue
+    }
+    const value = profile[key]
+    if (value === undefined) continue
+    if (key === "mode") {
+      if (typeof value !== "string" || !ALLOWED_DYNAMIC_MODES.has(value)) {
+        problems.push(`${prefix}.mode: must be "interactive" or "broker" on a dynamically added account`)
+      }
+      continue
+    }
+    if (key === "access") {
+      if (typeof value !== "string" || !ALLOWED_DYNAMIC_ACCESS.has(value)) {
+        problems.push(`${prefix}.access: must be "read" or "write"`)
+      }
+      continue
+    }
+    if (key === "oauth") {
+      if (!isPlainObject(value)) {
+        problems.push(`${prefix}.oauth: must be a plain object`)
+        continue
+      }
+      for (const oauthKey of Object.keys(value)) {
+        if (!ALLOWED_DYNAMIC_OAUTH_FIELDS.has(oauthKey)) {
+          problems.push(`${prefix}.oauth.${oauthKey}: is not allowed on a dynamically added account`)
+          continue
+        }
+        const oauthValue = value[oauthKey]
+        if (oauthValue !== undefined) {
+          const issue = dynamicIdentifierProblem(oauthValue, `${prefix}.oauth.${oauthKey}`)
+          if (issue !== undefined) problems.push(issue)
+        }
+      }
+      continue
+    }
+    if (key === "attribution") {
+      if (typeof value !== "boolean") problems.push(`${prefix}.attribution: must be a boolean`)
+      continue
+    }
+    if (DYNAMIC_IDENTIFIER_FIELDS.has(key)) {
+      const issue = dynamicIdentifierProblem(value, `${prefix}.${key}`)
+      if (issue !== undefined) problems.push(issue)
+      continue
+    }
+    if (DYNAMIC_ENUM_FIELDS.has(key)) {
+      const issue = dynamicEnumProblem(value, `${prefix}.${key}`)
+      if (issue !== undefined) problems.push(issue)
+      continue
+    }
+    if (key === "features") {
+      if (Array.isArray(value)) {
+        if (value.length > MAX_LIST_ITEMS) {
+          problems.push(`${prefix}.features: must contain at most ${MAX_LIST_ITEMS} items`)
+          continue
+        }
+        for (let i = 0; i < value.length; i += 1) {
+          const issue = dynamicIdentifierProblem(value[i], `${prefix}.features[${i}]`)
+          if (issue !== undefined) problems.push(issue)
+        }
+      } else if (isPlainObject(value)) {
+        for (const [featureKey, featureVal] of Object.entries(value)) {
+          if (typeof featureVal !== "boolean") {
+            problems.push(`${prefix}.features.${featureKey}: must be a boolean`)
+          }
+        }
+      } else {
+        problems.push(`${prefix}.features: must be an array of feature names or a map of booleans`)
+      }
+      continue
+    }
+    if (key === "scopes") {
+      if (!Array.isArray(value)) {
+        problems.push(`${prefix}.scopes: must be an array of scope names`)
+        continue
+      }
+      if (value.length > MAX_LIST_ITEMS) {
+        problems.push(`${prefix}.scopes: must contain at most ${MAX_LIST_ITEMS} items`)
+        continue
+      }
+      for (let i = 0; i < value.length; i += 1) {
+        const issue = dynamicScopeProblem(value[i], `${prefix}.scopes[${i}]`)
+        if (issue !== undefined) problems.push(issue)
+      }
+    }
+  }
+  const requestedAccess = profile.access
+  if (typeof requestedAccess === "string" && ALLOWED_DYNAMIC_ACCESS.has(requestedAccess) && baseAccount !== undefined) {
+    const requestedRank = ACCESS_RANK[requestedAccess]
+    const baseRank = ACCESS_RANK[baseAccount.access]
+    if (requestedRank !== undefined && baseRank !== undefined && requestedRank > baseRank) {
+      problems.push(`${prefix}.access: "${requestedAccess}" exceeds the rights of the first account ("${baseAccount.access}")`)
+    }
+  }
+  return problems
+}
+
+function resolveDynamicProfile(
+  alias: string,
+  raw: unknown,
+  baseAccount: Pick<ResolvedAccount, "access"> | undefined,
+  rawOptions: Readonly<Record<string, unknown>>,
+): ResolvedAccount {
   const stripped: Record<string, unknown> = {}
   if (isPlainObject(raw)) {
     for (const [key, value] of Object.entries(raw)) {
@@ -156,30 +336,27 @@ function resolveDynamicProfile(alias: string, raw: unknown): ResolvedAccount {
       next: "Pass a valid Colab account profile object or omit profile.",
     })
   }
-  const parsed = AccountSchema.safeParse(stripped)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" is invalid: ${issue?.message ?? "invalid profile"}.`, {
-      next: "Pass only valid Colab account profile fields.",
+  const policyProblems = dynamicAccountProfileProblems(stripped, baseAccount)
+  if (policyProblems.length > 0) {
+    throw new ColabError("INPUT_INVALID", `Dynamic account profile for "${alias}" is invalid: ${policyProblems[0]}.`, {
+      next: "Pass only allowed dynamic account profile fields with access within the first account ceiling.",
     })
   }
-  const account = parsed.data
+  const explicitMode = stripped.mode as "interactive" | "broker" | undefined
+  const mode = explicitMode ?? (shouldAutoBroker(stripped, rawOptions) ? "broker" : "interactive")
+  const explicitAccess = stripped.access as "read" | "write" | undefined
+  const access = explicitAccess ?? (alias === "default" ? "write" : "read")
+  const region = typeof stripped.region === "string" ? stripped.region : undefined
+  const scopes = Array.isArray(stripped.scopes) ? (stripped.scopes as string[]) : undefined
   return {
     alias,
-    backend: account.backend,
-    mode: account.mode,
-    access: account.access ?? (alias === "default" ? "write" : "read"),
-    drive: account.drive ?? account.backend === "colab",
-    runAsUser: account.runAsUser,
-    ...(account.project !== undefined ? { project: account.project } : {}),
-    ...(account.region !== undefined ? { region: account.region } : {}),
-    ...(account.outputBucket !== undefined ? { outputBucket: account.outputBucket } : {}),
-    ...(account.serviceAccount !== undefined ? { serviceAccount: account.serviceAccount } : {}),
-    ...(account.tokenEnv !== undefined ? { tokenEnv: account.tokenEnv } : {}),
-    ...(account.impersonate !== undefined ? { impersonate: account.impersonate } : {}),
-    ...(account.oauthClient !== undefined ? { oauthClient: account.oauthClient } : {}),
-    ...(account.scopes !== undefined ? { scopes: account.scopes } : {}),
-    ...(account.budget !== undefined ? { budget: account.budget } : {}),
+    backend: "colab",
+    mode,
+    access,
+    drive: true,
+    runAsUser: false,
+    ...(region !== undefined ? { region } : {}),
+    ...(scopes !== undefined ? { scopes } : {}),
   }
 }
 
@@ -234,6 +411,7 @@ export async function accountDetailsFor(
   ctx: Pick<Plugin.Context, "mcp" | "integration">,
   integrationIDs: ReadonlyMap<string, string>,
   profile: ResolvedAccount,
+  auth?: Pick<Auth, "scopes">,
 ): Promise<AccountListEntry> {
   const server = accountName(PLUGIN_NAME, profile.alias)
   const listed = await ctx.mcp.list().catch(() => ({ data: [] }))
@@ -242,9 +420,11 @@ export async function accountDetailsFor(
   const integrationID = mcpIntegrationID ?? integrationIDs.get(profile.alias)
   if (profile.mode !== "interactive") {
     const active =
-      profile.mode === "token"
-        ? Boolean(profile.tokenEnv && process.env[profile.tokenEnv]?.trim())
-        : entry?.status.status === "connected" || Boolean(profile.project || profile.impersonate || process.env["GOOGLE_APPLICATION_CREDENTIALS"])
+      profile.mode === "broker"
+        ? auth !== undefined && (await auth.scopes(profile.alias).catch(() => [])).length > 0
+        : profile.mode === "token"
+          ? Boolean(profile.tokenEnv && process.env[profile.tokenEnv]?.trim())
+          : entry?.status.status === "connected" || Boolean(profile.project || profile.impersonate || process.env["GOOGLE_APPLICATION_CREDENTIALS"])
     return {
       account: profile.alias,
       server,
@@ -299,6 +479,7 @@ export async function registerColabAccounts(
 ): Promise<ColabAccounts> {
   const detachHost = attachAuthHost(input.options, input.host)
   const staticAccounts = new Map(input.options.accounts.map((account) => [account.alias, account]))
+  const firstAccount = input.options.accounts[0]
   let currentResolved: readonly ResolvedAccount[] = [...input.options.accounts]
   let names = integrationNames(currentResolved)
   const byAlias = new Map(currentResolved.map((account) => [account.alias, account]))
@@ -372,7 +553,7 @@ export async function registerColabAccounts(
         continue
       }
       try {
-        const resolved = resolveDynamicProfile(entry.alias, entry.profile)
+        const resolved = resolveDynamicProfile(entry.alias, entry.profile, firstAccount, input.rawOptions)
         const previous = previousByAlias.get(entry.alias)
         // Preserve unaffected sibling references so their attach/check epochs stay intact across add/remove.
         if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(resolved)) {
@@ -663,7 +844,7 @@ export async function registerColabAccounts(
           })
         }
         if (addInput?.profile !== undefined) {
-          resolveDynamicProfile(requestedAlias ?? "dynamic", addInput.profile)
+          resolveDynamicProfile(requestedAlias ?? "dynamic", addInput.profile, firstAccount, input.rawOptions)
         }
         const result = await manager.add(addInput)
         if (!result.ok) {

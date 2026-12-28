@@ -92,7 +92,7 @@ export default Plugin.define({
       getProfiles: () => accounts.resolvedProfiles(),
       problems,
       accountEvents,
-      accountDetails: (profile) => accountDetailsFor(ctx, integrationIDs, profile),
+      accountDetails: (profile) => accountDetailsFor(ctx, integrationIDs, profile, deps.auth),
       addAccount: (input) => accounts.add(input),
       removeAccount: (input) => accounts.remove(input),
       onAccountStates: async (states) => {
