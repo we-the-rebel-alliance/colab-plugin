@@ -411,6 +411,9 @@ describe("connectorToken broker lifecycle for colab", () => {
       modetoken: { mode: "token" },
       modeadc: { mode: "adc" },
       urlscope: { scopes: ["https://example.invalid/scope"] },
+      ipv6scope: { scopes: ["::1"] },
+      colonscope: { scopes: ["127.0.0.1:"] },
+      schemeless: { scopes: ["file:secret"] },
     }
 
     for (const [alias, profile] of Object.entries(forbiddenProfiles)) {
@@ -422,7 +425,7 @@ describe("connectorToken broker lifecycle for colab", () => {
     expect(dynamicAccountProfileProblems({ access: "read", mode: "broker" }, { access: "read" })).toEqual([])
     expect(dynamicAccountProfileProblems({ access: "read", mode: "interactive" }, { access: "read" })).toEqual([])
 
-    // Policy-only profiles accepted by the beta.7 manifest schema: applyProfiles skips invalid entries, keeps "good", and leaves storage intact.
+    // Policy-only profiles accepted by the older manifest schema: applyProfiles skips invalid entries, keeps "good", and leaves storage intact.
     const policyOnlyKeys = ["tokenenv", "bucket", "oauthclient", "sa", "imp", "modetoken", "modeadc", "urlscope"] as const
     const storedInvalidPolicy = policyOnlyKeys.map((alias) => ({
       alias,

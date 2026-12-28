@@ -146,62 +146,36 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-/** Closed allowlist of top-level fields permitted on dynamically added account profiles. */
+/** Closed allowlist matching `capabilities.accounts.dynamicProfile` in `package.json`. */
 export const DYNAMIC_ACCOUNT_PROFILE_FIELDS = [
   "access",
   "mode",
-  "method",
-  "auth",
-  "environment",
-  "region",
-  "accountId",
-  "clientId",
-  "attribution",
-  "features",
   "scopes",
-  "oauth",
 ] as const
 
-/** Closed allowlist of fields permitted inside `profile.oauth` on dynamically added account profiles. */
-export const DYNAMIC_OAUTH_FIELDS = ["clientId"] as const
-
 const ALLOWED_DYNAMIC_FIELDS: ReadonlySet<string> = new Set(DYNAMIC_ACCOUNT_PROFILE_FIELDS)
-const ALLOWED_DYNAMIC_OAUTH_FIELDS: ReadonlySet<string> = new Set(DYNAMIC_OAUTH_FIELDS)
 const ALLOWED_DYNAMIC_MODES: ReadonlySet<string> = new Set(["interactive", "broker"])
 const ALLOWED_DYNAMIC_ACCESS: ReadonlySet<string> = new Set(["read", "write"])
-const DYNAMIC_ENUM_FIELDS: ReadonlySet<string> = new Set(["method", "auth", "environment", "region"])
-const DYNAMIC_IDENTIFIER_FIELDS: ReadonlySet<string> = new Set(["accountId", "clientId"])
 const ACCESS_RANK: Readonly<Record<string, number>> = { read: 1, write: 2 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
-const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d+)?$|^[a-z0-9.-]+:\d+$/i
+const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d*)?$|^[a-z0-9._-]+:\d*$/i
 const ENV_TEMPLATE_RE = /\{env:|\$\{/i
-const IDENTIFIER_BAD_RE = /[/\\?#@\s]/
-const SCOPE_BAD_RE = /[/\\?#@\s]|^[a-z][a-z0-9+.-]*:\/\//i
+const GOOGLE_SCOPE_URL_RE = /^https:\/\/www\.googleapis\.com\/auth\/[\w.-]+$/
+const SCOPE_BAD_RE = /[/\\?#@\s:]/
 const MAX_IDENTIFIER_LEN = 256
 const MAX_SCOPE_LEN = 256
 const MAX_LIST_ITEMS = 64
 
-function dynamicIdentifierProblem(value: unknown, where: string): string | undefined {
-  if (typeof value !== "string") return `${where}: must be a string identifier`
+function dynamicEnumProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string`
   if (value.trim().length === 0) return `${where}: must not be empty`
   if (value.length > MAX_IDENTIFIER_LEN) return `${where}: must be at most ${MAX_IDENTIFIER_LEN} characters`
   if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
   if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
-  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
-    return `${where}: must be a plain identifier, not a URL, host, path or address`
-  }
-  return undefined
-}
-
-function dynamicEnumProblem(value: unknown, where: string): string | undefined {
-  if (typeof value !== "string") return `${where}: must be a string`
-  if (value.trim().length === 0) return `${where}: must not be empty`
-  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
-  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
-  if (value.includes("://") || value.includes("/") || value.includes("\\")) {
-    return `${where}: must be a fixed option name, not a URL or path`
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || /[/\\?#@\s:]/.test(value)) {
+    return `${where}: must be a fixed option name, not a URL, host, path or address`
   }
   return undefined
 }
@@ -212,7 +186,10 @@ function dynamicScopeProblem(value: unknown, where: string): string | undefined 
   if (value.length > MAX_SCOPE_LEN) return `${where}: must be at most ${MAX_SCOPE_LEN} characters`
   if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`
   if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`
-  if (SCOPE_BAD_RE.test(value)) return `${where}: must be a plain scope name, not a URL or path`
+  if (GOOGLE_SCOPE_URL_RE.test(value)) return undefined
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || SCOPE_BAD_RE.test(value)) {
+    return `${where}: must be a valid Google scope name, not a URL, host, path or address`
+  }
   return undefined
 }
 
@@ -223,7 +200,9 @@ export function dynamicAccountProfileProblems(
   prefix = "profile",
 ): string[] {
   const problems: string[] = []
-  for (const key of Object.keys(profile)) {
+  const effectiveBaseAccess = baseAccount?.access ?? "read"
+  const allowedScopes = new Set(baseAccount?.scopes ?? [])
+  for (const key of Object.getOwnPropertyNames(profile)) {
     if (!ALLOWED_DYNAMIC_FIELDS.has(key)) {
       problems.push(`${prefix}.${key}: is not allowed on a dynamically added account`)
       continue
@@ -231,67 +210,18 @@ export function dynamicAccountProfileProblems(
     const value = profile[key]
     if (value === undefined) continue
     if (key === "mode") {
-      if (typeof value !== "string" || !ALLOWED_DYNAMIC_MODES.has(value)) {
+      const issue = dynamicEnumProblem(value, `${prefix}.mode`)
+      if (issue !== undefined) problems.push(issue)
+      else if (!ALLOWED_DYNAMIC_MODES.has(value as string)) {
         problems.push(`${prefix}.mode: must be "interactive" or "broker" on a dynamically added account`)
       }
       continue
     }
     if (key === "access") {
-      if (typeof value !== "string" || !ALLOWED_DYNAMIC_ACCESS.has(value)) {
+      const issue = dynamicEnumProblem(value, `${prefix}.access`)
+      if (issue !== undefined) problems.push(issue)
+      else if (!ALLOWED_DYNAMIC_ACCESS.has(value as string)) {
         problems.push(`${prefix}.access: must be "read" or "write"`)
-      }
-      continue
-    }
-    if (key === "oauth") {
-      if (!isPlainObject(value)) {
-        problems.push(`${prefix}.oauth: must be a plain object`)
-        continue
-      }
-      for (const oauthKey of Object.keys(value)) {
-        if (!ALLOWED_DYNAMIC_OAUTH_FIELDS.has(oauthKey)) {
-          problems.push(`${prefix}.oauth.${oauthKey}: is not allowed on a dynamically added account`)
-          continue
-        }
-        const oauthValue = value[oauthKey]
-        if (oauthValue !== undefined) {
-          const issue = dynamicIdentifierProblem(oauthValue, `${prefix}.oauth.${oauthKey}`)
-          if (issue !== undefined) problems.push(issue)
-        }
-      }
-      continue
-    }
-    if (key === "attribution") {
-      if (typeof value !== "boolean") problems.push(`${prefix}.attribution: must be a boolean`)
-      continue
-    }
-    if (DYNAMIC_IDENTIFIER_FIELDS.has(key)) {
-      const issue = dynamicIdentifierProblem(value, `${prefix}.${key}`)
-      if (issue !== undefined) problems.push(issue)
-      continue
-    }
-    if (DYNAMIC_ENUM_FIELDS.has(key)) {
-      const issue = dynamicEnumProblem(value, `${prefix}.${key}`)
-      if (issue !== undefined) problems.push(issue)
-      continue
-    }
-    if (key === "features") {
-      if (Array.isArray(value)) {
-        if (value.length > MAX_LIST_ITEMS) {
-          problems.push(`${prefix}.features: must contain at most ${MAX_LIST_ITEMS} items`)
-          continue
-        }
-        for (let i = 0; i < value.length; i += 1) {
-          const issue = dynamicIdentifierProblem(value[i], `${prefix}.features[${i}]`)
-          if (issue !== undefined) problems.push(issue)
-        }
-      } else if (isPlainObject(value)) {
-        for (const [featureKey, featureVal] of Object.entries(value)) {
-          if (typeof featureVal !== "boolean") {
-            problems.push(`${prefix}.features.${featureKey}: must be a boolean`)
-          }
-        }
-      } else {
-        problems.push(`${prefix}.features: must be an array of feature names or a map of booleans`)
       }
       continue
     }
@@ -304,22 +234,21 @@ export function dynamicAccountProfileProblems(
         problems.push(`${prefix}.scopes: must contain at most ${MAX_LIST_ITEMS} items`)
         continue
       }
-      const allowedScopes = baseAccount !== undefined ? new Set(baseAccount.scopes ?? []) : undefined
       for (let i = 0; i < value.length; i += 1) {
         const issue = dynamicScopeProblem(value[i], `${prefix}.scopes[${i}]`)
         if (issue !== undefined) problems.push(issue)
-        else if (allowedScopes !== undefined && !allowedScopes.has(value[i] as string)) {
+        else if (!allowedScopes.has(value[i] as string)) {
           problems.push(`${prefix}.scopes: "${value[i] as string}" exceeds the scopes allowed on the first account`)
         }
       }
     }
   }
-  const requestedAccess = profile.access
-  if (typeof requestedAccess === "string" && ALLOWED_DYNAMIC_ACCESS.has(requestedAccess) && baseAccount !== undefined) {
+  const requestedAccess = Object.hasOwn(profile, "access") ? profile.access : undefined
+  if (typeof requestedAccess === "string" && ALLOWED_DYNAMIC_ACCESS.has(requestedAccess)) {
     const requestedRank = ACCESS_RANK[requestedAccess]
-    const baseRank = ACCESS_RANK[baseAccount.access]
+    const baseRank = ACCESS_RANK[effectiveBaseAccess]
     if (requestedRank !== undefined && baseRank !== undefined && requestedRank > baseRank) {
-      problems.push(`${prefix}.access: "${requestedAccess}" exceeds the rights of the first account ("${baseAccount.access}")`)
+      problems.push(`${prefix}.access: "${requestedAccess}" exceeds the rights of the first account ("${effectiveBaseAccess}")`)
     }
   }
   return problems
@@ -349,9 +278,9 @@ function resolveDynamicProfile(
   }
   const explicitMode = stripped.mode as "interactive" | "broker" | undefined
   const mode = explicitMode ?? (shouldAutoBroker(stripped, rawOptions) ? "broker" : "interactive")
-  const explicitAccess = stripped.access as "read" | "write" | undefined
-  const access = explicitAccess ?? baseAccount?.access ?? "read"
-  const region = typeof stripped.region === "string" ? stripped.region : undefined
+  const explicitAccess = Object.hasOwn(stripped, "access") ? (stripped.access as "read" | "write" | undefined) : undefined
+  // Omitting `access` on a dynamic profile always defaults to "read" to match `dynamicProfile.properties.access.default`.
+  const access = explicitAccess === "write" && baseAccount?.access === "write" ? "write" : "read"
   const scopes = Array.isArray(stripped.scopes)
     ? (stripped.scopes as string[])
     : baseAccount?.scopes !== undefined
@@ -362,9 +291,8 @@ function resolveDynamicProfile(
     backend: "colab",
     mode,
     access,
-    drive: baseAccount?.drive ?? false,
+    drive: access === "write" ? (baseAccount?.drive ?? false) : false,
     runAsUser: false,
-    ...(region !== undefined ? { region } : {}),
     ...(scopes !== undefined ? { scopes } : {}),
   }
 }

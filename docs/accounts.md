@@ -42,7 +42,8 @@ A `read` profile refuses every change on that account even if the sign-in holds 
 the plugin's `access` level.
 
 Headless accounts use `mode: "adc"` (Enterprise; application default credentials) or `mode: "token"` (a token in the
-environment variable named by `tokenEnv`). They have no MCP sign-in and no method, so they keep the plugin's own
+environment variable named by `tokenEnv`), and hosted consumer accounts can use `mode: "broker"` (short-lived tokens from
+the host connector-token broker). They have no MCP sign-in and no method, so they keep the plugin's own
 reads, including the Enterprise reads an interactive account passes through to the server.
 
 ## The Enterprise reads

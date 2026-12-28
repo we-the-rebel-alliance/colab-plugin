@@ -109,7 +109,7 @@ export function shouldAutoBroker(
     if (Object.hasOwn(rawAccount, "mode") && rawAccount.mode !== undefined) return false
     if (Object.hasOwn(rawAccount, "oauthClient") && rawAccount.oauthClient !== undefined) return false
     if (Object.hasOwn(rawAccount, "tokenEnv") && rawAccount.tokenEnv !== undefined) return false
-    if (rawAccount.backend !== undefined && rawAccount.backend !== "colab") return false
+    if (Object.hasOwn(rawAccount, "backend") && rawAccount.backend !== undefined && rawAccount.backend !== "colab") return false
   }
   return true
 }

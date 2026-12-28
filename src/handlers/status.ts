@@ -32,12 +32,7 @@ export async function accountSignal(
     } catch (error) {
       if (isAbortError(error)) throw error
       if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
-        return error.reason === "broker-not-configured"
-          ? { state: "needs_sign_in", reason: BROKER_NOT_CONFIGURED_MESSAGE }
-          : { state: "needs_sign_in" }
-      }
-      if (ColabError.is(error) && error.code === "RATE_LIMITED") {
-        return { state: "error", reason: redactReason(error.message.length <= 160 ? error.message : `RATE_LIMITED: ${error.next}`) }
+        return { state: "needs_sign_in" }
       }
       identity = undefined
     }

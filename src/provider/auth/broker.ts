@@ -56,7 +56,7 @@ export function isBrokerRateLimited(code: string, what: string): boolean {
 
 /** True when a connector-token broker failure indicates the administrator has not configured the Google Colab connector. */
 export function isBrokerConnectorUnconfigured(code: string, what: string): boolean {
-  if (code === "UNAVAILABLE" && BROKER_404_PATTERN.test(what)) return true
+  if ((code === "UNAVAILABLE" || code === "PERMISSION_DENIED") && BROKER_404_PATTERN.test(what)) return true
   if (code !== "NEEDS_SIGN_IN" && code !== "PERMISSION_DENIED" && code !== "UNAVAILABLE") return false
   return BROKER_UNCONFIGURED_PATTERNS.some((pattern) => pattern.test(what))
 }
@@ -201,13 +201,16 @@ async function resolveBrokerCredential(
     if (result.code === "INPUT_INVALID") {
       throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
     }
+    if (signal?.aborted) {
+      throw new ColabError("CANCELLED", result.what || "The request was cancelled.", { next: result.next || "Retry when ready." })
+    }
     throw new ColabError("UNAVAILABLE", result.what, { next: result.next })
   }
 
   const expiresAtMs = normalizeExpiryMs(result.value.expiresAt, result.value.expiresIn, now())
   const scopesReported = result.value.grantedScopes !== undefined
   const grantedScopes =
-    result.value.grantedScopes !== undefined ? [...result.value.grantedScopes] : [...scopes]
+    result.value.grantedScopes !== undefined ? [...result.value.grantedScopes] : []
 
   return {
     access: result.value.accessToken,
@@ -349,7 +352,12 @@ export function createBrokerCredentialCache(options: {
           keyAliasRefreshedGen.set(key, startAliasGen)
           if (keyAliasRefreshedGen.size > MAX_CACHED_KEYS) {
             const oldest = keyAliasRefreshedGen.keys().next().value
-            if (oldest !== undefined) keyAliasRefreshedGen.delete(oldest)
+            if (oldest !== undefined) {
+              keyAliasRefreshedGen.delete(oldest)
+              if (!cache.has(oldest) && !invalidated.has(oldest) && !inFlight.has(oldest)) {
+                entryMeta.delete(oldest)
+              }
+            }
           }
         }
         const ts = now()
