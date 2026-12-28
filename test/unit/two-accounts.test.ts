@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest"
 import { registerColabAccounts } from "../../src/accounts.js"
+import { registerCommands } from "../../src/commands.js"
 import { ColabError } from "../../src/domain/errors.js"
 import { createHandlers } from "../../src/handlers/index.js"
+import { planWriteHandler, writeHandler } from "../../src/handlers/plan.js"
 import { manifest, version } from "../../src/manifest.js"
 import { loadOptions } from "../../src/options.js"
 import { assertPlanOwner, currentMailtoOwnerId, mailtoOwner, ownerHash } from "../../src/provider/owner.js"
@@ -299,10 +301,295 @@ describe("two-accounts hardening", () => {
       connected = true
       activeCred = { type: "credential", id: "cred-1" }
       pushEvent?.({ type: "mcp.status.changed", data: { server: "colab-work" } })
-      await new Promise((resolve) => setTimeout(resolve, 25))
-      expect(changedCalls).toBeGreaterThan(before)
+      await expect.poll(() => changedCalls).toBeGreaterThan(before)
     } finally {
       await accounts.detach()
+    }
+  })
+
+  test("setProblems clears stale registration problems and dynamic sibling references stay stable across add/remove", async () => {
+    const rawOptions = { accounts: { work: { access: "write" } } }
+    const options = loadOptions(rawOptions)
+    const storage = makeStorage()
+    const servers = new Map<string, { name: string; config: unknown }>()
+    let failMcpTransform = true
+    const ctx = {
+      storage,
+      event: {
+        subscribe: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<IteratorResult<unknown>>(() => {}),
+          }),
+        }),
+      },
+      mcp: {
+        list: async () => ({
+          data: [...servers.entries()].map(([name]) => ({
+            name,
+            integrationID: `int-${name}`,
+            status: { status: "needs_auth" as const },
+          })),
+        }),
+        transform: async (fn: (editor: { set: (name: string, config: unknown) => void; add: (name: string, config: unknown) => void; get: (name: string) => unknown; remove: (name: string) => void; list: () => unknown[] }) => void) => {
+          if (failMcpTransform) throw new Error("transient mcp failure")
+          fn({
+            set: (name, config) => servers.set(name, { name, config }),
+            add: (name, config) => servers.set(name, { name, config }),
+            get: (name) => servers.get(name),
+            remove: (name) => servers.delete(name),
+            list: () => [...servers.values()],
+          })
+          return { dispose: async () => undefined }
+        },
+        reload: async () => undefined,
+      },
+      integration: {
+        get: async () => ({ data: { methods: [] } }),
+        transform: async () => ({ dispose: async () => undefined }),
+        connection: {
+          active: async () => undefined,
+          resolve: async () => undefined,
+        },
+      },
+    }
+    const accounts = await registerColabAccounts(ctx as never, {
+      manifest,
+      rawOptions,
+      options,
+      host: { active: async () => undefined, resolve: async () => undefined },
+      deferSync: true,
+    })
+    try {
+      await accounts.sync()
+      expect(accounts.problems().some((entry) => entry.includes("transient mcp failure"))).toBe(true)
+
+      failMcpTransform = false
+      const first = await accounts.add({ label: "First", ownerId: "mailto:first@example.test" })
+      expect(accounts.problems().some((entry) => entry.includes("transient mcp failure"))).toBe(false)
+
+      const firstRefBefore = accounts.resolvedProfiles().find((entry) => entry.alias === first.alias)
+      const second = await accounts.add({ label: "Second", ownerId: "mailto:second@example.test" })
+      expect(accounts.resolvedProfiles().find((entry) => entry.alias === first.alias)).toBe(firstRefBefore)
+
+      await accounts.remove({ alias: second.alias })
+      expect(accounts.resolvedProfiles().find((entry) => entry.alias === first.alias)).toBe(firstRefBefore)
+    } finally {
+      await accounts.detach()
+    }
+  })
+
+  test("remove holds removingAliases across held.dispose() so concurrent attach cannot leak", async () => {
+    const rawOptions = { accounts: { work: { access: "write" } } }
+    const options = loadOptions(rawOptions)
+    const storage = makeStorage()
+    const servers = new Map<string, { name: string; config: unknown }>()
+    let targetServer = ""
+    let disposeEntered: (() => void) | undefined
+    let releaseDispose: (() => void) | undefined
+    const disposeStarted = new Promise<void>((resolve) => {
+      disposeEntered = resolve
+    })
+    const disposeGate = new Promise<void>((resolve) => {
+      releaseDispose = resolve
+    })
+    let dynTransforms = 0
+    let pushEvent: ((event: unknown) => void) | undefined
+    const revoked: string[] = []
+    const ctx = {
+      storage,
+      event: {
+        subscribe: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () =>
+              new Promise<IteratorResult<unknown>>((resolve) => {
+                pushEvent = (value) => resolve({ value, done: false })
+              }),
+          }),
+        }),
+      },
+      mcp: {
+        list: async () => ({
+          data: [...servers.entries()].map(([name]) => ({
+            name,
+            integrationID: `int-${name}`,
+            status: { status: "needs_auth" as const },
+          })),
+        }),
+        transform: async (fn: (editor: { set: (name: string, config: unknown) => void; add: (name: string, config: unknown) => void; get: (name: string) => unknown; remove: (name: string) => void; list: () => unknown[] }) => void) => {
+          fn({
+            set: (name, config) => servers.set(name, { name, config }),
+            add: (name, config) => servers.set(name, { name, config }),
+            get: (name) => servers.get(name),
+            remove: (name) => servers.delete(name),
+            list: () => [...servers.values()],
+          })
+          return { dispose: async () => undefined }
+        },
+        reload: async () => undefined,
+      },
+      integration: {
+        get: async () => ({ data: { methods: [] } }),
+        transform: async (fn: (editor: unknown) => void) => {
+          let updatedId: string | undefined
+          fn({
+            get: (id: string) => ({ id, name: id }),
+            update: () => undefined,
+            method: {
+              list: () => [],
+              remove: () => undefined,
+              update: (method: { integrationID?: string }) => {
+                updatedId = method.integrationID
+              },
+            },
+          })
+          const id = updatedId as string | undefined
+          const isTarget = typeof id === "string" && /^int-colab-a[0-9a-f]{12}$/u.test(id)
+          if (isTarget) {
+            targetServer = id.slice("int-".length)
+            dynTransforms += 1
+          }
+          return {
+            dispose: async () => {
+              if (isTarget) {
+                disposeEntered?.()
+                await disposeGate
+              }
+            },
+          }
+        },
+        connection: {
+          active: async () => undefined,
+          resolve: async () => undefined,
+        },
+      },
+    }
+    const accounts = await registerColabAccounts(ctx as never, {
+      manifest,
+      rawOptions,
+      options,
+      host: { active: async () => undefined, resolve: async () => undefined },
+      deferSync: true,
+      onRevoke: (alias) => {
+        revoked.push(alias)
+      },
+    })
+    try {
+      await accounts.sync()
+      const added = await accounts.add({ label: "Temp", ownerId: "mailto:temp@example.test" })
+      targetServer = `colab-${added.alias}`
+      await expect.poll(() => dynTransforms).toBe(1)
+
+      const removePromise = accounts.remove({ alias: added.alias })
+      await disposeStarted
+      pushEvent?.({ type: "mcp.status.changed", data: { server: targetServer } })
+      await Promise.resolve()
+      await Promise.resolve()
+      releaseDispose?.()
+      await removePromise
+
+      expect(dynTransforms).toBe(1)
+      expect(revoked).toEqual([added.alias])
+    } finally {
+      releaseDispose?.()
+      await accounts.detach()
+    }
+  })
+
+  test("profiles preserves static raw profiles when storage is absent", async () => {
+    const rawOptions = { accounts: { work: { access: "write" } } }
+    const options = loadOptions(rawOptions)
+    const ctx = makeCtx(undefined as never)
+    const accounts = await registerColabAccounts(ctx as never, {
+      manifest,
+      rawOptions,
+      options,
+      host: { active: async () => undefined, resolve: async () => undefined },
+      deferSync: true,
+    })
+    try {
+      await accounts.sync()
+      expect(accounts.profiles()).toEqual([{ alias: "work", profile: { access: "write" } }])
+    } finally {
+      await accounts.detach()
+    }
+  })
+
+  test("plan_write and write refuse owner swap with ACCOUNT_MISMATCH", async () => {
+    let email = "alice@example.test"
+    const { deps, fakes } = fakeDeps({ options: { access: "all", accounts: { work: { access: "write" } } } })
+    fakes.colab.tier = "SUBSCRIPTION_TIER_FREE"
+    const depsWithIdentity = {
+      ...deps,
+      auth: {
+        ...deps.auth,
+        identity: async () => ({ email, verified: true }),
+      },
+    }
+    const baseCall = {
+      sessionID: "ses_swap",
+      agent: "build",
+      messageID: "msg_swap",
+      id: "call_swap",
+      signal: new AbortController().signal,
+      progress: async () => undefined,
+      account: "work",
+      bus: { emit: async () => ({ ok: true }) },
+      access: { rules: [] },
+      unguardedAgents: async () => [],
+      door: "rpc",
+    }
+    const plan = await planWriteHandler(depsWithIdentity).run(
+      { action: "runtime.create", params: { spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" } } },
+      baseCall as never,
+    )
+    email = "bob@example.test"
+    await expect(
+      writeHandler(depsWithIdentity).run({ planId: "minted-swap" }, { ...baseCall, plan } as never),
+    ).rejects.toMatchObject({ refusal: { code: "ACCOUNT_MISMATCH" } })
+    expect(fakes.ledger.runtimes.size).toBe(0)
+  })
+
+  test("registerCommands reports no accounts configured when profiles are empty", async () => {
+    const rawOptions = { accounts: {} }
+    const options = loadOptions(rawOptions)
+    const { deps } = fakeDeps({ options: rawOptions })
+    const commands = new Map<string, { execute: (input: { sessionID: string; delivery: string }) => Promise<void> }>()
+    const messages: string[] = []
+    const cmd = await registerCommands(
+      {
+        command: {
+          transform: async (fn: (editor: { add: (entry: { name: string; execute: (input: { sessionID: string; delivery: string }) => Promise<void> }) => void }) => void) => {
+            fn({
+              add: (entry) => commands.set(entry.name, entry),
+            })
+            return { dispose: async () => undefined }
+          },
+        },
+        permission: {},
+        session: {
+          synthetic: async ({ text }: { text: string }) => {
+            messages.push(text)
+          },
+        },
+        agent: {},
+      } as never,
+      {
+        deps,
+        manifest,
+        options,
+        profiles: [],
+        getProfiles: () => [],
+        version,
+        hostVersion: "2.6.7",
+        host: { active: async () => undefined, resolve: async () => undefined },
+      },
+    )
+    try {
+      await commands.get("colab")!.execute({ sessionID: "s1", delivery: "inline" })
+      await commands.get("colab-cleanup")!.execute({ sessionID: "s1", delivery: "inline" })
+      expect(messages).toEqual(["Colab: no accounts are configured.", "Colab: no accounts are configured."])
+    } finally {
+      await cmd.dispose()
     }
   })
 

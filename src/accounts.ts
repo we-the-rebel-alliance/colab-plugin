@@ -426,7 +426,7 @@ export async function registerColabAccounts(
   }
 
   const revoke = async (alias: string): Promise<void> => {
-    if (!byAlias.has(alias)) return
+    if (!byAlias.has(alias) || removingAliases.has(alias)) return
     lastState.delete(alias)
     await input.onRevoke?.(alias)
   }
@@ -526,10 +526,11 @@ export async function registerColabAccounts(
   const check = async (): Promise<void> => {
     for (const [alias, name] of [...servers.entries()]) {
       if (stopped.signal.aborted) return
+      const epoch = aliasEpochs.get(alias) ?? 0
       try {
         await attach(alias, name)
       } catch (error) {
-        if (!stopped.signal.aborted && byAlias.has(alias)) {
+        if (!stopped.signal.aborted && !removingAliases.has(alias) && byAlias.has(alias) && (aliasEpochs.get(alias) ?? 0) === epoch) {
           attachProblems.set(alias, `accounts.${alias}: the Agent Platform MCP server's sign-in could not be attached: ${messageOf(error)}`)
           refreshProblems()
         }
@@ -685,30 +686,33 @@ export async function registerColabAccounts(
           })
         }
         const targetAlias = typeof removeInput?.alias === "string" && !staticAccounts.has(removeInput.alias) ? removeInput.alias : undefined
+        let removedAlias: string | undefined
         if (targetAlias !== undefined) {
           removingAliases.add(targetAlias)
           bumpAliasEpoch(targetAlias)
         }
-        let result: Awaited<ReturnType<typeof manager.remove>>
         try {
-          result = await manager.remove(removeInput)
+          const result = await manager.remove(removeInput)
+          if (!result.ok) {
+            const code = result.code === "ACCOUNT_UNKNOWN" ? "ACCOUNT_UNKNOWN" : "INPUT_INVALID"
+            throw new ColabError(code, result.what, { next: result.next })
+          }
+          removedAlias = result.value.alias
+          removingAliases.add(removedAlias)
+          bumpAliasEpoch(removedAlias)
+          // Clear byAlias/servers before awaiting disposal so no concurrent check sees the removed alias as live.
+          const profileProblems = applyProfiles(manager.profiles(), false)
+          const held = attached.get(removedAlias)
+          attached.delete(removedAlias)
+          await held?.dispose().catch(() => undefined)
+          setProblems([...result.value.problems, ...profileProblems])
+          lastState.delete(removedAlias)
+          await input.onRevoke?.(removedAlias)
+          return strictRemoveOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
         } finally {
           if (targetAlias !== undefined) removingAliases.delete(targetAlias)
+          if (removedAlias !== undefined && removedAlias !== targetAlias) removingAliases.delete(removedAlias)
         }
-        if (!result.ok) {
-          const code = result.code === "ACCOUNT_UNKNOWN" ? "ACCOUNT_UNKNOWN" : "INPUT_INVALID"
-          throw new ColabError(code, result.what, { next: result.next })
-        }
-        const removedAlias = result.value.alias
-        bumpAliasEpoch(removedAlias)
-        const held = attached.get(removedAlias)
-        attached.delete(removedAlias)
-        await held?.dispose().catch(() => undefined)
-        const profileProblems = applyProfiles(manager.profiles(), false)
-        setProblems([...result.value.problems, ...profileProblems])
-        lastState.delete(removedAlias)
-        await input.onRevoke?.(removedAlias)
-        return strictRemoveOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
       })
     },
     problems: () => problems,
