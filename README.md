@@ -115,10 +115,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ## 30-second start
 
-`v0.0.0-beta.5` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.6` is a beta release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.5
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.0-beta.6
 opencode
 ```
 

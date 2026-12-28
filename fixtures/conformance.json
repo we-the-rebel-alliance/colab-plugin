@@ -34,8 +34,8 @@
     "ownerSwap": {
       "method": "events_list",
       "account": "work",
-      "previousOwner": "os-user:recorded@fixture",
-      "nextOwner": "os-user:other@fixture",
+      "previousOwner": "mailto:owner-prev",
+      "nextOwner": "mailto:owner-next",
       "code": "CURSOR_INVALID"
     }
   },
@@ -51,8 +51,8 @@
             "source": "runs",
             "account": "work",
             "owner": {
-              "id": "os-user:recorded@fixture",
-              "label": "recorded on fixture"
+              "id": "mailto:<redacted:email>",
+              "label": "<redacted:email>"
             },
             "events": [
               {
@@ -80,7 +80,7 @@
                 "hash": "sha256:876e33a18227e805e2190bb910c65424d6639f352b7c814472f469f90d67e667"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiI0Y2I4ZWY5ZDRlNTRhYzNmIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIiwibyI6ImQ4OTM4ZTRmNjc3MDMxYzAifQ",
+            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiI0Y2I4ZWY5ZDRlNTRhYzNmIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIiwibyI6IjFkYTc4ODc0NTI4MmQ0M2MifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/colab-plugin",
@@ -96,8 +96,8 @@
             "source": "runs",
             "account": "personal",
             "owner": {
-              "id": "os-user:recorded@fixture",
-              "label": "recorded on fixture"
+              "id": "mailto:<redacted:email>",
+              "label": "<redacted:email>"
             },
             "events": [
               {
@@ -125,7 +125,7 @@
                 "hash": "sha256:f164c582d58e37a29e214a67038acdde0cb4fc9c35fd609ec2dd267f78fe6701"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiJlNzA0ZWRjOGM1YzI5NzZkIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIiwibyI6ImQ4OTM4ZTRmNjc3MDMxYzAifQ",
+            "cursor": "eyJ2IjoyLCJzIjoicnVucyIsImIiOiJlNzA0ZWRjOGM1YzI5NzZkIiwicSI6MiwiaCI6IjIwMjYtMTEtMjFUMDk6MDA6MDAuMDAwWiIsInciOiIyMDI2LTExLTIwVDA5OjAwOjAwLjAwMFoiLCJ0IjoiMjAyNi0xMS0yMVQwOTowMDowMC4wMDBaIiwibyI6ImRjOWRiNjk3Mjc0NDllNWQifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/colab-plugin",
@@ -138,8 +138,8 @@
           "source": "runs",
           "account": "work",
           "owner": {
-            "id": "os-user:recorded@fixture",
-            "label": "recorded on fixture"
+            "id": "mailto:<redacted:email>",
+            "label": "<redacted:email>"
           },
           "trust": "untrusted"
         }
@@ -215,8 +215,8 @@
           "source": "runtimes",
           "account": "work",
           "owner": {
-            "id": "colab:account:work",
-            "label": "work (Google named no verified email at sign-in)"
+            "id": "mailto:<redacted:email>",
+            "label": "<redacted:email>"
           },
           "scopes": [
             "https://www.googleapis.com/auth/colaboratory"
@@ -232,7 +232,7 @@
     ],
     "status": {
       "name": "colab",
-      "version": "0.0.0-beta.5",
+      "version": "0.0.0-beta.6",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",
@@ -245,16 +245,16 @@
           "alias": "work",
           "state": "ready",
           "owner": {
-            "id": "colab:account:work",
-            "label": "work (Google named no verified email at sign-in)"
+            "id": "mailto:<redacted:email>",
+            "label": "<redacted:email>"
           }
         },
         {
           "alias": "personal",
           "state": "ready",
           "owner": {
-            "id": "colab:account:personal",
-            "label": "personal (Google named no verified email at sign-in)"
+            "id": "mailto:<redacted:email>",
+            "label": "<redacted:email>"
           }
         }
       ],

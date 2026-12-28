@@ -6,9 +6,12 @@ import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/ac
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { accountsFor } from "../../src/accounts.js"
 import { PLAN_ACTION_NAMES } from "../../src/domain/actions.js"
+import { ColabError } from "../../src/domain/errors.js"
 import { changedCapability } from "../../src/handlers/changed.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, version } from "../../src/manifest.js"
+import { googleOwner } from "../../src/provider/owner.js"
+import { resolveAccount } from "../../src/options.js"
 import { fakeDeps } from "../fakes/index.js"
 import { recordingAccountEvents, silentAccountEvents } from "../support/account-events.js"
 
@@ -74,7 +77,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.5", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.6", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
@@ -108,14 +111,192 @@ describe("status, probe and usage", () => {
     })
   })
 
-  test("probe names the local owner for runs and the account owner for runtimes", async () => {
+  test("status, probe and events_list report the same account owner for runs and runtimes", async () => {
     const { handlers } = table()
+    const status = (await handlers.status!.run({}, call("default"))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
+    const statusOwner = status.accounts.find((account) => account.alias === "work")?.owner
+    expect(statusOwner?.id).toMatch(/^(mailto:|colab:account:)/)
     const runs = (await handlers.probe!.run({ source: "runs" }, call("work"))) as Record<string, unknown>
     expect(runs).toMatchObject({ source: "runs", account: "work", trust: "untrusted" })
-    expect((runs.owner as { id: string }).id).toMatch(/^os-user:/)
+    expect((runs.owner as { id: string }).id).toBe(statusOwner?.id)
+    const page = (await handlers.events_list!.run({ source: "runs" }, call("work"))) as Record<string, unknown>
+    expect((page.owner as { id: string }).id).toBe(statusOwner?.id)
     const runtimes = (await handlers.probe!.run({ source: "runtimes" }, call("work"))) as Record<string, unknown>
     expect(runtimes).toMatchObject({ source: "runtimes", account: "work", trust: "untrusted" })
-    expect((runtimes.owner as { id: string }).id).toMatch(/^(mailto:|colab:account:)/)
+    expect((runtimes.owner as { id: string }).id).toBe(statusOwner?.id)
+  })
+
+  test("status, probe and events_list share the same verified email owner and token synthetic owner", async () => {
+    const interactiveRaw = { access: "all", accounts: { work: { access: "write" } } }
+    const interactive = fakeDeps({ options: interactiveRaw, directory })
+    interactive.fakes.auth.grants.set("work", ["https://www.googleapis.com/auth/colaboratory"])
+    interactive.fakes.auth.emails.set("work", "alice@example.test")
+    const interactiveHandlers = createHandlers({ deps: interactive.deps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, interactiveRaw), problems: [], accountEvents: silentAccountEvents })
+    const iStatus = (await interactiveHandlers.status!.run({}, call("default"))) as { accounts: readonly { alias: string; owner?: { id: string; label: string } }[] }
+    const iRunsProbe = (await interactiveHandlers.probe!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+    const iRuntimesProbe = (await interactiveHandlers.probe!.run({ source: "runtimes" }, call("work"))) as { owner: { id: string; label: string } }
+    const iPage = (await interactiveHandlers.events_list!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+    expect(iStatus.accounts[0]?.owner?.id).toBe("mailto:alice@example.test")
+    expect(iRunsProbe.owner).toEqual(iStatus.accounts[0]?.owner)
+    expect(iRuntimesProbe.owner).toEqual(iStatus.accounts[0]?.owner)
+    expect(iPage.owner).toEqual(iStatus.accounts[0]?.owner)
+
+    const prevVar = process.env.COLAB_OWNER_PARITY_TEST_VAR
+    process.env.COLAB_OWNER_PARITY_TEST_VAR = "synthetic-value-for-test"
+    try {
+      const tokenRaw = { access: "all", accounts: { work: { mode: "token", tokenEnv: "COLAB_OWNER_PARITY_TEST_VAR" } } }
+      const tokenDeps = fakeDeps({ options: tokenRaw, directory })
+      const baseAuth = tokenDeps.deps.auth
+      const envCheckedDeps = {
+        ...tokenDeps.deps,
+        auth: {
+          ...baseAuth,
+          async token(account: string) {
+            const value = process.env.COLAB_OWNER_PARITY_TEST_VAR
+            if (!value || value.trim() === "") throw new ColabError("AUTH_REQUIRED", `The variable for ${account} is empty.`)
+            return value.trim()
+          },
+        },
+      }
+      const tokenHandlers = createHandlers({ deps: envCheckedDeps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, tokenRaw), problems: [], accountEvents: silentAccountEvents })
+      const tStatus = (await tokenHandlers.status!.run({}, call("default"))) as { accounts: readonly { alias: string; owner?: { id: string; label: string } }[] }
+      const tRunsProbe = (await tokenHandlers.probe!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+      const tRuntimesProbe = (await tokenHandlers.probe!.run({ source: "runtimes" }, call("work"))) as { owner: { id: string; label: string } }
+      const tPage = (await tokenHandlers.events_list!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+      expect(tStatus.accounts[0]?.owner?.id).toBe("colab:account:work")
+      expect(tRunsProbe.owner).toEqual(tStatus.accounts[0]?.owner)
+      expect(tRuntimesProbe.owner).toEqual(tStatus.accounts[0]?.owner)
+      expect(tPage.owner).toEqual(tStatus.accounts[0]?.owner)
+    } finally {
+      if (prevVar === undefined) delete process.env.COLAB_OWNER_PARITY_TEST_VAR
+      else process.env.COLAB_OWNER_PARITY_TEST_VAR = prevVar
+    }
+
+    const unsignedRaw = { access: "all", accounts: { work: { access: "write" } } }
+    const unsignedDeps = fakeDeps({ options: unsignedRaw, directory })
+    const unsignedHandlers = createHandlers({ deps: unsignedDeps.deps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, unsignedRaw), problems: [], accountEvents: silentAccountEvents })
+    await expect(unsignedHandlers.probe!.run({ source: "runs" }, call("work"))).rejects.toMatchObject({ refusal: { code: "NEEDS_SIGN_IN" } })
+    await expect(unsignedHandlers.events_list!.run({ source: "runs" }, call("work"))).rejects.toMatchObject({ refusal: { code: "NEEDS_SIGN_IN" } })
+
+    const adcRaw = { access: "all", accounts: { work: { backend: "enterprise", mode: "adc", project: "example-project", region: "us-central1" } } }
+    const adcDeps = fakeDeps({ options: adcRaw, directory })
+    const adcHandlers = createHandlers({ deps: adcDeps.deps, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, adcRaw), problems: [], accountEvents: silentAccountEvents })
+    const adcStatusMissing = (await adcHandlers.status!.run({}, call("default"))) as { accounts: readonly { state: string }[] }
+    expect(adcStatusMissing.accounts[0]?.state).toBe("needs_sign_in")
+    const adcRunsAnon = (await adcHandlers.probe!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+    const adcRuntimesAnon = (await adcHandlers.probe!.run({ source: "runtimes" }, call("work"))) as { owner: { id: string; label: string } }
+    const adcPageAnon = (await adcHandlers.events_list!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+    expect(adcRunsAnon.owner.id).toBe("colab:account:work")
+    expect(adcRuntimesAnon.owner).toEqual(adcRunsAnon.owner)
+    expect(adcPageAnon.owner).toEqual(adcRunsAnon.owner)
+
+    adcDeps.fakes.auth.emails.set("work", "runner@example.test")
+    const adcStatusReady = (await adcHandlers.status!.run({}, call("default"))) as { accounts: readonly { state: string; owner?: { id: string; label: string } }[] }
+    const adcRunsProbe = (await adcHandlers.probe!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+    const adcRuntimesProbe = (await adcHandlers.probe!.run({ source: "runtimes" }, call("work"))) as { owner: { id: string; label: string } }
+    const adcPage = (await adcHandlers.events_list!.run({ source: "runs" }, call("work"))) as { owner: { id: string; label: string } }
+    expect(adcStatusReady.accounts[0]?.state).toBe("ready")
+    expect(adcStatusReady.accounts[0]?.owner?.id).toBe("mailto:runner@example.test")
+    expect(adcRunsProbe.owner).toEqual(adcStatusReady.accounts[0]?.owner)
+    expect(adcRuntimesProbe.owner).toEqual(adcStatusReady.accounts[0]?.owner)
+    expect(adcPage.owner).toEqual(adcStatusReady.accounts[0]?.owner)
+  })
+
+  test("googleOwner and status propagate CANCELLED, AbortError, AUTH_REQUIRED and PROJECT_REQUIRED", async () => {
+    const tokenRaw = { access: "all", accounts: { work: { backend: "enterprise", mode: "token", tokenEnv: "COLAB_TEST_UNSET" } } }
+    const tokenBase = fakeDeps({ options: tokenRaw, directory })
+    const tokenAccount = resolveAccount(tokenBase.deps.options, "work")
+    const projectAuth = {
+      async token() {
+        throw new ColabError("PROJECT_REQUIRED", "missing project")
+      },
+      async identity() {
+        return undefined
+      },
+      async scopes() {
+        return []
+      },
+    }
+    await expect(googleOwner({ auth: projectAuth }, tokenAccount, new AbortController().signal)).rejects.toMatchObject({ code: "PROJECT_REQUIRED" })
+    const projectHandlers = createHandlers({ deps: { ...tokenBase.deps, auth: projectAuth }, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, tokenRaw), problems: [], accountEvents: silentAccountEvents })
+    const projectStatus = (await projectHandlers.status!.run({}, call("default"))) as { accounts: readonly { state: string }[] }
+    expect(projectStatus.accounts[0]?.state).toBe("error")
+
+    const authRequiredToken = {
+      ...projectAuth,
+      async token() {
+        throw new ColabError("AUTH_REQUIRED", "missing env")
+      },
+    }
+    await expect(googleOwner({ auth: authRequiredToken }, tokenAccount, new AbortController().signal)).rejects.toMatchObject({ refusal: { code: "NEEDS_SIGN_IN" } })
+
+    const cancelledTokenAuth = {
+      ...projectAuth,
+      async token() {
+        throw new ColabError("CANCELLED", "aborted")
+      },
+    }
+    await expect(googleOwner({ auth: cancelledTokenAuth }, tokenAccount, new AbortController().signal)).rejects.toMatchObject({ code: "CANCELLED" })
+
+    const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" })
+    const abortTokenAuth = {
+      ...projectAuth,
+      async token() {
+        throw abortErr
+      },
+    }
+    await expect(googleOwner({ auth: abortTokenAuth }, tokenAccount, new AbortController().signal)).rejects.toBe(abortErr)
+
+    const interactiveRaw = { access: "all", accounts: { work: { access: "write" } } }
+    const interactiveAccount = resolveAccount(fakeDeps({ options: interactiveRaw, directory }).deps.options, "work")
+    const preAborted = new AbortController()
+    preAborted.abort()
+    let scopesCalled = false
+    const preAbortedAuth = {
+      async token() {
+        return "unused"
+      },
+      async identity() {
+        return undefined
+      },
+      async scopes() {
+        scopesCalled = true
+        return []
+      },
+    }
+    await expect(googleOwner({ auth: preAbortedAuth }, interactiveAccount, preAborted.signal)).rejects.toMatchObject({ code: "CANCELLED" })
+    expect(scopesCalled).toBe(false)
+
+    const cancelledIdentityAuth = {
+      async token() {
+        return "unused"
+      },
+      async identity() {
+        throw new ColabError("CANCELLED", "aborted")
+      },
+      async scopes() {
+        return ["https://www.googleapis.com/auth/colaboratory"]
+      },
+    }
+    await expect(googleOwner({ auth: cancelledIdentityAuth }, interactiveAccount, new AbortController().signal)).rejects.toMatchObject({ code: "CANCELLED" })
+
+    const authRequiredIdentityAuth = {
+      ...cancelledIdentityAuth,
+      async identity() {
+        throw new ColabError("AUTH_REQUIRED", "reauth")
+      },
+    }
+    await expect(googleOwner({ auth: authRequiredIdentityAuth }, interactiveAccount, new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" })
+
+    const adcRaw = { access: "all", accounts: { work: { backend: "enterprise", mode: "adc", project: "example-project", region: "us-central1" } } }
+    const adcBase = fakeDeps({ options: adcRaw, directory })
+    const adcCancelHandlers = createHandlers({ deps: { ...adcBase.deps, auth: cancelledIdentityAuth }, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, adcRaw), problems: [], accountEvents: silentAccountEvents })
+    const adcCancelStatus = (await adcCancelHandlers.status!.run({}, call("default"))) as { accounts: readonly { state: string }[] }
+    expect(adcCancelStatus.accounts[0]?.state).toBe("error")
+
+    const adcAuthReqHandlers = createHandlers({ deps: { ...adcBase.deps, auth: authRequiredIdentityAuth }, manifest, version, hostVersion: "2.6.7", profiles: accountsFor(manifest, adcRaw), problems: [], accountEvents: silentAccountEvents })
+    const adcAuthReqStatus = (await adcAuthReqHandlers.status!.run({}, call("default"))) as { accounts: readonly { state: string }[] }
+    expect(adcAuthReqStatus.accounts[0]?.state).toBe("needs_sign_in")
   })
 
   test("usage is the rich product status", async () => {

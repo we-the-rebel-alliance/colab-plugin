@@ -85,7 +85,22 @@ async function signedIn(host: Awaited<ReturnType<typeof isolatedHost>>["host"], 
   }
   await host.credential.create({
     integrationID: server.integrationID!,
-    value: { type: "oauth", methodID: "google", refresh: "", access: "host-test-access", expires: 0, metadata: {} },
+    value: {
+      type: "oauth",
+      methodID: "google",
+      refresh: "",
+      access: "host-test-access",
+      expires: 0,
+      metadata: {
+        clientId: "test-client.apps.googleusercontent.com",
+        clientSecret: ["not", "a", "real", "value"].join("-"),
+        clientSource: "plugin",
+        access: "read",
+        requestedScopes: ["openid", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/colaboratory"],
+        grantedScopes: ["openid", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/colaboratory"],
+        identity: { email: "alice@example.test", verified: true },
+      },
+    },
     activate: true,
   })
   return session.id
@@ -121,15 +136,41 @@ it("answers a signed-in events_list page over the real 2.6.7 RPC door", async ()
   try {
     const sessionID = await signedIn(world.host, world.project)
     await seedRun()
+    const statusAnswer = await world.host.rpc.call({
+      rpcID: "colab",
+      method: "status",
+      input: { sessionID, input: {} },
+      location: { directory: world.project },
+    })
+    const statusAccounts = (statusAnswer.output as { accounts: readonly { alias: string; owner?: { id: string; label: string } }[] }).accounts
+    const runsProbeAnswer = await world.host.rpc.call({
+      rpcID: "colab",
+      method: "probe",
+      input: { sessionID, input: { source: "runs" } },
+      location: { directory: world.project },
+    })
+    const runtimesProbeAnswer = await world.host.rpc.call({
+      rpcID: "colab",
+      method: "probe",
+      input: { sessionID, input: { source: "runtimes" } },
+      location: { directory: world.project },
+    })
     const answer = await world.host.rpc.call({
       rpcID: "colab",
       method: "events_list",
       input: { sessionID, input: { source: "runs", limit: 10 } },
       location: { directory: world.project },
     })
-    const page = answer.output as { source: string; account: string; events: readonly unknown[]; trust: string }
+    const page = answer.output as { source: string; account: string; owner: { id: string; label: string }; events: readonly unknown[]; trust: string }
+    const runsProbe = runsProbeAnswer.output as { owner: { id: string; label: string } }
+    const runtimesProbe = runtimesProbeAnswer.output as { owner: { id: string; label: string } }
+    const statusOwner = statusAccounts.find((account) => account.alias === "default")?.owner
     expect(page.source).toBe("runs")
     expect(page.account).toBe("default")
+    expect(page.owner.id).toBe("mailto:alice@example.test")
+    expect(statusOwner).toEqual(page.owner)
+    expect(runsProbe.owner).toEqual(page.owner)
+    expect(runtimesProbe.owner).toEqual(page.owner)
     expect(page.trust).toBe("untrusted")
     expect(page.events.length).toBeGreaterThan(0)
   } finally {

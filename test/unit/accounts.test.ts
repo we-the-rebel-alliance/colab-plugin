@@ -36,7 +36,7 @@ describe("accounts", () => {
     ])
     const answer = statusAnswer({
       manifest,
-      version: "0.0.0-beta.5",
+      version: "0.0.0-beta.6",
       hostVersion: "2.6.7",
       accounts: statuses,
       problems: [],
@@ -44,7 +44,7 @@ describe("accounts", () => {
     })
     expect(answer).toMatchObject({
       name: "colab",
-      version: "0.0.0-beta.5",
+      version: "0.0.0-beta.6",
       host: { version: "2.6.7", range: "2.6.7", tested: [] },
       state: "needs_sign_in",
       accounts: statuses,

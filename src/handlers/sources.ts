@@ -5,7 +5,7 @@
 import { EVENTS_LIST_INPUT_SCHEMA, PAGE_SCHEMA, parseEventsListInput } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Deps } from "../provider/index.js"
-import { localOwner } from "../provider/owner.js"
+import { googleOwner } from "../provider/owner.js"
 import { listRuns, RUNS } from "../sources/runs.js"
 import { readRuntimes, RUNTIMES } from "../sources/runtimes.js"
 import { providerAccount } from "./context.js"
@@ -50,7 +50,8 @@ export function eventsListHandler(deps: Deps): MethodHandler {
         if (!parsed.ok) throw new RegisterError(refusal("INPUT_INVALID", `events_list's input is invalid: ${parsed.problems.join("; ")}`, "Fix the input as the method's schema says, then call it again."))
         if (parsed.value.source !== undefined && parsed.value.source !== RUNS) throw unknownSource(parsed.value.source, RUNS)
         const account = providerAccount(deps, call.account)
-        return listRuns({ ledger: deps.ledger, clock: deps.clock, ledgerDays: deps.options.ledgerDays }, account.alias, localOwner(), { ...parsed.value, account: account.alias })
+        const owner = await googleOwner(deps, account, call.signal)
+        return listRuns({ ledger: deps.ledger, clock: deps.clock, ledgerDays: deps.options.ledgerDays }, account.alias, owner, { ...parsed.value, account: account.alias })
       })
     },
   }

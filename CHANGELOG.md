@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.0-beta.6 (2026-12-28)
+
+- **Account owner consistency:** `colab.runs` (`events_list` and `probe`) now reports the signed-in account owner (`mailto:<email>` or `colab:account:<alias>`), matching `colab.runtimes` and `status`.
+- **Conformance:** updates `fixtures/conformance.json` so `colab.runs`, `colab.runtimes`, `probe` and `status` share the verified account owner and records the verified `ownerSwap` refusal (`CURSOR_INVALID`).
+
 ## 0.0.0-beta.5 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`, and rebuilds `dist/index.js`.
