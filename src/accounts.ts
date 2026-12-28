@@ -168,7 +168,7 @@ function resolveDynamicProfile(alias: string, raw: unknown): ResolvedAccount {
     alias,
     backend: account.backend,
     mode: account.mode,
-    access: account.access ?? "read",
+    access: account.access ?? (alias === "default" ? "write" : "read"),
     drive: account.drive ?? account.backend === "colab",
     runAsUser: account.runAsUser,
     ...(account.project !== undefined ? { project: account.project } : {}),
@@ -327,11 +327,15 @@ export async function registerColabAccounts(
   let lastRegProblems: string[] = []
   const attachProblems = new Map<string, string>()
   const aliasEpochs = new Map<string, number>()
+  const removingAliases = new Set<string>()
   const bumpAliasEpoch = (alias: string): void => {
     aliasEpochs.set(alias, (aliasEpochs.get(alias) ?? 0) + 1)
   }
   const isAliasLive = (alias: string, account: ResolvedAccount, epoch: number): boolean =>
-    !stopped.signal.aborted && byAlias.get(alias) === account && (aliasEpochs.get(alias) ?? 0) === epoch
+    !stopped.signal.aborted &&
+    !removingAliases.has(alias) &&
+    byAlias.get(alias) === account &&
+    (aliasEpochs.get(alias) ?? 0) === epoch
   const inFlightChecks = new Set<Promise<void>>()
   const trackCheck = (task: Promise<void>): void => {
     const tracked = task.catch(() => undefined).finally(() => {
@@ -368,7 +372,14 @@ export async function registerColabAccounts(
         continue
       }
       try {
-        nextResolved.push(resolveDynamicProfile(entry.alias, entry.profile))
+        const resolved = resolveDynamicProfile(entry.alias, entry.profile)
+        const previous = previousByAlias.get(entry.alias)
+        // Preserve unaffected sibling references so their attach/check epochs stay intact across add/remove.
+        if (previous !== undefined && JSON.stringify(previous) === JSON.stringify(resolved)) {
+          nextResolved.push(previous)
+        } else {
+          nextResolved.push(resolved)
+        }
       } catch (error) {
         profileProblems.push(`accounts.${entry.alias}: ${messageOf(error)}`)
       }
@@ -658,7 +669,7 @@ export async function registerColabAccounts(
           throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
         }
         const profileProblems = applyProfiles(manager.profiles())
-        setProblems([...lastRegProblems, ...result.value.problems, ...profileProblems])
+        setProblems([...result.value.problems, ...profileProblems])
         await schedule()
         return strictAddOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
       })
@@ -673,7 +684,17 @@ export async function registerColabAccounts(
             next: "Remove static accounts from options.accounts in opencode.json and reload.",
           })
         }
-        const result = await manager.remove(removeInput)
+        const targetAlias = typeof removeInput?.alias === "string" && !staticAccounts.has(removeInput.alias) ? removeInput.alias : undefined
+        if (targetAlias !== undefined) {
+          removingAliases.add(targetAlias)
+          bumpAliasEpoch(targetAlias)
+        }
+        let result: Awaited<ReturnType<typeof manager.remove>>
+        try {
+          result = await manager.remove(removeInput)
+        } finally {
+          if (targetAlias !== undefined) removingAliases.delete(targetAlias)
+        }
         if (!result.ok) {
           const code = result.code === "ACCOUNT_UNKNOWN" ? "ACCOUNT_UNKNOWN" : "INPUT_INVALID"
           throw new ColabError(code, result.what, { next: result.next })
@@ -684,7 +705,7 @@ export async function registerColabAccounts(
         attached.delete(removedAlias)
         await held?.dispose().catch(() => undefined)
         const profileProblems = applyProfiles(manager.profiles(), false)
-        setProblems([...lastRegProblems, ...result.value.problems, ...profileProblems])
+        setProblems([...result.value.problems, ...profileProblems])
         lastState.delete(removedAlias)
         await input.onRevoke?.(removedAlias)
         return strictRemoveOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
@@ -695,7 +716,8 @@ export async function registerColabAccounts(
     async detach() {
       stopped.abort()
       await queue.catch(() => undefined)
-      await Promise.allSettled([startup, listen, ...inFlightChecks])
+      await Promise.allSettled([startup, listen])
+      await Promise.allSettled([...inFlightChecks])
       for (const entry of attached.values()) await entry.dispose().catch(() => undefined)
       detachHost()
     },
