@@ -195,7 +195,7 @@ describe("the repository style", () => {
       devDependencies: Record<string, string>
       capabilities: { version: number; plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(manifest.version).toBe("0.0.0-beta.4")
+    expect(manifest.version).toBe("0.0.0-beta.5")
     expect(manifest.capabilities.version).toBe(2)
     expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
     for (const name of ["@opencode/client", "@opencode/plugin", "@opencode/sdk"]) expect(manifest.devDependencies[name], name).toBe("2.6.7")
@@ -359,14 +359,14 @@ describe("the repository style", () => {
     }
   })
 
-  test("the package is private, on version 0.0.0-beta.4, and publishes nothing to npm", () => {
+  test("the package is private, on version 0.0.0-beta.5, and publishes nothing to npm", () => {
     const manifest = JSON.parse(read("package.json")) as {
       version: string
       private?: boolean
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.0-beta.4")
+    expect(manifest.version).toBe("0.0.0-beta.5")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)
