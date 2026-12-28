@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { redactValue } from "@we-the-rebel-alliance/plugin-contract/kit"
@@ -18,6 +18,7 @@ import { PLAN_ACTIONS, type PlanAction } from "../../src/domain/actions.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, pkg, version } from "../../src/manifest.js"
 import { accountSignal } from "../../src/handlers/status.js"
+import * as ownerModule from "../../src/provider/owner.js"
 import { fakeDeps, type Fakes } from "../fakes/index.js"
 import { ScriptedGcs } from "../fakes/enterprise-gcs.js"
 import { ScriptedVertex } from "../fakes/enterprise-vertex.js"
@@ -284,19 +285,50 @@ describe("conformance recording", () => {
     const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
     const emitted: Emitted[] = []
 
-    const workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {
+    const ownerSpy = vi.spyOn(ownerModule, "localOwner").mockReturnValue(FIXTURE_OWNER)
+    let workPage: {
       cursor: string
       account: string
       source: string
-      events: readonly unknown[]
+      events: readonly { external_id: string }[]
     }
-    const personalPage = (await handlers.events_list!.run({ source: "runs" }, call("personal", emitted))) as { cursor: string }
+    let personalPage: { cursor: string; events: readonly { external_id: string }[] }
+    let ownerSwapCode: string
+    let probeRuns: Record<string, unknown>
+    try {
+      workPage = (await handlers.events_list!.run({ source: "runs" }, call("work", emitted))) as {
+        cursor: string
+        account: string
+        source: string
+        events: readonly { external_id: string }[]
+      }
+      personalPage = (await handlers.events_list!.run({ source: "runs" }, call("personal", emitted))) as {
+        cursor: string
+        events: readonly { external_id: string }[]
+      }
+      ownerSpy.mockReturnValue({ id: "os-user:other@fixture", label: "other on fixture" })
+      ownerSwapCode = await codeOf(async () =>
+        handlers.events_list!.run({ source: "runs", cursor: workPage.cursor }, call("work", emitted)),
+      )
+      ownerSpy.mockReturnValue(FIXTURE_OWNER)
+      probeRuns = (await handlers.probe!.run({ source: "runs" }, call("work", emitted))) as Record<string, unknown>
+    } finally {
+      ownerSpy.mockRestore()
+    }
     const fixed = { ...(workPage as unknown as Record<string, unknown>), owner: FIXTURE_OWNER }
     const required = resolveAccount(profiles.map((profile) => ({ alias: profile.alias })), {})
     const unknown = resolveAccount(profiles.map((profile) => ({ alias: profile.alias })), { account: "nobodyhere" })
     const crossed = await codeOf(async () => handlers.events_list!.run({ source: "runs", cursor: workPage.cursor }, call("personal", emitted)))
+    expect(ownerSwapCode).toBe("CURSOR_INVALID")
+    const workEventIds = workPage.events.map((event) => event.external_id)
+    const personalEventIds = personalPage.events.map((event) => event.external_id)
+    const isolated =
+      workEventIds.length > 0 &&
+      personalEventIds.length > 0 &&
+      workEventIds.every((id) => id === "run-work-1") &&
+      personalEventIds.every((id) => id === "run-personal-1")
+    expect(isolated).toBe(true)
 
-    const probeRuns = { ...((await handlers.probe!.run({ source: "runs" }, call("work", emitted))) as Record<string, unknown>), owner: FIXTURE_OWNER }
     const probeRuntimes = await handlers.probe!.run({ source: "runtimes" }, call("work", emitted))
     const snapshot = await handlers.runtimes_read!.run({ source: "runtimes" }, call("work", emitted))
     const status = await handlers.status!.run({}, call("default", emitted))
@@ -319,7 +351,7 @@ describe("conformance recording", () => {
 
     const actions = [...(await recordedActions()), ...(await recordedDirectActions())]
     const fixture = {
-      $comment: "Recorded from the plugin's own handlers over the in-memory provider: two synthetic accounts, both sources, a write that emits changed, the strict status, and every non-local action's preview and commit under a valid grant and the four refusals #40 names. No Google account, no real owner and no live provider are involved, so the live T1 account cases are not run; the aliases, required, unknown and cursor cases are the recorded ones.",
+      $comment: "Recorded from the plugin's own handlers over the in-memory provider: two synthetic accounts, both sources, a write that emits changed, the strict status, and every non-local action's preview and commit under a valid grant and the four refusals #40 names. No Google account, no real owner and no live provider are involved, so the live T1 account cases are not run; the aliases, required, unknown, cursor, isolation and ownerSwap cases are the recorded ones.",
       plugin: pkg.name,
       namespace: manifest.plugin.summary,
       accounts: {
@@ -328,6 +360,19 @@ describe("conformance recording", () => {
         required: { method: "events_list", code: required.ok ? "ok" : required.code },
         unknown: { method: "events_list", account: "nobodyhere", code: unknown.ok ? "ok" : unknown.code },
         cursors: [{ method: "events_list", account: "work", other: "personal", code: crossed }],
+        isolation: {
+          method: "events_list",
+          first: "work",
+          second: "personal",
+          isolated,
+        },
+        ownerSwap: {
+          method: "events_list",
+          account: "work",
+          previousOwner: FIXTURE_OWNER.id,
+          nextOwner: "os-user:other@fixture",
+          code: ownerSwapCode,
+        },
       },
       sources: {
         "colab.runs": {

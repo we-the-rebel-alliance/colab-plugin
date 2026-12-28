@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.0-beta.4 (2026-12-28)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.5, commit `3081bcae078bbaa07cdee097e6dc96427004bce5`.
+- **Dynamic accounts (`accounts_add` and `accounts_remove`):** switches integration registration to `createDynamicAccountsManager` when the host provides persistent storage, registers handlers with live `getAccounts` before calling `sync()`, declares `accounts_add` and `accounts_remove` on the primary `colab` RPC (`class: "admin"`, `effect: "ask"`, `accounts: "none"`) with strict outputs, syncs `options.accounts` and MCP integrations live without restarting, and removes only the named alias without disturbing siblings.
+- **Quiet skills:** registers skills through `createQuietSurface` / `hasConnectedAccount`, gated by `createSkillsSync`, so skills remain unregistered until an account is connected.
+- **Owner identity and cursor binding:** validates and normalises verified `mailto:` owners strictly via `mailtoOwner()`, binds `colab.runs` cursors with an owner-id SHA-256 digest (`o`), refuses mismatched or unbound `mailto:` cursors with `CURSOR_INVALID`, and records verified `ownerId` on plans so commits refuse owner swaps with `ACCOUNT_MISMATCH`.
+- **Conformance and commands:** updates `fixtures/conformance.json` with `accounts.isolation` and `accounts.ownerSwap`, removes hardcoded `"default"` command fallbacks when no accounts are configured, and delegates `serverNameFor` to `accountName`.
+
 ## 0.0.0-beta.3 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.

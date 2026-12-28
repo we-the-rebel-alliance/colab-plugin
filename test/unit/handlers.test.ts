@@ -74,7 +74,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.3", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.0-beta.4", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
@@ -165,8 +165,10 @@ describe("changed after every change (contract §4.7)", () => {
       if (action.startsWith("schedule.")) expect(capability, action).toBe("colab.schedules")
       if (action.startsWith("drive.")) expect(capability, action).toBe("colab.notebooks")
     }
-    // The manifest's non-read methods are the mapped ones plus the two plan commits, whose areas come from the action.
-    const changing = Object.entries(manifest.methods).filter(([, item]) => item.class !== "read").map(([name]) => name)
+    // The manifest's non-read methods are the mapped ones plus the two plan commits (excluding admin dynamic-account methods).
+    const changing = Object.entries(manifest.methods)
+      .filter(([name, item]) => item.class !== "read" && name !== "accounts_add" && name !== "accounts_remove")
+      .map(([name]) => name)
     expect(changing.sort()).toEqual([...Object.keys(methods), "delete", "write"].sort())
     expect(() => changedCapability("status")).toThrow("no capability")
   })

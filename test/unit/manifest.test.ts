@@ -50,16 +50,16 @@ function comparable(value: unknown): unknown {
 }
 
 describe("the manifest", () => {
-  test("validates as v2 and names one package and 40 methods, 8 of them pass-through", () => {
+  test("validates as v2 and names one package and 42 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.0-beta.3")
+    expect(version).toBe("0.0.0-beta.4")
     expect(manifest.version).toBe(2)
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(300)
-    expect(Object.keys(manifest.methods)).toHaveLength(40)
+    expect(Object.keys(manifest.methods)).toHaveLength(42)
     // Every change is previewed and then committed: the two plan/commit pairs and the seven direct tools' own.
     expect(Object.keys(manifest.methods).filter((name) => name.startsWith("plan_")).sort()).toEqual([
       "plan_cancel",
@@ -177,9 +177,9 @@ describe("the manifest", () => {
     }
     // A commit method names at most one action, so `register` maps each commit to the grant's action without guessing.
     for (const [method, count] of commits) expect({ method, count }).toEqual({ method, count: 1 })
-    // Every non-read method either commits a plan or is `mcp:`; none is a direct write with no preview.
+    // Every non-read method either commits a plan, manages dynamic accounts, or is `mcp:`; none is a direct write with no preview.
     for (const [name, method] of Object.entries(manifest.methods)) {
-      if (method.class === "read" || name.startsWith("mcp:")) continue
+      if (method.class === "read" || name.startsWith("mcp:") || name === "accounts_add" || name === "accounts_remove") continue
       expect({ name, commits: method.commits !== undefined }).toEqual({ name, commits: true })
     }
   })

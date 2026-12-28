@@ -1,7 +1,7 @@
 # Architecture
 
 The plugin is one `Plugin.define` in `src/index.ts`. It calls `assertHost`, loads the options, builds the provider,
-registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 40 methods
+registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 42 methods
 through the agent tool, Code Mode and RPC, generates the access rules, and owns input checks, account resolution, plan ids,
 permissions and the bus. `src/grant.ts` wires the action-grant verifier from the host's published Ed25519 key and a
 host-injected trusted single-use journal (the join to #230). Plugin-owned `ctx.storage` is never a grant ledger; with

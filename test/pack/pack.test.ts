@@ -18,7 +18,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
 import { afterAll, describe, expect, test } from "vitest"
-import { parse as parseYaml } from "yaml"
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url))
 const WORK = mkdtempSync(join(tmpdir(), "colab-pack-"))
@@ -60,10 +59,12 @@ function isolated(base: string): NodeJS.ProcessEnv {
 
 const PACKAGE = "@we-the-rebel-alliance/colab-plugin"
 
-/** The 32 effective tool ids of the surface: 40 methods less the 8 pass-through `mcp:` reads. */
+/** The 34 effective tool ids of the surface: 42 methods less the 8 pass-through `mcp:` reads. */
 const TOOL_IDS = [
   "colab_status",
   "colab_accounts_list",
+  "colab_accounts_add",
+  "colab_accounts_remove",
   "colab_probe",
   "colab_usage",
   "colab_specs",
@@ -195,7 +196,7 @@ describe("the packed tarball", () => {
     expect([...pkg.files].sort()).toEqual(["LICENSE", "NOTICE", "README.md", "assets", "dist", "presentation.v1.json", "skills"].sort())
     expect(pkg.dependencies).toBeUndefined()
     expect(pkg.peerDependencies).toBeUndefined()
-    expect(Object.keys(pkg.capabilities.methods)).toHaveLength(40)
+    expect(Object.keys(pkg.capabilities.methods)).toHaveLength(42)
     expect(Object.keys(pkg.capabilities.methods).filter((method) => method.startsWith("mcp:"))).toHaveLength(8)
 
     // The temp checkout is an install fixture: the host module must resolve from its cache, and a git dependency's
@@ -243,7 +244,7 @@ describe("the packed tarball", () => {
       rpc: { id: string; methods: string[] }
     }
     expect(output.ok).toBe(true)
-    expect(output.output).toMatchObject({ name: "colab", version: "0.0.0-beta.3", state: "needs_sign_in" })
+    expect(output.output).toMatchObject({ name: "colab", version: "0.0.0-beta.4", state: "needs_sign_in" })
     expect([...output.tools].sort()).toEqual([...TOOL_IDS].sort())
     // Parity: every tool the pre-4a surface exposed survives, except the one the contract split into two plans.
     for (const id of OLD_TOOL_IDS.filter((tool) => tool !== "colab_plan")) expect(output.tools).toContain(id)
@@ -269,28 +270,15 @@ describe("the packed tarball", () => {
         .map((entry) => entry.name)
         .sort()
       expect(repoSkills).toEqual(["colab", "colab-notebooks"])
-      // OpenCode activates a location's plugins after its first session, asynchronously; wait for every repo skill.
-      const skills = await waitFor(readSkills, (answer) => repoSkills.every((id) => answer.data.some((skill) => skill.id === id)))
-      // The project is empty, so those ids can only come from the plugin's own registration. Each served
-      // description must equal what a real YAML parser reads from the committed frontmatter, not `>` or `|`.
-      for (const id of repoSkills) {
-        const text = readFileSync(join(ROOT, "skills", id, "SKILL.md"), "utf8")
-        const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1]
-        expect(front, id).toBeDefined()
-        const parsed = parseYaml(front!) as { name?: unknown; description?: unknown }
-        expect(parsed.name, id).toBe(id)
-        const description = typeof parsed.description === "string" ? parsed.description.trim() : ""
-        expect(description, id).not.toBe("")
-        expect(description, id).not.toBe(">")
-        expect(description, id).not.toBe("|")
-        const served = skills?.data.find((skill) => skill.id === id)
-        expect(served?.description, id).toBe(description)
-        expect(served?.description.length, id).toBeLessThanOrEqual(300)
-      }
       const commands = await waitFor(readCommands, (answer) => answer.data.some((command) => command.name === "colab"))
       const commandNames = commands?.data.map((command) => command.name) ?? []
       for (const name of ["colab", "colab-doctor", "colab-cleanup"]) expect(commandNames).toContain(name)
       expect(commandNames).not.toContain("colab-status")
+      // No account is connected on the isolated CLI service, so skills remain quiet until an account connects.
+      const quietSkills = readSkills()
+      for (const id of repoSkills) {
+        expect(quietSkills.data.find((skill) => skill.id === id), id).toBeUndefined()
+      }
     } finally {
       try {
         run(binary, ["service", "stop"], project, cliHome)
