@@ -10,6 +10,7 @@ import type { EventsOwner } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ColabError } from "../domain/errors.js"
 import type { Deps } from "./index.js"
+import type { Identity } from "./ports.js"
 import type { ResolvedAccount } from "../options.js"
 import { accessNextStep } from "./auth/host.js"
 
@@ -21,6 +22,12 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 export const syntheticOwnerId = (alias: string) => `colab:account:${alias}`
 
 const cutLabel = (text: string) => (text.length <= 200 ? text : `${text.slice(0, 199)}…`)
+
+/** Shared owner descriptor for `token`-mode accounts across `status`, `probe` and `events_list`. */
+export const tokenOwner = (alias: string): EventsOwner => ({
+  id: syntheticOwnerId(alias),
+  label: cutLabel(`${alias} (an access token from the environment; Google is not asked whose it is)`),
+})
 
 /** Validate and normalise a verified email address into a `mailto:` owner identity. */
 export function mailtoOwner(raw: string | undefined): EventsOwner | undefined {
@@ -106,25 +113,34 @@ function notSignedIn(account: ResolvedAccount): RegisterError {
   )
 }
 
-/** The Google owner of `account`, or NEEDS_SIGN_IN when it has no credential. */
+/** The Google owner of `account`, or NEEDS_SIGN_IN when it has no credential (matching `status`). */
 export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAccount, signal: AbortSignal): Promise<EventsOwner> {
   const alias = account.alias
   if (account.mode === "interactive") {
     const scopes = await deps.auth.scopes(alias)
     if (scopes.length === 0) throw notSignedIn(account)
   } else if (account.mode === "token") {
-    await deps.auth.token(alias, [], signal).catch(() => {
-      throw notSignedIn(account)
-    })
-    return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (an access token from the environment; Google is not asked whose it is)`) }
+    try {
+      await deps.auth.token(alias, [], signal)
+    } catch (error) {
+      if (ColabError.is(error) && error.code === "AUTH_REQUIRED") throw notSignedIn(account)
+      throw error
+    }
+    return tokenOwner(alias)
   }
-  const identity = await deps.auth.identity(alias, signal).catch(() => undefined)
+  let identity: Identity | undefined
+  try {
+    identity = await deps.auth.identity(alias, signal)
+  } catch (error) {
+    if (isAbortError(error) || (ColabError.is(error) && error.code === "AUTH_REQUIRED")) throw error
+    identity = undefined
+  }
   if (identity && identity.verified) {
     const verified = mailtoOwner(identity.email)
     if (verified !== undefined) return verified
   }
-  const why = account.mode === "adc" ? "application default credentials that name no email" : "Google named no verified email at sign-in"
-  return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (${why})`) }
+  if (account.mode === "adc") throw notSignedIn(account)
+  return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (Google named no verified email at sign-in)`) }
 }
 
 function isAbortError(error: unknown): boolean {

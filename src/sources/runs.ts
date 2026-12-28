@@ -1,6 +1,6 @@
 /**
  * The `colab.runs` source: one event per finished run or Enterprise job this plugin started, from its own ledger.
- * No network call and no Google read; a page works with no account signed in.
+ * No network call and no Google read; callers resolve the signed-in account owner before reading.
  *
  * The cursor is bound to `(colab, runs, account)`. A page walks the ledger's append log after the cursor in order, so a
  * burst drains and the cursor moves on every page; an expired window answers one `gap: expired`; a ledger that was reset

@@ -8,7 +8,7 @@ import { DISPLAY_NAME } from "../constants.js"
 import type { Manifest } from "../manifest.js"
 import type { Deps } from "../provider/index.js"
 import { accessNextStep } from "../provider/auth/host.js"
-import { googleOwner, localOwner, mailtoOwner, syntheticOwnerId } from "../provider/owner.js"
+import { googleOwner, localOwner, mailtoOwner, tokenOwner } from "../provider/owner.js"
 import type { ResolvedAccount } from "../options.js"
 
 const EMPTY = { type: "object", properties: {}, additionalProperties: false }
@@ -24,7 +24,7 @@ export async function accountSignal(deps: Deps, account: ResolvedAccount): Promi
     if (account.mode === "token") {
       const value = account.tokenEnv ? process.env[account.tokenEnv] : undefined
       if (!value || value.trim() === "") return { state: "needs_sign_in" }
-      return { state: "ready", owner: { id: syntheticOwnerId(account.alias), label: `${account.alias} (an access token from the environment)` } }
+      return { state: "ready", owner: tokenOwner(account.alias) }
     }
     const identity = await deps.auth.identity(account.alias, new AbortController().signal).catch(() => undefined)
     if (identity && identity.verified) {

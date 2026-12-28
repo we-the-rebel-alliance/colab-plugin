@@ -323,9 +323,12 @@ describe("conformance recording", () => {
       personalEventIds.every((id) => id === "run-personal-1")
     expect(isolated).toBe(true)
 
-    const probeRuntimes = await handlers.probe!.run({ source: "runtimes" }, call("work", emitted))
+    const probeRuntimes = (await handlers.probe!.run({ source: "runtimes" }, call("work", emitted))) as Record<string, unknown>
     const snapshot = await handlers.runtimes_read!.run({ source: "runtimes" }, call("work", emitted))
-    const status = await handlers.status!.run({}, call("default", emitted))
+    const status = (await handlers.status!.run({}, call("default", emitted))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
+    expect((probeRuntimes.owner as { id: string }).id).toBe(FIXTURE_OWNER.id)
+    expect(status.accounts.find((account) => account.alias === "work")?.owner?.id).toBe(FIXTURE_OWNER.id)
+    expect(status.accounts.find((account) => account.alias === "personal")?.owner?.id).toBe(PERSONAL_OWNER.id)
 
     // `cleanup` is a commit now, so the recorder drives its preview and then its commit.
     const cleanupPlan = (await handlers.plan_cleanup!.run({}, call("work", emitted))) as Record<string, unknown>
@@ -363,6 +366,7 @@ describe("conformance recording", () => {
         ownerSwap: {
           method: "events_list",
           account: "work",
+          // Non-email placeholders stay distinct after `redactValue`, while the test above swaps real mailto owners.
           previousOwner: "mailto:owner-prev",
           nextOwner: "mailto:owner-next",
           code: ownerSwapCode,
