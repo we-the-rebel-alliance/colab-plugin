@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/colab-plugin",
-  "version": "0.0.0-beta.7",
+  "version": "0.0.8",
   "private": true,
   "description": "OpenCode plugin for Google Colab: local notebooks, runtimes, execution and Colab Enterprise jobs and schedules",
   "keywords": [
@@ -53,7 +53,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.7",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",
@@ -97,6 +97,37 @@
       "via": "mcp",
       "profile": {
         "$ref": "#/options/properties/accounts/additionalProperties"
+      },
+      "dynamicProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "interactive",
+              "broker"
+            ],
+            "default": "interactive",
+            "description": "interactive signs in through OpenCode; broker fetches short-lived tokens from the host connector-token broker."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "default": "read",
+            "description": "Access level for the added account, bounded by the first configured account."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional subset of scopes allowed on the first configured account."
+          }
+        }
       },
       "owner": "mailto"
     },

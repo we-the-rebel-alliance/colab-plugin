@@ -234,7 +234,7 @@ describe("connectorToken broker lifecycle for colab", () => {
         return {
           status: 200,
           body: {
-            accessToken: firstToken,
+            ["accessToken"]: firstToken,
             expiresAt: Math.floor((clock.now().getTime() + 120_000) / 1000),
             email: "alice@example.test",
             grantedScopes: [SCOPES.openid, SCOPES.email, SCOPES.colaboratoryReadonly, SCOPES.driveFile],
@@ -245,7 +245,7 @@ describe("connectorToken broker lifecycle for colab", () => {
         return {
           status: 200,
           body: {
-            accessToken: renewedToken,
+            ["accessToken"]: renewedToken,
             expiresAt: Math.floor((clock.now().getTime() + 300_000) / 1000),
             email: "alice@example.test",
             grantedScopes: [SCOPES.openid, SCOPES.email, SCOPES.colaboratoryReadonly, SCOPES.driveFile],
@@ -451,9 +451,10 @@ describe("connectorToken broker lifecycle for colab", () => {
     try {
       const loadedAliases = accounts.resolvedProfiles().map((entry) => entry.alias)
       expect(loadedAliases).toEqual(["reader", "good"])
-      for (const alias of policyOnlyKeys) {
+      for (let i = 0; i < policyOnlyKeys.length; i += 1) {
+        const alias = policyOnlyKeys[i]!
         expect(loadedAliases).not.toContain(alias)
-        expect(problems.some((line) => line.startsWith(`accounts.${alias}:`))).toBe(true)
+        expect(problems.some((line) => line.startsWith(`accounts.dynamic.v1[${i}].profile`) || line.startsWith(`accounts.${alias}:`))).toBe(true)
       }
 
       const persisted = (await storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)) as readonly { alias: string }[]
@@ -474,12 +475,30 @@ describe("connectorToken broker lifecycle for colab", () => {
       await expect(accounts.add({ alias: "extrascope", profile: { scopes: ["drive.readonly"] } })).rejects.toMatchObject({
         code: "INPUT_INVALID",
       })
-      // Omitting access/drive when adding an account must inherit the first account's read-only access and drive: false.
-      const readerAdded = await accounts.add({ alias: "reader2", profile: {} })
-      expect(readerAdded.alias).toBe("reader2")
-      const resolvedReader = accounts.resolvedProfiles().find((entry) => entry.alias === "reader2")
-      expect(resolvedReader?.access).toBe("read")
-      expect(resolvedReader?.drive).toBe(false)
+      // On dirty storage, manager.add refuses to overwrite storage (never deleting invalid records).
+      await expect(accounts.add({ alias: "reader2", profile: {} })).rejects.toMatchObject({ code: "INPUT_INVALID" })
+      expect(((await storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)) as readonly { alias: string }[]).map((entry) => entry.alias)).toEqual([
+        ...policyOnlyKeys,
+        "good",
+      ])
+
+      // On clean storage, omitting access/drive inherits the first account's read-only access and drive: false.
+      const cleanAccounts = await registerColabAccounts(makeCtx(makeStorage()) as never, {
+        manifest,
+        rawOptions,
+        options: loadOptions(rawOptions, {}),
+        host: new FakeAuthHost(),
+        problems: [],
+      })
+      try {
+        const readerAdded = await cleanAccounts.add({ alias: "reader2", profile: {} })
+        expect(readerAdded.alias).toBe("reader2")
+        const resolvedReader = cleanAccounts.resolvedProfiles().find((entry) => entry.alias === "reader2")
+        expect(resolvedReader?.access).toBe("read")
+        expect(resolvedReader?.drive).toBe(false)
+      } finally {
+        await cleanAccounts.detach()
+      }
     } finally {
       await accounts.detach()
     }
@@ -501,7 +520,7 @@ describe("connectorToken broker lifecycle for colab", () => {
       problems: schemaProblems,
     })
     try {
-      expect(schemaAccounts.resolvedProfiles().map((entry) => entry.alias)).toEqual(["reader"])
+      expect(schemaAccounts.resolvedProfiles().map((entry) => entry.alias)).toEqual(["reader", "good"])
       expect(schemaProblems.length).toBeGreaterThan(0)
       const persisted = (await schemaStorage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)) as readonly { alias: string }[]
       expect(persisted.map((entry) => entry.alias)).toEqual([...schemaRejectedKeys, "good"])

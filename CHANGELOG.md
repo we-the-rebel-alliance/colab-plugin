@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.8 (2026-12-28)
+
+- **Contract `v0.8.1`:** moves to `plugin-contract` `v0.8.1`, commit `ac7885054679c116c4df5633dfd6a258063fd324`.
+- **Host connector-token broker mode (`colab`):** adds `mode: "broker"` using the host connector-token kind `"colab"` (never `"gws"`), automatic broker mode for unconfigured consumer accounts when a host broker is present, honest quiet status `"Your administrator has not set up Google Colab yet"` when unconfigured, `RATE_LIMITED` mapping on HTTP `429` or explicit rate-limit responses, and top-level `state: "error"` promotion when an account reports an error.
+- **Limit what an added account may set:** adds a closed `capabilities.accounts.dynamicProfile` schema and runtime validation for `accounts_add` and stored dynamic profiles (`mode` limited to `"interactive"` or `"broker"`, `access` bounded by the first configured account, `scopes` limited to a subset of the first configured account, plain identifiers rejecting URLs, templates, paths, and bare `host:port` values). Stored entries that fail validation are skipped and reported without being deleted from storage.
+- **Inherit first account limits on omitted fields:** dynamically added accounts inherit `access` (defaulting to `"read"`), `drive`, and `scopes` from the first configured account.
+- **Release metadata:** updates `package.json`, `package-lock.json`, `NOTICE`, `fixtures/conformance.json`, docs, and tests to `0.0.8`, and rebuilds `dist/index.js`.
+
 ## 0.0.0-beta.7 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.7, commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`, and rebuilds `dist/index.js`.

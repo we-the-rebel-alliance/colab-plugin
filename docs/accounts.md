@@ -15,7 +15,7 @@ Accounts are held by the **mcp** mechanism: the vendor's MCP server holds them.
 | Field | Type | Required |
 |---|---|---|
 | `backend` | `colab` \| `enterprise` | no |
-| `mode` | `interactive` \| `adc` \| `token` | no |
+| `mode` | `interactive` \| `adc` \| `token` \| `broker` | no |
 | `access` | `read` \| `write` | no |
 | `drive` | boolean | no |
 | `project` | string | no |

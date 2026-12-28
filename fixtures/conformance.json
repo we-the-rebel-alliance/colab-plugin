@@ -232,7 +232,7 @@
     ],
     "status": {
       "name": "colab",
-      "version": "0.0.0-beta.7",
+      "version": "0.0.8",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",
