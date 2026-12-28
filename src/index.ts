@@ -116,6 +116,8 @@ export default Plugin.define({
     let skillSurface: QuietSurface | undefined
     try {
       await accounts.sync()
+      // Initial fetchStatuses below already reflects the accounts synced above.
+      pendingSkillsSync = false
       const skills = readSkills()
       const fetchStatuses = async () =>
         Promise.all(accounts.resolvedProfiles().map((account) => accountSignal(deps, account)))

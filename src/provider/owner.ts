@@ -25,8 +25,9 @@ const cutLabel = (text: string) => (text.length <= 200 ? text : `${text.slice(0,
 
 /** Validate and normalise a verified email address into a `mailto:` owner identity. */
 export function mailtoOwner(raw: string | undefined): EventsOwner | undefined {
-  const email = raw?.trim().toLowerCase()
-  if (email === undefined || email === "" || email.length > 200 || CONTROL_CHAR.test(email) || LONE_SURROGATE.test(email) || !EMAIL_LABEL.test(email)) {
+  if (raw === undefined || CONTROL_CHAR.test(raw) || LONE_SURROGATE.test(raw)) return undefined
+  const email = raw.trim().toLowerCase()
+  if (email === "" || email.length > 200 || !EMAIL_LABEL.test(email)) {
     return undefined
   }
   const at = email.indexOf("@")
@@ -127,6 +128,10 @@ export async function googleOwner(deps: Pick<Deps, "auth">, account: ResolvedAcc
   return { id: syntheticOwnerId(alias), label: cutLabel(`${alias} (${why})`) }
 }
 
+function isAbortError(error: unknown): boolean {
+  return (ColabError.is(error) && error.code === "CANCELLED") || (error instanceof Error && error.name === "AbortError")
+}
+
 /** Resolve only a verified `mailto:` owner id for binding plans; returns `undefined` when unavailable. */
 export async function currentMailtoOwnerId(auth: Pick<Deps["auth"], "identity">, account: string, signal: AbortSignal): Promise<string | undefined> {
   try {
@@ -134,7 +139,7 @@ export async function currentMailtoOwnerId(auth: Pick<Deps["auth"], "identity">,
     if (!identity || !identity.verified) return undefined
     return mailtoOwner(identity.email)?.id
   } catch (error) {
-    if (ColabError.is(error) && error.code === "CANCELLED") throw error
+    if (isAbortError(error)) throw error
     return undefined
   }
 }
@@ -152,7 +157,7 @@ export async function assertPlanOwner(
     const identity = await auth.identity(account, signal)
     current = identity && identity.verified ? mailtoOwner(identity.email)?.id : undefined
   } catch (error) {
-    if (ColabError.is(error) && (error.code === "CANCELLED" || error.code === "AUTH_REQUIRED")) throw error
+    if (isAbortError(error) || (ColabError.is(error) && error.code === "AUTH_REQUIRED")) throw error
     current = undefined
   }
   if (current !== plannedOwnerId) {

@@ -139,10 +139,16 @@ function strictRemoveOutput(value: DynamicAccountRemoveOutput): DynamicAccountRe
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
 function resolveDynamicProfile(alias: string, raw: unknown): ResolvedAccount {
   const stripped: Record<string, unknown> = {}
-  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  if (isPlainObject(raw)) {
+    for (const [key, value] of Object.entries(raw)) {
       if (value !== undefined) Object.defineProperty(stripped, key, { value, enumerable: true, writable: true, configurable: true })
     }
   } else if (raw !== undefined) {
@@ -318,6 +324,21 @@ export async function registerColabAccounts(
         )
   const problems = input.problems ?? []
   const staticProblems: string[] = [...problems]
+  let lastRegProblems: string[] = []
+  const attachProblems = new Map<string, string>()
+  const aliasEpochs = new Map<string, number>()
+  const bumpAliasEpoch = (alias: string): void => {
+    aliasEpochs.set(alias, (aliasEpochs.get(alias) ?? 0) + 1)
+  }
+  const isAliasLive = (alias: string, account: ResolvedAccount, epoch: number): boolean =>
+    !stopped.signal.aborted && byAlias.get(alias) === account && (aliasEpochs.get(alias) ?? 0) === epoch
+  const inFlightChecks = new Set<Promise<void>>()
+  const trackCheck = (task: Promise<void>): void => {
+    const tracked = task.catch(() => undefined).finally(() => {
+      inFlightChecks.delete(tracked)
+    })
+    inFlightChecks.add(tracked)
+  }
   let registration: AccountsRegistration = {
     mechanism: "mcp",
     accounts: currentResolved.map((account) => ({ alias: account.alias, name: accountName(PLUGIN_NAME, account.alias) })),
@@ -336,7 +357,8 @@ export async function registerColabAccounts(
     return next
   }
 
-  const applyProfiles = (profiles: readonly AccountProfile[]): readonly string[] => {
+  const applyProfiles = (profiles: readonly AccountProfile[], notify = true): readonly string[] => {
+    const previousByAlias = new Map(byAlias)
     const nextResolved: ResolvedAccount[] = []
     const profileProblems: string[] = []
     for (const entry of profiles) {
@@ -362,7 +384,11 @@ export async function registerColabAccounts(
       byAlias.set(account.alias, account)
       servers.set(account.alias, server)
       serverToAlias.set(server, account.alias)
+      if (previousByAlias.get(account.alias) !== account) bumpAliasEpoch(account.alias)
       if (!integrationIDs.has(account.alias)) integrationIDs.set(account.alias, server)
+    }
+    for (const alias of previousByAlias.keys()) {
+      if (!byAlias.has(alias)) bumpAliasEpoch(alias)
     }
     for (const alias of [...integrationIDs.keys()]) {
       if (!byAlias.has(alias)) integrationIDs.delete(alias)
@@ -370,12 +396,21 @@ export async function registerColabAccounts(
     for (const alias of [...lastState.keys()]) {
       if (!byAlias.has(alias)) lastState.delete(alias)
     }
-    input.onAccountsChanged?.()
+    for (const alias of [...attachProblems.keys()]) {
+      if (!byAlias.has(alias)) attachProblems.delete(alias)
+    }
+    if (notify) input.onAccountsChanged?.()
     return profileProblems
   }
 
   const setProblems = (next: readonly string[]): void => {
-    const merged = [...new Set([...staticProblems, ...next])]
+    lastRegProblems = [...next]
+    const merged = [...new Set([...staticProblems, ...lastRegProblems, ...attachProblems.values()])]
+    problems.splice(0, problems.length, ...merged)
+  }
+
+  const refreshProblems = (): void => {
+    const merged = [...new Set([...staticProblems, ...lastRegProblems, ...attachProblems.values()])]
     problems.splice(0, problems.length, ...merged)
   }
 
@@ -407,12 +442,19 @@ export async function registerColabAccounts(
   const attach = async (alias: string, name: string): Promise<void> => {
     const account = byAlias.get(alias)
     if (account === undefined || account.mode !== "interactive") return
+    const epoch = aliasEpochs.get(alias) ?? 0
     const id = await serverIntegration(name)
-    if (id === undefined || stopped.signal.aborted) return
+    if (id === undefined || !isAliasLive(alias, account, epoch)) return
     const held = attached.get(alias)
-    if (held?.id === id && !(await genericReturned(id))) return
+    if (held?.id === id) {
+      const returned = await genericReturned(id)
+      if (!isAliasLive(alias, account, epoch) || !returned) return
+    }
+    if (!isAliasLive(alias, account, epoch)) return
     const method = authMethodsFor(input.options, account, id, names.get(alias) ?? "Colab", input.host, { now: () => Date.now() }, revoke)
+    let applied = false
     const next = await ctx.integration.transform((raw: unknown) => {
+      if (!isAliasLive(alias, account, epoch)) return
       const editor = raw as IntegrationEditor
       // The host creates the server's integration after setup; the poller retries until it exists.
       if (editor.get(id) === undefined) return
@@ -423,7 +465,18 @@ export async function registerColabAccounts(
         if (listed.type === "oauth" && listed.id !== "google") editor.method.remove(id, listed)
       }
       editor.method.update({ ...method, integrationID: id })
+      applied = true
     })
+    if (!isAliasLive(alias, account, epoch)) {
+      await next.dispose().catch(() => undefined)
+      return
+    }
+    if (!applied) {
+      await next.dispose().catch(() => undefined)
+      return
+    }
+    attachProblems.delete(alias)
+    refreshProblems()
     integrationIDs.set(alias, id)
     const previous = attached.get(alias)
     attached.set(alias, { id, dispose: () => next.dispose() })
@@ -433,10 +486,13 @@ export async function registerColabAccounts(
   const checkAliasConnection = async (alias: string, name: string): Promise<void> => {
     const account = byAlias.get(alias)
     if (account === undefined || account.mode !== "interactive") return
+    const epoch = aliasEpochs.get(alias) ?? 0
     const entry = await serverEntry(name)
+    if (!isAliasLive(alias, account, epoch)) return
     const connected = entry?.status.status === "connected"
     const id = entry?.integrationID ?? integrationIDs.get(alias)
     const activeConn = id === undefined ? undefined : await input.host.active(id).catch(() => undefined)
+    if (!isAliasLive(alias, account, epoch)) return
     const credentialID = activeConn?.type === "credential" && typeof activeConn.id === "string" && activeConn.id !== "" ? activeConn.id : undefined
     const previous = lastState.get(alias)
     lastState.set(alias, { connected, ...(credentialID === undefined ? {} : { credentialID }) })
@@ -446,19 +502,26 @@ export async function registerColabAccounts(
     const credentialReplaced = previous.credentialID !== undefined && credentialID !== undefined && previous.credentialID !== credentialID
     if (disconnected || credentialDropped || credentialReplaced) {
       await input.onRevoke?.(alias)
+      return
+    }
+    const becameConnected = (!previous.connected && connected) || (previous.credentialID === undefined && credentialID !== undefined)
+    if (becameConnected) {
+      input.onAccountsChanged?.()
     }
   }
 
   let checking: Promise<void> | undefined
   let again = false
   const check = async (): Promise<void> => {
-    for (const [alias, name] of servers) {
+    for (const [alias, name] of [...servers.entries()]) {
       if (stopped.signal.aborted) return
       try {
         await attach(alias, name)
       } catch (error) {
-        const reason = `accounts.${alias}: the Agent Platform MCP server's sign-in could not be attached: ${messageOf(error)}`
-        if (!problems.includes(reason)) problems.push(reason)
+        if (!stopped.signal.aborted && byAlias.has(alias)) {
+          attachProblems.set(alias, `accounts.${alias}: the Agent Platform MCP server's sign-in could not be attached: ${messageOf(error)}`)
+          refreshProblems()
+        }
       }
       await checkAliasConnection(alias, name).catch(() => undefined)
     }
@@ -485,7 +548,7 @@ export async function registerColabAccounts(
       if (name !== undefined) await checkAliasConnection(targetAlias, name).catch(() => undefined)
       return
     }
-    for (const [alias, name] of servers) {
+    for (const [alias, name] of [...servers.entries()]) {
       if (stopped.signal.aborted) return
       await checkAliasConnection(alias, name).catch(() => undefined)
     }
@@ -520,16 +583,16 @@ export async function registerColabAccounts(
           const fired = event as { readonly type?: string; readonly data?: { readonly server?: string } }
           if (fired.type === "mcp.status.changed" && fired.data?.server !== undefined) {
             const alias = serverToAlias.get(fired.data.server)
-            void checkDisconnects(alias)
+            trackCheck(checkDisconnects(alias))
             return
           }
           if (fired.type === "credential.updated" || fired.type === "credential.switched") {
-            void checkDisconnects()
+            trackCheck(checkDisconnects())
             return
           }
-          void schedule()
+          trackCheck(schedule())
         }).catch(() => undefined)
-        if (!stopped.signal.aborted) void schedule()
+        if (!stopped.signal.aborted) trackCheck(schedule())
         await wait(MCP_RESUBSCRIBE_MS, stopped.signal)
       }
     })()
@@ -552,10 +615,14 @@ export async function registerColabAccounts(
       return registration
     },
     integrationIDs,
-    profiles: () =>
-      manager !== undefined
-        ? manager.profiles()
-        : currentResolved.map((account) => ({ alias: account.alias, profile: {} })),
+    profiles: () => {
+      if (manager !== undefined) return manager.profiles()
+      const rawAccounts = isPlainObject(input.rawOptions["accounts"]) ? (input.rawOptions["accounts"] as Record<string, unknown>) : undefined
+      return currentResolved.map((account) => {
+        const rawProfile = rawAccounts !== undefined && Object.hasOwn(rawAccounts, account.alias) ? rawAccounts[account.alias] : undefined
+        return { alias: account.alias, profile: isPlainObject(rawProfile) ? rawProfile : {} }
+      })
+    },
     resolvedProfiles: () => currentResolved,
     sync() {
       return runSerialized(async () => {
@@ -591,7 +658,7 @@ export async function registerColabAccounts(
           throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
         }
         const profileProblems = applyProfiles(manager.profiles())
-        setProblems([...result.value.problems, ...profileProblems])
+        setProblems([...lastRegProblems, ...result.value.problems, ...profileProblems])
         await schedule()
         return strictAddOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
       })
@@ -608,14 +675,16 @@ export async function registerColabAccounts(
         }
         const result = await manager.remove(removeInput)
         if (!result.ok) {
-          throw new ColabError("INPUT_INVALID", result.what, { next: result.next })
+          const code = result.code === "ACCOUNT_UNKNOWN" ? "ACCOUNT_UNKNOWN" : "INPUT_INVALID"
+          throw new ColabError(code, result.what, { next: result.next })
         }
         const removedAlias = result.value.alias
+        bumpAliasEpoch(removedAlias)
         const held = attached.get(removedAlias)
         attached.delete(removedAlias)
         await held?.dispose().catch(() => undefined)
-        const profileProblems = applyProfiles(manager.profiles())
-        setProblems([...result.value.problems, ...profileProblems])
+        const profileProblems = applyProfiles(manager.profiles(), false)
+        setProblems([...lastRegProblems, ...result.value.problems, ...profileProblems])
         lastState.delete(removedAlias)
         await input.onRevoke?.(removedAlias)
         return strictRemoveOutput({ ...result.value, problems: [...result.value.problems, ...profileProblems] })
@@ -626,7 +695,7 @@ export async function registerColabAccounts(
     async detach() {
       stopped.abort()
       await queue.catch(() => undefined)
-      await Promise.allSettled([startup, listen])
+      await Promise.allSettled([startup, listen, ...inFlightChecks])
       for (const entry of attached.values()) await entry.dispose().catch(() => undefined)
       detachHost()
     },

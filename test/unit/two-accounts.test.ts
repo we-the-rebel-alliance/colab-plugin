@@ -4,7 +4,7 @@ import { ColabError } from "../../src/domain/errors.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest, version } from "../../src/manifest.js"
 import { loadOptions } from "../../src/options.js"
-import { assertPlanOwner, mailtoOwner, ownerHash } from "../../src/provider/owner.js"
+import { assertPlanOwner, currentMailtoOwnerId, mailtoOwner, ownerHash } from "../../src/provider/owner.js"
 import { createSkillsSync } from "../../src/skills-sync.js"
 import { encodeRunsCursor, listRuns } from "../../src/sources/runs.js"
 import { fakeDeps } from "../fakes/index.js"
@@ -208,6 +208,99 @@ describe("two-accounts hardening", () => {
       expect(Object.values(removed).every((value) => value !== undefined)).toBe(true)
       expect(revoked).toEqual([added.alias])
       expect(accounts.resolvedProfiles().map((entry) => entry.alias)).toEqual(["work"])
+
+      await expect(handlers.accounts_remove!.run({ alias: added.alias }, {} as never)).rejects.toMatchObject({
+        refusal: { code: "ACCOUNT_UNKNOWN" },
+      })
+      await expect(
+        handlers.accounts_add!.run({ profile: { backend: "colab", mode: "adc" } }, {} as never),
+      ).rejects.toMatchObject({
+        refusal: { code: "INPUT_INVALID" },
+      })
+    } finally {
+      await accounts.detach()
+    }
+  })
+
+  test("mailtoOwner rejects leading/trailing control characters and AbortError propagates", async () => {
+    expect(mailtoOwner("\nalice@example.test")).toBeUndefined()
+    expect(mailtoOwner("alice@example.test\r")).toBeUndefined()
+    expect(mailtoOwner("\talice@example.test")).toBeUndefined()
+    const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" })
+    const abortAuth = {
+      identity: async () => {
+        throw abortErr
+      },
+    }
+    await expect(currentMailtoOwnerId(abortAuth, "work", new AbortController().signal)).rejects.toBe(abortErr)
+    await expect(assertPlanOwner(abortAuth, "work", "mailto:alice@example.test", new AbortController().signal)).rejects.toBe(abortErr)
+  })
+
+  test("live sign-in notifies onAccountsChanged so quiet skills activate", async () => {
+    const rawOptions = { accounts: { work: { access: "write" } } }
+    const options = loadOptions(rawOptions)
+    let connected = false
+    let activeCred: { type: "credential"; id: string } | undefined
+    let pushEvent: ((event: unknown) => void) | undefined
+    let changedCalls = 0
+    const fakeCtx = {
+      app: { version: "2.6.7" },
+      location: { directory: "/tmp" },
+      options: rawOptions,
+      mcp: {
+        list: async () => ({
+          data: [
+            {
+              name: "colab-work",
+              integrationID: "int-work",
+              status: { status: connected ? "connected" : "needs_auth" },
+            },
+          ],
+        }),
+        set: async () => undefined,
+        reload: async () => undefined,
+      },
+      integration: {
+        get: async () => ({ data: { methods: [] } }),
+        transform: async () => ({ dispose: async () => undefined }),
+        connection: {
+          active: async () => activeCred,
+          resolve: async () => undefined,
+        },
+      },
+      event: {
+        subscribe: () => ({
+          [Symbol.asyncIterator]() {
+            return {
+              next: () =>
+                new Promise<IteratorResult<unknown>>((resolve) => {
+                  pushEvent = (value) => resolve({ value, done: false })
+                }),
+            }
+          },
+        }),
+      },
+    }
+    const accounts = await registerColabAccounts(fakeCtx as never, {
+      manifest,
+      rawOptions,
+      options,
+      host: {
+        active: async () => activeCred,
+        resolve: async () => undefined,
+      },
+      integrationIDs: new Map(),
+      onAccountsChanged: () => {
+        changedCalls += 1
+      },
+    })
+    try {
+      const before = changedCalls
+      connected = true
+      activeCred = { type: "credential", id: "cred-1" }
+      pushEvent?.({ type: "mcp.status.changed", data: { server: "colab-work" } })
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(changedCalls).toBeGreaterThan(before)
     } finally {
       await accounts.detach()
     }
