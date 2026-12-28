@@ -90,7 +90,7 @@ function makeCall(sessionID = "ses_broker_1"): MethodCall {
     account: "default",
     bus: { emit: async () => ({ ok: true }) },
     access: { rules: [] },
-    unguardedAgents: async () => [],
+    unguardedAgents: async () => ({ ok: true, agents: [] }),
     door: "tool",
     traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
     progress: async () => undefined,
@@ -263,7 +263,7 @@ describe("connectorToken broker lifecycle for colab", () => {
       const options = loadOptions({}, env)
       expect(options.accounts[0]?.mode).toBe("broker")
       const auth = createAuth({ options, clock, env })
-      const { deps } = fakeDeps({ options })
+      const { deps } = fakeDeps({ options: {} })
       const liveDeps = { ...deps, auth, clock }
       const status = statusHandler({
         manifest,
@@ -377,7 +377,7 @@ describe("connectorToken broker lifecycle for colab", () => {
       const options = loadOptions({ accounts: { default: { mode: "broker" } } }, env)
       const clock = new FakeClock(NOW)
       const auth = createAuth({ options, clock, env })
-      const { deps } = fakeDeps({ options })
+      const { deps } = fakeDeps({ options: { accounts: { default: { mode: "broker" } } } })
       const status = statusHandler({
         manifest,
         version,
@@ -422,9 +422,11 @@ describe("connectorToken broker lifecycle for colab", () => {
     expect(dynamicAccountProfileProblems({ access: "read", mode: "broker" }, { access: "read" })).toEqual([])
     expect(dynamicAccountProfileProblems({ access: "read", mode: "interactive" }, { access: "read" })).toEqual([])
 
-    const storedInvalid = Object.entries(forbiddenProfiles).map(([alias, profile]) => ({
+    // Policy-only profiles accepted by the beta.7 manifest schema: applyProfiles skips invalid entries, keeps "good", and leaves storage intact.
+    const policyOnlyKeys = ["tokenenv", "bucket", "oauthclient", "sa", "imp", "modetoken", "modeadc", "urlscope"] as const
+    const storedInvalidPolicy = policyOnlyKeys.map((alias) => ({
       alias,
-      profile,
+      profile: forbiddenProfiles[alias]!,
       addedAt: NOW.toISOString(),
     }))
     const storedValid = {
@@ -433,7 +435,7 @@ describe("connectorToken broker lifecycle for colab", () => {
       addedAt: NOW.toISOString(),
     }
     const storage = makeStorage({
-      [DYNAMIC_ACCOUNTS_STORAGE_KEY]: [...storedInvalid, storedValid],
+      [DYNAMIC_ACCOUNTS_STORAGE_KEY]: [...storedInvalidPolicy, storedValid],
     })
     const ctx = makeCtx(storage)
     const rawOptions = { accounts: { reader: { access: "read" } } }
@@ -449,13 +451,13 @@ describe("connectorToken broker lifecycle for colab", () => {
     try {
       const loadedAliases = accounts.resolvedProfiles().map((entry) => entry.alias)
       expect(loadedAliases).toEqual(["reader", "good"])
-      for (const alias of Object.keys(forbiddenProfiles)) {
+      for (const alias of policyOnlyKeys) {
         expect(loadedAliases).not.toContain(alias)
         expect(problems.some((line) => line.startsWith(`accounts.${alias}:`))).toBe(true)
       }
 
       const persisted = (await storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)) as readonly { alias: string }[]
-      expect(persisted.map((entry) => entry.alias)).toEqual([...Object.keys(forbiddenProfiles), "good"])
+      expect(persisted.map((entry) => entry.alias)).toEqual([...policyOnlyKeys, "good"])
 
       for (const [alias, profile] of Object.entries(forbiddenProfiles)) {
         await expect(accounts.add({ alias: `add${alias}`, profile })).rejects.toMatchObject({ code: "INPUT_INVALID" })
@@ -465,6 +467,31 @@ describe("connectorToken broker lifecycle for colab", () => {
       })
     } finally {
       await accounts.detach()
+    }
+
+    // Schema-rejected profiles (broker/clientId URLs) also load none and leave storage untouched.
+    const schemaRejectedKeys = ["brokercfg", "urlclient", "urloauthclient"] as const
+    const schemaStorage = makeStorage({
+      [DYNAMIC_ACCOUNTS_STORAGE_KEY]: [
+        ...schemaRejectedKeys.map((alias) => ({ alias, profile: forbiddenProfiles[alias]!, addedAt: NOW.toISOString() })),
+        storedValid,
+      ],
+    })
+    const schemaProblems: string[] = []
+    const schemaAccounts = await registerColabAccounts(makeCtx(schemaStorage) as never, {
+      manifest,
+      rawOptions,
+      options: loadOptions(rawOptions, {}),
+      host: new FakeAuthHost(),
+      problems: schemaProblems,
+    })
+    try {
+      expect(schemaAccounts.resolvedProfiles().map((entry) => entry.alias)).toEqual(["reader"])
+      expect(schemaProblems.length).toBeGreaterThan(0)
+      const persisted = (await schemaStorage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)) as readonly { alias: string }[]
+      expect(persisted.map((entry) => entry.alias)).toEqual([...schemaRejectedKeys, "good"])
+    } finally {
+      await schemaAccounts.detach()
     }
   })
 })
