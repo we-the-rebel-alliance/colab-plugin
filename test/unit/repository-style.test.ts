@@ -11,7 +11,7 @@ import { parse } from "yaml"
 const ROOT = fileURLToPath(new URL("../..", import.meta.url))
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8")
 
-const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Capabilities", "Errors", "Development", "Release", "Licence"]
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 const CONTRACT_PACKAGE = "@we-the-rebel-alliance/plugin-contract"
 const CONTRACT_REPOSITORY = "https://github.com/we-the-rebel-alliance/plugin-contract.git"
@@ -35,6 +35,8 @@ function contractPin(): ContractPin {
 
 /** The organisation's reusable workflows, each at the ref this repository runs it from. */
 const reusable = (workflow: string) => `we-the-rebel-alliance/.github/.github/workflows/${workflow}@master`
+/** The commit of we-the-rebel-alliance/.github that this repository pins the plugin CI to. */
+const PLUGIN_CI_PIN = "b05dc2ef3d171ecce412b4bae157f82f879744ac"
 /** The commit of we-the-rebel-alliance/.github that the org standard reviewed for the release workflow. */
 const RELEASE_PIN = "676c58ee37ae4d3661ffca68150f37bfe84adabc"
 
@@ -195,7 +197,7 @@ describe("the repository style", () => {
       devDependencies: Record<string, string>
       capabilities: { version: number; plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(manifest.version).toBe("0.0.9")
+    expect(manifest.version).toBe("0.0.10")
     expect(manifest.capabilities.version).toBe(2)
     expect(manifest.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
     for (const name of ["@opencode/client", "@opencode/plugin", "@opencode/sdk"]) expect(manifest.devDependencies[name], name).toBe("2.6.7")
@@ -271,7 +273,9 @@ describe("the repository style", () => {
       "cancel-in-progress": "${{ github.ref != 'refs/heads/master' }}",
     })
     const plugin = workflow.jobs.plugin
-    expect({ uses: plugin?.uses }).toEqual({ uses: reusable("reusable-plugin-ci.yml") })
+    expect({ uses: plugin?.uses }).toEqual({
+      uses: `we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@${PLUGIN_CI_PIN}`,
+    })
     expect(plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.7" })
     // A called workflow's checks report as `plugin / check`, never as `ci`, so `ci` is a top-level job here.
     const repoCheck = workflow.jobs["repo-check"]
@@ -359,14 +363,14 @@ describe("the repository style", () => {
     }
   })
 
-  test("the package is private, on version 0.0.9, and publishes nothing to npm", () => {
+  test("the package is private, on version 0.0.10, and publishes nothing to npm", () => {
     const manifest = JSON.parse(read("package.json")) as {
       version: string
       private?: boolean
       publishConfig?: unknown
       scripts?: Record<string, string>
     }
-    expect(manifest.version).toBe("0.0.9")
+    expect(manifest.version).toBe("0.0.10")
     expect(manifest.private).toBe(true)
     expect(manifest.publishConfig).toBeUndefined()
     expect(Object.values(manifest.scripts ?? {}).some((script) => script.includes("npm publish"))).toBe(false)

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.10] - 2026-12-30
+
+- **Canonical README:** replaces `## Reference` with `## Capabilities` and `## Errors` so the README carries the ten standard sections in order, and pins the install example to `#v0.0.10`.
+- **Stale permission prose removed:** drops the inert `effect: "ask"` wording from skills, docs and the README to describe the allow-by-default contract policy under `options.access: "all"`, where `ask-changes` prompts every mutating call, `read-only` denies every mutating call and explicit user rules always apply.
+- **Complete skills:** lists all six sources and all nine actions explicitly in `skills/colab/SKILL.md`.
+- **CI pin:** pins `reusable-plugin-ci.yml` to `b05dc2ef3d171ecce412b4bae157f82f879744ac` and updates the CI documentation.
+- **Release metadata:** updates `package.json`, `package-lock.json`, `fixtures/conformance.json`, docs, tests and `dist/index.js` to `0.0.10`.
+
 ## [0.0.9] - 2026-12-30
 
 - **Contract `v0.8.3`:** moves to `plugin-contract` `v0.8.3`, commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, and rebuilds `dist/index.js`.

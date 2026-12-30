@@ -20,8 +20,9 @@ missing required host API is refused, and `allowUntestedHost` cannot override th
 
 ## A write is refused with `PERMISSION_DENIED`
 
-The plugin's `access` level is `read-only`, the account profile is `read`, or an RPC commit has no answered ask or
-action grant. A `read` profile refuses every change on that account even when the sign-in holds a write scope.
+The plugin's `access` level is `read-only`, the account profile is `read`, or an explicit user `deny` rule, a
+declined prompt or a missing action grant refused the call. A `read` profile refuses every change on that account
+even when the sign-in holds a write scope.
 
 ## A plan is refused with `PLAN_INVALID` or `PLAN_USED`
 

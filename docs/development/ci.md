@@ -1,15 +1,16 @@
 # CI
 
 Every job runs on the organisation's public runner, `boxd-public`. The gate calls the organisation's reusable plugin CI
-and repository check in `we-the-rebel-alliance/.github` from `master`, and the release calls the reusable plugin release
-at the commit reviewed for the org standard.
+at commit `b05dc2ef3d171ecce412b4bae157f82f879744ac`, its reusable repository check from `master`, and the release calls
+the reusable plugin release at the commit reviewed for the org standard.
 
 ## The `ci` workflow
 
 `.github/workflows/ci.yml` runs on a pull request, on a push to `master` and on the merge queue. It has six
 jobs:
 
-- `plugin` calls `reusable-plugin-ci.yml` at `master` with `opencode-version: "2.6.7"`, which has its own jobs: `check`
+- `plugin` calls `reusable-plugin-ci.yml` at `b05dc2ef3d171ecce412b4bae157f82f879744ac` with
+  `opencode-version: "2.6.7"`, which has its own jobs: `check`
   (`npm ci --ignore-scripts`, lint, typecheck, the committed `dist/` that the sources produce, the tests,
   `plugin-kit check` and `plugin-kit docs --check`), `docs` (the MkDocs site with `mkdocs build --strict`), `actionlint`
   over every workflow with the org's runner labels, and `install` (the pushed commit installed in OpenCode 2.6.7 in an
