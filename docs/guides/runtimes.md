@@ -23,11 +23,11 @@ is enabled; when `automation` is `off`, the default, nothing releases the runtim
 Consumer compute has no published per-hour price or balance, so the cost block reports runtime-hours with the pricing
 marked `unknown`, never as a zero-dollar figure. On stock OpenCode a paid (`PRO` or `PRO_PLUS`) plan carries the
 contract's unknown-price bound `{ kind: "unknown", unit: "runtime-hours", note }` (with `limit: maxRuntimeHours` when
-auto-release is enabled), never `usd_micros: 0`, and its commit asks freshly with `metadata: { required: true, input }`
-and no saved answer before creating the runtime. A hosted or signed-grant path stays strictly USD-bounded and refuses a
-paid `runtime.create` before dispatch with `ESTIMATE_UNKNOWN` and zero provider creates; the free tier has no charge
-and creates normally. `write` commits the plan with its `planId` and asks first through `effect: "ask"`. The register
-keeps a plan for 15 minutes, and a plan commits once.
+auto-release is enabled), never `usd_micros: 0`. Under `ask-changes` or a user ask rule its commit asks freshly with
+`metadata: { required: true, input }` and no saved answer before creating the runtime; the default `all` runs changes
+by default. A hosted or signed-grant path stays strictly USD-bounded and refuses a paid `runtime.create` before
+dispatch with `ESTIMATE_UNKNOWN` and zero provider creates; the free tier has no charge and creates normally. `write`
+commits the plan with its `planId`. The register keeps a plan for 15 minutes, and a plan commits once.
 
 `maxRuntimes` (default 1) caps the runtimes of the plugin's own on one account at a time. A create over the cap is
 refused with `RUNTIME_CAP`, and the message names a runtime to reuse or release. When auto-release is enabled,
@@ -48,8 +48,9 @@ Pass exactly one of `code` and `notebook`; `cells` narrows a notebook run (`"all
 and stop after `timeoutSec` or `maxRunSeconds` (default six hours). The preview and ask show the resolved timeout
 bound, `maxRunSeconds` and a structured cost. A `timeoutSec` above `maxRunSeconds` is refused. On stock OpenCode a paid
 consumer run carries the contract's unknown-price bound `{ kind: "unknown", unit: "seconds", limit: maxRunSeconds, note }`,
-never `usd_micros: 0`, and its commit asks freshly with `metadata: { required: true, input }` and no saved answer before
-any Jupyter call; the result reports the unknown cost as unsettled and `charged: true`. A hosted or signed-grant path
+never `usd_micros: 0`. Under `ask-changes` or a user ask rule its commit asks freshly with `metadata: { required: true,
+input }` and no saved answer before any Jupyter call; the result reports the unknown cost as unsettled and `charged:
+true`. A hosted or signed-grant path
 stays strictly USD-bounded and refuses a paid consumer run before any Jupyter call because its compute has no published
 USD rate or enforceable USD ceiling. A free-tier runtime runs normally, reports cost class `free`, and returns measured
 elapsed seconds/runtime-hours with `charged: false`. The first write to a kernel starts a session named by `session`, so

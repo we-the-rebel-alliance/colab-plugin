@@ -41,8 +41,7 @@ plan_write({ "action": "job.create", "params": { "notebook": { "path": "analysis
 The notebook is a local path or a `gs://` URI. `template` names an existing runtime template instead of a machine. The
 preview names the compute, the timeout, the unverified bundled price table and assumed region, exact whole-microdollar
 estimate, bound, cap and ceiling, and marks the figure as an unverified list-price estimate (`measured: false`,
-`settled: false`, `pricing.verified: false`); `write` commits it with its `planId` and asks first through
-`effect: "ask"`.
+`settled: false`, `pricing.verified: false`); `write` commits it with its `planId`.
 
 The estimate is checked against `maxJobUsd` (default 5) and the hard ceiling `maxJobUsdCeiling` (default 50); a plan
 over the cap is refused with `COST_CAP`. Caps, ceilings and positive rates must convert exactly to whole USD

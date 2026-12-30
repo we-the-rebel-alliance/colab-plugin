@@ -1,7 +1,7 @@
 # Architecture
 
 The plugin is one `Plugin.define` in `src/index.ts`. It calls `assertHost`, loads the options, builds the provider,
-registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 42 methods
+registers the accounts, and calls the contract's `register` once with the handler table. The register wires all 46 methods
 through the agent tool, Code Mode and RPC, generates the access rules, and owns input checks, account resolution, plan ids,
 permissions and the bus. `src/grant.ts` wires the action-grant verifier from the host's published Ed25519 key and a
 host-injected trusted single-use journal (the join to #230). Plugin-owned `ctx.storage` is never a grant ledger; with
@@ -14,7 +14,7 @@ ask still confirms a write.
 | --- | --- | --- |
 | Entry | `src/index.ts` | setup, accounts, register, commands, skills |
 | Handlers | `src/handlers/` | one handler per method; no host API calls |
-| Sources | `src/sources/` | the runs page and the runtimes table |
+| Sources | `src/sources/` | the runs page, snapshot tables and usage record |
 | Domain | `src/domain/` | operations, plan actions, error table, notebook shapes |
 | Provider | `src/provider/` | Google APIs, the runtime protocol, Drive, GCS, Vertex, the ledger, cost |
 
@@ -33,7 +33,9 @@ ask still confirms a write.
   when its commit ends, or at the next preview, start or late commit after its 15 minutes; its ids, times and a
   successful commit's result stay for at least seven days, and an uncertain outcome stays without the content so nothing
   runs twice.
-- **Snapshots** are built on read; nothing is cached.
+- **Snapshots** are built on read; nothing is cached. `colab.runs` is the cursor feed over the ledger; `colab.runtimes`,
+  `colab.jobs`, `colab.schedules` and `colab.specs` are bounded tables; `colab.usage` is a record derived from the rich
+  status read.
 
 ## OpenCode APIs
 

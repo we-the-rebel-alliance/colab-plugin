@@ -1,7 +1,8 @@
 /**
- * Stock OpenCode spend checks for Colab: on stock OpenCode a paid consumer runtime.create and run ask freshly with the
- * contract's unknown-price bound in runtime-hours or seconds and no saved answer, then dispatch without a zero-dollar
- * placeholder. A hosted or signed-grant path refuses without an enforceable USD bound, and every user-configured option
+ * Stock OpenCode spend checks for Colab: a paid consumer runtime.create and run carry the contract's unknown-price
+ * bound in runtime-hours or seconds and disclose it in the ask metadata. Under the default allow-by-default `access:
+ * "all"` the commit runs without a forced question; under `ask-changes` it forces a fresh question with `required: true`
+ * and no saved answer. Either way it dispatches without a zero-dollar placeholder. A hosted or signed-grant path refuses without an enforceable USD bound, and every user-configured option
  * ceiling still refuses over-limit work.
  */
 import { mkdtempSync, rmSync } from "node:fs"
@@ -51,13 +52,14 @@ async function fixture(options: unknown = { access: "all", accounts: { work: { a
   fakes.colab.tier = "SUBSCRIPTION_TIER_PRO"
   const profiles = accountsFor(manifest, options as Readonly<Record<string, unknown>>)
   const handlers = createHandlers({ deps, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents, spendAuthority })
-  const harness = grantHarness({ access: "all", accounts: (options as { accounts?: Record<string, unknown> }).accounts })
+  const access = (options as { access?: string }).access
+  const harness = grantHarness({ ...(access === undefined ? {} : { access }), accounts: (options as { accounts?: Record<string, unknown> }).accounts })
   await register(harness.ctx, manifest, handlers)
   return { deps, fakes, handlers, harness }
 }
 
 describe("stock OpenCode paid consumer spend", () => {
-  test("runtime.create plan and commit carry an unknown-price runtime-hours bound and ask freshly", async () => {
+  test("runtime.create plan and commit carry an unknown-price runtime-hours bound and disclose it", async () => {
     const { fakes, harness } = await fixture()
     const planned = (await harness.call("plan_write", {
       sessionID: "s1",
@@ -85,10 +87,28 @@ describe("stock OpenCode paid consumer spend", () => {
     const asks = harness.requests.slice(before)
     expect(asks.map((ask) => ask.action)).toEqual(["colab.write"])
     expect(asks[0]).not.toHaveProperty("save")
+    expect(asks[0]?.metadata).toMatchObject({ input: { cost: "price unknown: unit runtime-hours" } })
+    expect(asks[0]?.metadata).not.toHaveProperty("required")
+  })
+
+  test("runtime.create under ask-changes forces a fresh question with required metadata", async () => {
+    const { fakes, harness } = await fixture({ access: "ask-changes", accounts: { work: { access: "write" } } })
+    const planned = (await harness.call("plan_write", {
+      sessionID: "s1",
+      input: { account: "work", action: "runtime.create", params: { spec: SPEC } },
+    })) as { planId: string; method: string; cost: Record<string, unknown> }
+    expect(planned.method).toBe("write")
+    const before = harness.requests.length
+    const committed = (await harness.call("write", { sessionID: "s1", input: { planId: planned.planId } })) as { state: string }
+    expect(committed.state).toBe("ok")
+    expect(fakes.colab.calls.filter((entry) => entry.method === "createRuntime")).toHaveLength(1)
+    const asks = harness.requests.slice(before)
+    expect(asks.map((ask) => ask.action)).toEqual(["colab.write"])
+    expect(asks[0]).not.toHaveProperty("save")
     expect(asks[0]?.metadata).toMatchObject({ required: true, input: { cost: "price unknown: unit runtime-hours" } })
   })
 
-  test("run plan and commit carry an unknown-price seconds bound and ask freshly before dispatching", async () => {
+  test("run plan and commit carry an unknown-price seconds bound and disclose it before dispatching", async () => {
     const { fakes, harness } = await fixture()
     const record = runtimeRecord()
     await fakes.ledger.putRuntime(record)
@@ -119,7 +139,8 @@ describe("stock OpenCode paid consumer spend", () => {
     const asks = harness.requests.slice(before)
     expect(asks.map((ask) => ask.action)).toEqual(["colab.run"])
     expect(asks[0]).not.toHaveProperty("save")
-    expect(asks[0]?.metadata).toMatchObject({ required: true, input: { cost: "price unknown: unit seconds, limit 21600" } })
+    expect(asks[0]?.metadata).toMatchObject({ input: { cost: "price unknown: unit seconds, limit 21600" } })
+    expect(asks[0]?.metadata).not.toHaveProperty("required")
   })
 
   test("a hosted or signed-grant path refuses a paid consumer runtime and run before dispatch", async () => {

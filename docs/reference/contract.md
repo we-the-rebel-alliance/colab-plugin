@@ -22,7 +22,7 @@ hold credentials: OpenCode keeps the sign-in for each account alias.
 Each release is a GitHub Release on the `v<version>` tag, which names `package.json`'s version. It carries:
 
 - the packed `@we-the-rebel-alliance/colab-plugin` tarball: the committed `dist/index.js` bundle, the skills and the
-  assets, with its plugin manifest at capabilities version 2, targeting the OpenCode beta release 2.6.7 (other releases
+  assets, with its plugin manifest at capabilities version 2, targeting OpenCode 2.6.7 (other releases
   start and report untested status);
 - `conformance.json`, the contract's conformance report from `plugin-kit check`;
 - `SHA256SUMS`, the digest of each file above.
@@ -32,12 +32,12 @@ Nothing is published to npm. A person installs the tag as
 
 ## Consumes
 
-- `@we-the-rebel-alliance/plugin-contract` `v0.8.1`, at commit `ac7885054679c116c4df5633dfd6a258063fd324`, as a development dependency for the manifest, the register
+- `@we-the-rebel-alliance/plugin-contract` `v0.8.3`, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, as a development dependency for the manifest, the register
   and the conformance suite.
 - Google's Colab API `v1` and `v1beta`, Drive API `v3`, Cloud Storage JSON API `v1` and Vertex AI API `v1`, and Google
   Cloud's Agent Platform MCP notebook server at `https://aiplatform.googleapis.com/mcp/notebook`. These are remote
   services, reached at their published versions rather than pinned in this repository.
-- OpenCode's public plugin API, targeting the beta release 2.6.7 with the tested list empty and other releases
+- OpenCode's public plugin API, targeting OpenCode 2.6.7 with the tested list empty and other releases
   starting with untested status, as the host the bundle runs in.
 
 ## Run by

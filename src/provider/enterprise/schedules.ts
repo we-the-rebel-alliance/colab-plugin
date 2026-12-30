@@ -33,6 +33,7 @@ export const schedulesHandler: ToolHandler<"schedules"> = {
       schedules = [schedule]
     }
     const cache = new Map<string, ComputeSpec>()
+    const truncatedRows = schedules.length > 100
     const rows: {
       id: string
       displayName: string
@@ -61,6 +62,6 @@ export const schedulesHandler: ToolHandler<"schedules"> = {
         ...(cost.perMonth !== undefined ? { worstCaseUsdPerMonth: Number(cost.perMonth.toFixed(2)) } : {}),
       })
     }
-    return { state: "ok", schedules: rows, trust: "untrusted", ...(truncated ? { warnings: ["OUTPUT_TRUNCATED" as const] } : {}) }
+    return { state: "ok", schedules: rows, trust: "untrusted", ...(truncated || truncatedRows ? { warnings: ["OUTPUT_TRUNCATED" as const] } : {}) }
   },
 }

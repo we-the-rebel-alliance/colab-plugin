@@ -50,16 +50,16 @@ function comparable(value: unknown): unknown {
 }
 
 describe("the manifest", () => {
-  test("validates as v2 and names one package and 42 methods, 8 of them pass-through", () => {
+  test("validates as v2 and names one package and 46 methods, 8 of them pass-through", () => {
     const checked = checkManifest(manifest)
     expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
     expect(pkg.name).toBe("@we-the-rebel-alliance/colab-plugin")
-    expect(version).toBe("0.0.8")
+    expect(version).toBe("0.0.9")
     expect(manifest.version).toBe(2)
     expect(manifest.plugin.name).toBe("colab")
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(300)
-    expect(Object.keys(manifest.methods)).toHaveLength(42)
+    expect(Object.keys(manifest.methods)).toHaveLength(46)
     // Every change is previewed and then committed: the two plan/commit pairs and the seven direct tools' own.
     expect(Object.keys(manifest.methods).filter((name) => name.startsWith("plan_")).sort()).toEqual([
       "plan_cancel",
@@ -85,7 +85,7 @@ describe("the manifest", () => {
       "mcp:notebook_execution_get_job",
       "mcp:notebook_execution_list_jobs",
     ])
-    expect(manifest.sources.map((source) => source.id)).toEqual(["colab.runs", "colab.runtimes"])
+    expect(manifest.sources.map((source) => source.id)).toEqual(["colab.runs", "colab.runtimes", "colab.jobs", "colab.schedules", "colab.specs", "colab.usage"])
     expect(manifest.actions.map((action) => action.id)).toEqual([
       "colab.write",
       "colab.delete",
@@ -222,7 +222,7 @@ describe("the manifest", () => {
     }
   })
 
-  test("both sources are personal and classified work, with declared read methods and bounded bytes", () => {
+  test("every source is personal and classified work, with declared read methods and bounded bytes", () => {
     for (const source of manifest.sources) {
       expect({ source: source.id, private: source.private, category: source.category }).toEqual({ source: source.id, private: true, category: "work" })
       expect(source.signals, source.id).toEqual(["bus"])
@@ -282,7 +282,7 @@ describe("the manifest", () => {
     expect(plugin).not.toHaveProperty("icons")
     expect(plugin).toMatchObject({ name: "colab", vendor: { id: "google" }, host: { opencode: "2.6.7", tested: [] } })
     const sources = projected["sources"] as Record<string, unknown>[]
-    expect(sources.map((source) => source["service"])).toEqual([{ id: "colab.runs" }, { id: "colab.runtimes" }])
+    expect(sources.map((source) => source["service"])).toEqual([{ id: "colab.runs" }, { id: "colab.runtimes" }, { id: "colab.jobs" }, { id: "colab.schedules" }, { id: "colab.specs" }, { id: "colab.usage" }])
     expect((sources[1] as Record<string, unknown>)["private"]).toBe(true)
     expect((projected["actions"] as Record<string, unknown>[]).map((action) => action["effects"])).toContainEqual(["spend"])
     const renamed = structuredClone(manifest)

@@ -175,6 +175,43 @@ async function recordedActions(): Promise<unknown[]> {
   return actions
 }
 
+/** The three Enterprise snapshots: jobs, schedules and specs, over the in-memory Enterprise provider. */
+async function recordedEnterpriseSnapshots(): Promise<{ readonly jobs: unknown; readonly schedules: unknown; readonly specs: unknown }> {
+  const options = { access: "all", accounts: { work: { backend: "enterprise", mode: "adc", access: "write", project: "proj", region: "us-central1" } } }
+  const { deps, fakes } = fakeDeps({ options })
+  fakes.clock.current = new Date(NOW)
+  const vertex = new ScriptedVertex(fakes.clock)
+  vertex.putJob({
+    name: "projects/proj/locations/us-central1/notebookExecutionJobs/oc-record-job",
+    displayName: "record job",
+    state: "JOB_STATE_SUCCEEDED",
+    createTime: "2026-11-21T08:00:00Z",
+    updateTime: "2026-11-21T08:05:00Z",
+    machineType: "e2-standard-4",
+  })
+  vertex.schedules.set("projects/proj/locations/us-central1/schedules/1", {
+    name: "projects/proj/locations/us-central1/schedules/1",
+    displayName: "record nightly",
+    cron: "0 9 * * *",
+    state: "ACTIVE",
+    startedRunCount: 1,
+    maxRunCount: 10,
+    jobRequest: {
+      parent: "projects/proj/locations/us-central1",
+      notebookExecutionJob: { executionTimeout: "3600s", customEnvironmentSpec: { machineSpec: { machineType: "e2-standard-4" } } },
+    },
+  } as never)
+  vertex.templates = [{ name: "projects/proj/locations/us-central1/notebookRuntimeTemplates/tpl-1", machineSpec: { machineType: "e2-standard-4" } }]
+  const profiles = accountsFor(manifest, options)
+  const handlers = createHandlers({ deps: { ...deps, vertex }, manifest, version, hostVersion: "2.6.7", profiles, problems: [], accountEvents: silentAccountEvents })
+  const emitted: Emitted[] = []
+  return {
+    jobs: await handlers.jobs_read!.run({ source: "jobs" }, call("work", emitted)),
+    schedules: await handlers.schedules_read!.run({ source: "schedules" }, call("work", emitted)),
+    specs: await handlers.specs_read!.run({ source: "specs" }, call("work", emitted)),
+  }
+}
+
 /**
  * The four direct actions whose effect is not `local`, so the fixture must record each (`run`, `upload`, `pause` and
  * `cleanup`). `edit`, `download` and `cancel` are local and are proven in the unit suites against the real handlers.
@@ -279,7 +316,7 @@ const codeOf = async (work: () => Promise<unknown>): Promise<string> => {
 }
 
 describe("conformance recording", () => {
-  test("records two accounts, both sources, status and the changed event", async () => {
+  test("records two accounts, all six sources, status and the changed event", async () => {
     const rawOptions = { access: "all", accounts: { work: { access: "write" }, personal: { access: "write" } } }
     const { deps, fakes } = fakeDeps({ options: rawOptions })
     fakes.clock.current = new Date(NOW)
@@ -325,6 +362,12 @@ describe("conformance recording", () => {
 
     const probeRuntimes = (await handlers.probe!.run({ source: "runtimes" }, call("work", emitted))) as Record<string, unknown>
     const snapshot = await handlers.runtimes_read!.run({ source: "runtimes" }, call("work", emitted))
+    const probeJobs = (await handlers.probe!.run({ source: "jobs" }, call("work", emitted))) as Record<string, unknown>
+    const probeSchedules = (await handlers.probe!.run({ source: "schedules" }, call("work", emitted))) as Record<string, unknown>
+    const probeSpecs = (await handlers.probe!.run({ source: "specs" }, call("work", emitted))) as Record<string, unknown>
+    const probeUsage = (await handlers.probe!.run({ source: "usage" }, call("work", emitted))) as Record<string, unknown>
+    const usageSnapshot = await handlers.usage_read!.run({ source: "usage" }, call("work", emitted))
+    const enterpriseSnapshots = await recordedEnterpriseSnapshots()
     const status = (await handlers.status!.run({}, call("default", emitted))) as { accounts: readonly { alias: string; owner?: { id: string } }[] }
     expect((probeRuntimes.owner as { id: string }).id).toBe(FIXTURE_OWNER.id)
     expect(probeRuntimes.owner).toEqual(workPage.owner)
@@ -350,7 +393,7 @@ describe("conformance recording", () => {
 
     const actions = [...(await recordedActions()), ...(await recordedDirectActions())]
     const fixture = {
-      $comment: "Recorded from the plugin's own handlers over the in-memory provider: two synthetic accounts, both sources, a write that emits changed, the strict status, and every non-local action's preview and commit under a valid grant and the four refusals #40 names. No Google account, no real owner and no live provider are involved, so the live T1 account cases are not run; the aliases, required, unknown, cursor, isolation and ownerSwap cases are the recorded ones.",
+      $comment: "Recorded from the plugin's own handlers over the in-memory provider: two synthetic accounts, all six sources, a write that emits changed, the strict status, and every non-local action's preview and commit under a valid grant and the four refusals #40 names. No Google account, no real owner and no live provider are involved, so the live T1 account cases are not run; the aliases, required, unknown, cursor, isolation and ownerSwap cases are the recorded ones.",
       plugin: pkg.name,
       namespace: manifest.plugin.summary,
       accounts: {
@@ -385,6 +428,22 @@ describe("conformance recording", () => {
         "colab.runtimes": {
           snapshot: { answer: snapshot },
           probe: { answer: probeRuntimes },
+        },
+        "colab.jobs": {
+          snapshot: { answer: enterpriseSnapshots.jobs },
+          probe: { answer: probeJobs },
+        },
+        "colab.schedules": {
+          snapshot: { answer: enterpriseSnapshots.schedules },
+          probe: { answer: probeSchedules },
+        },
+        "colab.specs": {
+          snapshot: { answer: enterpriseSnapshots.specs },
+          probe: { answer: probeSpecs },
+        },
+        "colab.usage": {
+          snapshot: { answer: usageSnapshot },
+          probe: { answer: probeUsage },
         },
       },
       events: {

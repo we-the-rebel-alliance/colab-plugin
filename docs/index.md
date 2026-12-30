@@ -18,7 +18,7 @@ for teams that schedule Colab Enterprise notebooks and want their runs in one pl
 
 ## Requirements
 
-- OpenCode `2.6.7`. `v0.0.8` is a beta release for OpenCode 2.6.7.
+- OpenCode `2.6.7`. `v0.0.9` targets OpenCode 2.6.7.
 - A Google account with Colab, and for Colab Enterprise a Google Cloud project with the Vertex AI API.
 - A Google Desktop OAuth client for interactive sign-in, or Application Default Credentials for a headless account.
 

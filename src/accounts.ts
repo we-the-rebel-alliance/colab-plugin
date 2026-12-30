@@ -280,7 +280,8 @@ function resolveDynamicProfile(
   const explicitMode = stripped.mode as "interactive" | "broker" | undefined
   const mode = explicitMode ?? (shouldAutoBroker(stripped, rawOptions) ? "broker" : "interactive")
   const explicitAccess = Object.hasOwn(stripped, "access") ? (stripped.access as "read" | "write" | undefined) : undefined
-  // Omitting `access` on a dynamic profile always defaults to "read" to match `dynamicProfile.properties.access.default`.
+  // The contract inherits the first account's effective access when a dynamic profile omits it; this fallback keeps a
+  // profile without an inherited access at the schema default, "read".
   const access = explicitAccess === "write" && baseAccount?.access === "write" ? "write" : "read"
   const scopes = Array.isArray(stripped.scopes)
     ? (stripped.scopes as string[])
