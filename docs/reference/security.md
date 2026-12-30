@@ -26,8 +26,8 @@ The contract's `register` asserts `<name>.<method>` on `<alias>:<operation>` onc
 are allow-by-default under `options.access: "all"`: every non-denied method runs without a forced prompt, while a
 person's OpenCode `ask` or `deny` rules and a method's `effect: "deny"` always apply. `ask-changes` asks before every
 mutating call (including a `commits` method) with `metadata: { required: true, input }` and no saved answer; `read-only`
-refuses every mutating call even with a host-signed grant. The `write` and `run` commits declare `effect: "ask"` and
-are spend actions. A host-signed action grant confirms a non-local commit over RPC. On stock OpenCode a paid consumer
+refuses every mutating call even with a host-signed grant. The `write` and `run` commits are spend actions. A
+host-signed action grant confirms a non-local commit over RPC. On stock OpenCode a paid consumer
 `runtime.create` or `run` carries the contract's unknown-price bound (`runtime-hours` or `seconds`), never
 `usd_micros: 0`; under `ask-changes` or a user ask rule its commit asks freshly with
 `metadata: { required: true, input }` and no saved answer before dispatch, while the default `all` runs changes by

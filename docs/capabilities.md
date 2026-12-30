@@ -129,7 +129,7 @@ in Code Mode and over RPC under the id `colab`.
   plan and re-check what the preview showed. Permissions are allow-by-default under `access: "all"`: every non-denied
   method runs without a forced prompt, while the person's OpenCode `ask` or `deny` rules and `effect: "deny"` always
   apply. `ask-changes` asks before every mutating call with `metadata: { required: true, input }` and no saved answer;
-  `read-only` refuses every mutating call. `write` and `run` declare `effect: "ask"` and carry the `spend` effect.
+  `read-only` refuses every mutating call. `write` and `run` carry the `spend` effect.
   Enterprise commits revalidate the bound against the current `maxJobUsdCeiling` before dispatch and return the estimate
   as unsettled (`measured: false`, `settled: false`), with Google Cloud Billing named as the reconciliation authority; a
   missing answer leaves a durable reservation rather than an invitation to retry. Every configured option ceiling still
@@ -148,7 +148,7 @@ by `write` and `delete`; each input is a discriminated one-of over its plan acti
 each previewed by its own `plan_<tool>` and committed by the tool itself. Every input carries a title on every property,
 so a host can render the preview, bind the person's consent to the exact input and commit the plan under a host-signed
 action grant. `colab.write` and `colab.run` combine the `spend` effect because they create jobs, schedules, runtimes or
-runtime compute; `write` and `run` also carry `effect: "ask"`. `colab.delete` and `colab.cleanup` are `irreversible`
+runtime compute. `colab.delete` and `colab.cleanup` are `irreversible`
 because no tested undo action exists. `colab.edit`, `colab.cancel`, `colab.upload`, `colab.download` and `colab.pause`
 declare the `local` effect: they reach no person, spend no money and are not irreversible. Every action has a title,
 one-sentence description and `reversible: false`.

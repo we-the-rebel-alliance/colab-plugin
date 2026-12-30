@@ -58,7 +58,8 @@ Colab Enterprise runs and want them beside their agent.
   unverified pricing provenance, stay marked estimate versus measured, and never claim to be a Google bill. On stock
   OpenCode a paid consumer runtime or run preview carries the contract's unknown-price cost in runtime-hours or
   seconds, never `usd_micros: 0`; under `ask-changes` or a user ask rule its commit asks freshly with
-  `metadata: { required: true, input }` and no saved answer, while the default `all` runs changes by default. A hosted
+  `metadata: { required: true, input }` and no saved answer, while the default `all` runs changes by default. The person's
+  explicit OpenCode `ask` or `deny` rules always apply. A hosted
   or signed-grant path stays strictly USD-bounded and refuses paid consumer compute without it. Every configured option
   ceiling still refuses over-limit work.
 
@@ -116,10 +117,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ## 30-second start
 
-`v0.0.9` targets OpenCode 2.6.7.
+`v0.0.10` targets OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.10
 opencode
 ```
 
@@ -139,34 +140,7 @@ one small check per account.
 
 The contract's capabilities and error codes are generated from the manifest and listed below.
 
-## Development
-
-```sh
-npm ci --ignore-scripts
-npm run bundle && git diff --exit-code -- dist/
-npm run check
-python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
-.venv/bin/mkdocs build --strict
-```
-
-`npm run check` runs Biome, the type check, the bundle, the unit, conformance and host suites, `plugin-kit check` and the
-packed entry. Commit the rebuilt `dist/` with a source change, and run `npm run docs` after changing the manifest. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the manifest-first rule and the fixture workflow.
-
-## Release
-
-An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. The release workflow re-runs the checks, checks
-that the tag names `package.json`'s version, packs the tarball with the conformance report and `SHA256SUMS`, and
-publishes them on [GitHub Releases](https://github.com/we-the-rebel-alliance/colab-plugin/releases). Nothing is published
-to npm. The steps are on the [release page](https://we-the-rebel-alliance.github.io/colab-plugin/development/release/).
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
-
-## Reference
-
-### Capabilities
+## Capabilities
 
 <!-- generated:capabilities -->
 ### Methods
@@ -250,7 +224,7 @@ MIT. See [LICENSE](LICENSE).
 `rpc.colab.changed`
 <!-- /generated:capabilities -->
 
-### Errors
+## Errors
 
 <!-- generated:errors -->
 | Code | Meaning |
@@ -278,3 +252,28 @@ MIT. See [LICENSE](LICENSE).
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
+
+## Development
+
+```sh
+npm ci --ignore-scripts
+npm run bundle && git diff --exit-code -- dist/
+npm run check
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
+```
+
+`npm run check` runs Biome, the type check, the bundle, the unit, conformance and host suites, `plugin-kit check` and the
+packed entry. Commit the rebuilt `dist/` with a source change, and run `npm run docs` after changing the manifest. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the manifest-first rule and the fixture workflow.
+
+## Release
+
+An annotated tag `v<version>` on a green commit of `master` starts `release.yml`. The release workflow re-runs the checks, checks
+that the tag names `package.json`'s version, packs the tarball with the conformance report and `SHA256SUMS`, and
+publishes them on [GitHub Releases](https://github.com/we-the-rebel-alliance/colab-plugin/releases). Nothing is published
+to npm. The steps are on the [release page](https://we-the-rebel-alliance.github.io/colab-plugin/development/release/).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

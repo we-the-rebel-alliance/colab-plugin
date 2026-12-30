@@ -45,8 +45,8 @@ read `runtimes` and release it by plan if it exists.
 
 Pass exactly one of `code` and `notebook`; `cells` narrows a notebook run (`"all"`, a list of ids or indexes, or a
 `from` and `to` pair). A run may wait for its answer (`wait`), write its outputs back into the notebook (`writeBack`),
-and stop after `timeoutSec` or `maxRunSeconds` (default six hours). The preview and ask show the resolved timeout
-bound, `maxRunSeconds` and a structured cost. A `timeoutSec` above `maxRunSeconds` is refused. On stock OpenCode a paid
+and stop after `timeoutSec` or `maxRunSeconds` (default six hours). The preview shows the resolved timeout bound,
+`maxRunSeconds` and a structured cost. A `timeoutSec` above `maxRunSeconds` is refused. On stock OpenCode a paid
 consumer run carries the contract's unknown-price bound `{ kind: "unknown", unit: "seconds", limit: maxRunSeconds, note }`,
 never `usd_micros: 0`. Under `ask-changes` or a user ask rule its commit asks freshly with `metadata: { required: true,
 input }` and no saved answer before any Jupyter call; the result reports the unknown cost as unsettled and `charged:

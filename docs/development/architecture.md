@@ -5,8 +5,8 @@ registers the accounts, and calls the contract's `register` once with the handle
 through the agent tool, Code Mode and RPC, generates the access rules, and owns input checks, account resolution, plan ids,
 permissions and the bus. `src/grant.ts` wires the action-grant verifier from the host's published Ed25519 key and a
 host-injected trusted single-use journal (the join to #230). Plugin-owned `ctx.storage` is never a grant ledger; with
-no injected journal no grant verifier is wired, so a grant-bearing call is refused before dispatch while a permission
-ask still confirms a write.
+no injected journal no grant verifier is wired, so a grant-bearing call is refused before dispatch while an explicit
+user `ask` rule or `ask-changes` still confirms a write.
 
 ## Layers
 
