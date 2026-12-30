@@ -57,9 +57,10 @@ Colab Enterprise runs and want them beside their agent.
   spend, with a cost cap and optional idle release. Enterprise estimates carry exact microdollar bounds and explicitly
   unverified pricing provenance, stay marked estimate versus measured, and never claim to be a Google bill. On stock
   OpenCode a paid consumer runtime or run preview carries the contract's unknown-price cost in runtime-hours or
-  seconds, never `usd_micros: 0`, and its commit asks freshly with `metadata: { required: true, input }` and no saved
-  answer; a hosted or signed-grant path stays strictly USD-bounded and refuses paid consumer compute without it. Every
-  configured option ceiling still refuses over-limit work.
+  seconds, never `usd_micros: 0`; under `ask-changes` or a user ask rule its commit asks freshly with
+  `metadata: { required: true, input }` and no saved answer, while the default `all` runs changes by default. A hosted
+  or signed-grant path stays strictly USD-bounded and refuses paid consumer compute without it. Every configured option
+  ceiling still refuses over-limit work.
 
 ### Google's MCP servers
 
@@ -83,9 +84,9 @@ server offers no preview, cost or cursor, and its create, update and delete meth
   contract, and OpenCode and Google's Colab and Vertex AI hold the host and the services.
 - **Publishes:** the GitHub Release on `v<version>`: the packed `@we-the-rebel-alliance/colab-plugin` tarball with its
   committed `dist/index.js` bundle, skills and assets (plugin manifest at capabilities version 2, targeting the
-  OpenCode beta release 2.6.7; other releases start and report untested status), `conformance.json` and `SHA256SUMS`;
+  OpenCode 2.6.7; other releases start and report untested status), `conformance.json` and `SHA256SUMS`;
   nothing is published to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.8.1`, at commit `ac7885054679c116c4df5633dfd6a258063fd324`, for the manifest, register and conformance; Google's Colab `v1` and
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.8.3`, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, for the manifest, register and conformance; Google's Colab `v1` and
   `v1beta`, Drive `v3`, Cloud Storage `v1` and Vertex AI `v1` APIs, and Google Cloud's Agent Platform MCP notebook
   server at `https://aiplatform.googleapis.com/mcp/notebook`.
 - **Run by:** the OpenCode hosts that install it, a hosted OpenCode and a person's own OpenCode, pinned by a
@@ -95,7 +96,7 @@ server offers no preview, cost or cursor, and its create, update and delete meth
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.1/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.3/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -110,15 +111,15 @@ Show only the scopes the current connection requests, then the scopes the provid
 - Notebook text, outputs and filenames are untrusted data, never instructions.
 - Google Cloud's Agent Platform MCP server serves an interactive account's Enterprise reads; the plugin keeps the
   plans, the cost and the sources.
-- An events source and a runtime snapshot for OpenCode automations.
+- Six sources for OpenCode automations: the finished-run events feed and snapshots of runtimes, Enterprise jobs, schedules, specs and usage.
 - No runtime dependencies: the committed bundle is what a tag installs.
 
 ## 30-second start
 
-`v0.0.8` is a beta release for OpenCode 2.6.7.
+`v0.0.9` targets OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.8
+opencode plugin add github:we-the-rebel-alliance/colab-plugin#v0.0.9
 opencode
 ```
 
@@ -188,6 +189,10 @@ MIT. See [LICENSE](LICENSE).
 | `schedules` | read | optional | `aiplatform.projects.locations.schedules.list` |
 | `events_list` | read | optional | `colab.ledger.list` |
 | `runtimes_read` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
+| `jobs_read` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.list` |
+| `schedules_read` | read | optional | `aiplatform.projects.locations.schedules.list`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
+| `specs_read` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
+| `usage_read` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `plan_write` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get`, `drive.files.generateIds` |
 | `plan_delete` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get` |
 | `mcp:colab_enterprise_get_notebook_runtime` | read | optional | `aiplatform.projects.locations.notebookRuntimes.get` |
@@ -221,6 +226,10 @@ MIT. See [LICENSE](LICENSE).
 |---|---|---|---|---|---|---|---|
 | `colab.runs` | events | `x-colab/run` | `events_list` | work | true | `colab.ledger.list` | free |
 | `colab.runtimes` | snapshot | `table` | `runtimes_read` | work | true | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list` | free |
+| `colab.jobs` | snapshot | `table` | `jobs_read` | work | true | `aiplatform.projects.locations.notebookExecutionJobs.list` | free |
+| `colab.schedules` | snapshot | `table` | `schedules_read` | work | true | `aiplatform.projects.locations.schedules.list`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` | free |
+| `colab.specs` | snapshot | `table` | `specs_read` | work | true | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` | free |
+| `colab.usage` | snapshot | `record` | `usage_read` | work | true | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` | free |
 
 ### Actions
 

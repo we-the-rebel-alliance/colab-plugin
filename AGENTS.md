@@ -16,7 +16,7 @@ its own credentials as one OpenCode integration per account alias.
 | Thing | Value |
 |---|---|
 | Plugin id, tool namespace, RPC id | `colab` |
-| Capability ids | `colab.runs`, `colab.runtimes` |
+| Capability ids | `colab.runs`, `colab.runtimes`, `colab.jobs`, `colab.schedules`, `colab.specs`, `colab.usage` |
 | Accounts | `integration`: `colab` for `default`, `colab-<alias>` for others |
 | Permission actions | `colab.<method>`, on resources `<alias>:<operation>` |
 
@@ -39,7 +39,7 @@ its own credentials as one OpenCode integration per account alias.
 src/index.ts        one Plugin.define; assertHost, accounts, register
 src/handlers/       one entry per method; plans, sources, status, probe
 src/provider/       the provider client; the only place a Google host is named
-src/sources/        the colab.runs page and colab.runtimes table
+src/sources/        the colab.runs page, snapshot tables and usage record
 src/domain/         operations, plan actions, error table, notebook shapes
 test/unit/          handlers, ledger, accounts, options, plans
 test/conformance/   the recorder that writes fixtures/conformance.json

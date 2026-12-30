@@ -1,6 +1,6 @@
 # Capabilities
 
-The plugin has two sources, nine actions, one bus event and 42 methods. Every method is reachable as an agent tool,
+The plugin has six sources, nine actions, one bus event and 46 methods. Every method is reachable as an agent tool,
 in Code Mode and over RPC under the id `colab`.
 
 <!-- generated:capabilities -->
@@ -24,6 +24,10 @@ in Code Mode and over RPC under the id `colab`.
 | `schedules` | read | optional | `aiplatform.projects.locations.schedules.list` |
 | `events_list` | read | optional | `colab.ledger.list` |
 | `runtimes_read` | read | optional | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list`, `colab.ledger.list` |
+| `jobs_read` | read | optional | `aiplatform.projects.locations.notebookExecutionJobs.list` |
+| `schedules_read` | read | optional | `aiplatform.projects.locations.schedules.list`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
+| `specs_read` | read | optional | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` |
+| `usage_read` | read | optional | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` |
 | `plan_write` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get`, `drive.files.generateIds` |
 | `plan_delete` | read | optional | `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookExecutionJobs.list`, `aiplatform.projects.locations.notebookExecutionJobs.get`, `aiplatform.projects.locations.notebookRuntimeTemplates.list`, `aiplatform.projects.locations.schedules.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `jupyter.contents.list`, `drive.files.list`, `drive.files.get`, `drive.revisions.list`, `storage.objects.list`, `aiplatform.projects.locations.notebookRuntimes.get` |
 | `mcp:colab_enterprise_get_notebook_runtime` | read | optional | `aiplatform.projects.locations.notebookRuntimes.get` |
@@ -57,6 +61,10 @@ in Code Mode and over RPC under the id `colab`.
 |---|---|---|---|---|---|---|---|
 | `colab.runs` | events | `x-colab/run` | `events_list` | work | true | `colab.ledger.list` | free |
 | `colab.runtimes` | snapshot | `table` | `runtimes_read` | work | true | `colaboratory.runtimes.list`, `aiplatform.projects.locations.notebookRuntimes.list` | free |
+| `colab.jobs` | snapshot | `table` | `jobs_read` | work | true | `aiplatform.projects.locations.notebookExecutionJobs.list` | free |
+| `colab.schedules` | snapshot | `table` | `schedules_read` | work | true | `aiplatform.projects.locations.schedules.list`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` | free |
+| `colab.specs` | snapshot | `table` | `specs_read` | work | true | `colaboratory.runtimespecs.list`, `colaboratory.getSubscription`, `aiplatform.projects.locations.notebookRuntimeTemplates.list` | free |
+| `colab.usage` | snapshot | `record` | `usage_read` | work | true | `colaboratory.getSubscription`, `colaboratory.runtimes.list`, `colaboratory.runtimes.get`, `jupyter.kernels.list`, `jupyter.sessions.list`, `aiplatform.projects.locations.notebookRuntimes.list` | free |
 
 ### Actions
 
@@ -86,31 +94,46 @@ in Code Mode and over RPC under the id `colab`.
 - **`colab.runtimes`** is a personal, `work`-category snapshot table of the account's Colab or Enterprise runtimes: spec,
   state, whether the plugin created it, taint, unverified price when the bundled table knows it, and idle shutdown. It declares the
   `bus` signal, backed by the `changed` emitter after runtime uploads, releases and plan commits.
+- **`colab.jobs`** is a personal, `work`-category snapshot table of the account's Colab Enterprise execution jobs, newest
+  first: display name, state, start and end times, compute, schedule and error, up to 100 rows. It reads
+  `aiplatform.projects.locations.notebookExecutionJobs.list`, declares `bus`, and is backed by `jobs_read`.
+- **`colab.schedules`** is a personal, `work`-category snapshot table of the account's Colab Enterprise schedules: cron,
+  state, next run, run bounds and unverified list-price worst case per run and per month, up to 100 rows. It reads
+  schedules and templates and is backed by `schedules_read`.
+- **`colab.specs`** is a personal, `work`-category snapshot table of the runtime specs or Enterprise templates the account
+  may use, with eligibility, the accelerator allow-list verdict and unverified list price. It is backed by `specs_read`.
+- **`colab.usage`** is a personal, `work`-category snapshot record of the account's usage and cost: accounts, runtimes,
+  running runtimes, runtime-hours today, Enterprise list-price estimate today and automation state. It reuses the rich
+  status read and is backed by `usage_read`.
 
 ## The methods
 
 - **Reads.** `status` is the contract's short answer; `accounts_list` returns every configured alias with its server,
   backend, mode, non-secret connection details and `active` state without mutating active credentials; `usage` is the
   rich product status (`/colab` reads it); `probe` names the owner; `specs`, `runtimes`, `find`, `notebook`, `files`,
-  `execution`, `jobs` and `schedules` read the provider; `events_list` and `runtimes_read` answer the sources.
+  `execution`, `jobs` and `schedules` read the provider; `events_list`, `runtimes_read`, `jobs_read`,
+  `schedules_read`, `specs_read` and `usage_read` answer the six sources. The search and detail reads (`find`,
+  `notebook`, `files`, `execution`) take parameters or address one item, so they stay methods rather than snapshots.
 - **Plans.** `plan_write` and `plan_delete` preview a runtime, job, schedule or Drive change, and the seven
   `plan_<tool>` methods preview `edit`, `run`, `cancel`, `upload`, `download`, `pause` and `cleanup`. Each answers
   `{ method, output, changes, trust }`; the register mints the `planId`. They write nothing. Spend previews also carry a
   structured `cost`: exact whole USD microdollar bounds and explicitly unverified list-price provenance for Enterprise
   jobs and schedules, or runtime-hour/time bounds with pricing `unknown` for consumer runtimes and runs. On stock
   OpenCode paid consumer `runtime.create` and `run` previews carry the contract's unknown-price bound (`runtime-hours`
-  or `seconds`), never `usd_micros: 0`, and their commits ask freshly with `metadata: { required: true, input }` and no
-  saved answer before dispatch. A hosted or signed-grant path stays strictly USD-bounded and refuses a paid consumer
-  commit before dispatch because Google publishes no consumer compute rate or enforceable USD ceiling; the free tier
-  has no charge and stays usable, and every configured option ceiling still refuses over-limit work.
+  or `seconds`), never `usd_micros: 0`; under `ask-changes` or a user ask rule their commits ask freshly with
+  `metadata: { required: true, input }` and no saved answer before dispatch, while default `all` runs changes by default.
+  A hosted or signed-grant path stays strictly USD-bounded and refuses a paid consumer commit before dispatch because
+  Google publishes no consumer compute rate or enforceable USD ceiling; the free tier has no charge and stays usable,
+  and every configured option ceiling still refuses over-limit work.
 - **Commits.** `write` and `delete`, and each tool that previews its own change, take only `{ planId }`, read the stored
-  plan and re-check what the preview showed. `write` and `run` declare `effect: "ask"`, so every host asks before the
-  paid or changing commit even at `access: "all"`. Enterprise commits revalidate the bound against the current
-  `maxJobUsdCeiling` before dispatch and return the estimate as unsettled (`measured: false`, `settled: false`), with
-  Google Cloud Billing named as the reconciliation authority; a missing answer leaves a durable reservation rather than
-  an invitation to retry. On stock OpenCode every paid consumer commit runs after its fresh forced question and every
-  option ceiling still refuses over-limit work; still not yet working on stock OpenCode elsewhere in the family:
-  `model` admin, `catalog`, Decisions' collector and `artifacts` `ask_app_agent`.
+  plan and re-check what the preview showed. Permissions are allow-by-default under `access: "all"`: every non-denied
+  method runs without a forced prompt, while the person's OpenCode `ask` or `deny` rules and `effect: "deny"` always
+  apply. `ask-changes` asks before every mutating call with `metadata: { required: true, input }` and no saved answer;
+  `read-only` refuses every mutating call. `write` and `run` declare `effect: "ask"` and carry the `spend` effect.
+  Enterprise commits revalidate the bound against the current `maxJobUsdCeiling` before dispatch and return the estimate
+  as unsettled (`measured: false`, `settled: false`), with Google Cloud Billing named as the reconciliation authority; a
+  missing answer leaves a durable reservation rather than an invitation to retry. Every configured option ceiling still
+  refuses over-limit work.
 - **Changes.** `edit` edits a local notebook atomically; `run` executes code or cells on a runtime the plugin created;
   `cancel` interrupts a run or cancels a job; `upload` and `download` move files; `pause` pauses an Enterprise schedule;
   `cleanup` releases the idle runtimes of the plugin's own.
@@ -135,12 +158,13 @@ one-sentence description and `reversible: false`.
 `changed` is emitted after every successful non-read method and every commit, with the capability area, the account and
 the action as the short reason; an app re-reads the area. The kit's `events.emitted` stays `["changed"]`.
 
-- **`colab.runs`**: `run`, `cancel`, and the `job.*` commits.
+- **`colab.runs`**: `run` and `cancel`.
 - **`colab.runtimes`**: `upload`, `cleanup`, and the `runtime.*` commits.
-- **Notebooks**: `edit` and the `drive.*` commits.
+- **`colab.jobs`**: the `job.*` commits.
 - **`colab.schedules`**: `pause` and the `schedule.*` commits.
+- **Notebooks**: `edit` and the `drive.*` commits.
 - **`colab.files`**: `download` is an export that changes only files in the project, so it nudges the file area rather
   than a provider source.
 
-`colab.runs` and `colab.runtimes` are sources; the other three are app areas with no source of their own. `plan_write` and
-`plan_delete` write nothing, so they emit nothing.
+`colab.runs`, `colab.runtimes`, `colab.jobs`, `colab.schedules`, `colab.specs` and `colab.usage` are sources; notebooks
+and files are app areas with no source of their own. `plan_write` and `plan_delete` write nothing, so they emit nothing.

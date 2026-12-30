@@ -1,5 +1,5 @@
 /**
- * The plugin entry: one `register` call wires all 42 methods through the contract's doors, the accounts module holds
+ * The plugin entry: one `register` call wires all 46 methods through the contract's doors, the accounts module holds
  * one Agent Platform MCP server per static or dynamic alias, skills stay quiet until an account is connected, and the
  * commands stay outside the manifest.
  */
@@ -80,8 +80,8 @@ export default Plugin.define({
     // The executing host injects the trusted atomic grant journal (#230); plugin-owned storage is never used as one.
     const grant = grantWiring({ journal: (ctx as unknown as { readonly journal?: unknown }).journal }, pkg.name)
     // Stock OpenCode supplies no host registration and no signed-grant wiring, so its path is plugin-local: a paid
-    // consumer runtime or run discloses the contract's unknown-price bound and asks freshly every time. A hosted or
-    // signed-grant path stays strictly USD-bounded.
+    // consumer runtime or run discloses the contract's unknown-price bound and asks freshly under ask-changes or a user
+    // ask rule. A hosted or signed-grant path stays strictly USD-bounded.
     const spendAuthority: SpendAuthority = hostRegister === undefined && grant === undefined ? "plugin-local" : "host"
     const handlers = createHandlers({
       deps,

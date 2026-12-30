@@ -16,7 +16,7 @@ with `mode: "adc"` needs Application Default Credentials; one with `mode: "token
 ## `HOST_UNTESTED`
 
 The running OpenCode is outside the tested range. An untested release still starts and reports untested status; only a
-missing required host API is refused, and `allowUntestedHost` cannot override that check. The beta targets 2.6.7.
+missing required host API is refused, and `allowUntestedHost` cannot override that check. The plugin targets 2.6.7.
 
 ## A write is refused with `PERMISSION_DENIED`
 
@@ -37,8 +37,8 @@ Check that the plugin entry is in `opencode.json` and that `opencode plugin list
 
 - `ESTIMATE_UNKNOWN` on a paid consumer `runtime.create` or `run` over a hosted or signed-grant path: Google publishes
   no consumer compute rate or enforceable USD ceiling, so that path refuses before dispatch. On stock OpenCode the
-  preview shows the unknown-price bound (`runtime-hours` or `seconds`) and the commit asks freshly before dispatch; use
-  a Colab Enterprise account with its bundled unverified price table or a free-tier account when an exact USD bound is
+  preview shows the unknown-price bound (`runtime-hours` or `seconds`); under `ask-changes` or a user ask rule the
+  commit asks freshly before dispatch; use a Colab Enterprise account with its bundled unverified price table or a free-tier account when an exact USD bound is
   required, and do not retry a refused hosted path. Configured ceilings such as `maxRuntimes`, `maxRuntimeHours`,
   `maxRunSeconds` and runtime-hours budgets still refuse over-limit work.
 - `RUNTIME_NOT_OURS`: the plugin runs only on a runtime it created. Plan a `runtime.create`.

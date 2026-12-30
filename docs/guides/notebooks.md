@@ -43,8 +43,8 @@ Every edit except a first `create` needs `ifHash`, the hash from the latest `not
 temporary file and renamed, so a failed edit leaves the notebook unchanged. A file that changed since the read is
 refused with `NOTEBOOK_CHANGED`: read it again, then edit.
 
-A write needs a `write` account and the plugin's `access` level to allow it. `ask-changes` asks first, and `read-only`
-refuses it.
+A write needs a `write` account and the plugin's `access` level to allow it. `all` (the default) runs it unless a
+user rule or `effect: "deny"` stops it; `ask-changes` asks first, and `read-only` refuses it.
 
 ## Push and pull a notebook
 

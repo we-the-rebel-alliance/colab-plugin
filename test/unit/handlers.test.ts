@@ -77,7 +77,7 @@ describe("status, probe and usage", () => {
     const { handlers } = table()
     const answer = (await handlers.status!.run({}, call("default"))) as Record<string, unknown>
     expect(Object.keys(answer).sort()).toEqual(["accounts", "host", "name", "nextStep", "state", "unguardedAgents", "version"])
-    expect(answer).toMatchObject({ name: "colab", version: "0.0.8", state: "ready", unguardedAgents: [], nextStep: null })
+    expect(answer).toMatchObject({ name: "colab", version: "0.0.9", state: "ready", unguardedAgents: [], nextStep: null })
     expect(answer.accounts).toEqual([expect.objectContaining({ alias: "work", state: "ready" })])
   })
 
@@ -342,7 +342,7 @@ describe("changed after every change (contract §4.7)", () => {
       const capability = changedCapability(action)
       expect(capability, action).toMatch(/^colab\.[a-z][a-z0-9-]*$/)
       if (action.startsWith("runtime.")) expect(capability, action).toBe("colab.runtimes")
-      if (action.startsWith("job.")) expect(capability, action).toBe("colab.runs")
+      if (action.startsWith("job.")) expect(capability, action).toBe("colab.jobs")
       if (action.startsWith("schedule.")) expect(capability, action).toBe("colab.schedules")
       if (action.startsWith("drive.")) expect(capability, action).toBe("colab.notebooks")
     }

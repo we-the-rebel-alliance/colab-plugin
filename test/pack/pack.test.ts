@@ -59,7 +59,7 @@ function isolated(base: string): NodeJS.ProcessEnv {
 
 const PACKAGE = "@we-the-rebel-alliance/colab-plugin"
 
-/** The 34 effective tool ids of the surface: 42 methods less the 8 pass-through `mcp:` reads. */
+/** The 38 effective tool ids of the surface: 46 methods less the 8 pass-through `mcp:` reads. */
 const TOOL_IDS = [
   "colab_status",
   "colab_accounts_list",
@@ -77,6 +77,10 @@ const TOOL_IDS = [
   "colab_schedules",
   "colab_events_list",
   "colab_runtimes_read",
+  "colab_jobs_read",
+  "colab_schedules_read",
+  "colab_specs_read",
+  "colab_usage_read",
   "colab_plan_write",
   "colab_plan_delete",
   "colab_plan_edit",
@@ -196,7 +200,7 @@ describe("the packed tarball", () => {
     expect([...pkg.files].sort()).toEqual(["LICENSE", "NOTICE", "README.md", "assets", "dist", "presentation.v1.json", "skills"].sort())
     expect(pkg.dependencies).toBeUndefined()
     expect(pkg.peerDependencies).toBeUndefined()
-    expect(Object.keys(pkg.capabilities.methods)).toHaveLength(42)
+    expect(Object.keys(pkg.capabilities.methods)).toHaveLength(46)
     expect(Object.keys(pkg.capabilities.methods).filter((method) => method.startsWith("mcp:"))).toHaveLength(8)
 
     // The temp checkout is an install fixture: the host module must resolve from its cache, and a git dependency's
@@ -244,7 +248,7 @@ describe("the packed tarball", () => {
       rpc: { id: string; methods: string[] }
     }
     expect(output.ok).toBe(true)
-    expect(output.output).toMatchObject({ name: "colab", version: "0.0.8", state: "needs_sign_in" })
+    expect(output.output).toMatchObject({ name: "colab", version: "0.0.9", state: "needs_sign_in" })
     expect([...output.tools].sort()).toEqual([...TOOL_IDS].sort())
     // Parity: every tool the pre-4a surface exposed survives, except the one the contract split into two plans.
     for (const id of OLD_TOOL_IDS.filter((tool) => tool !== "colab_plan")) expect(output.tools).toContain(id)

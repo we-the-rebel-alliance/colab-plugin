@@ -22,18 +22,20 @@ Status reasons are redacted and cut to 160 characters. An event whose text is se
 
 ## Permission
 
-The contract's `register` asserts `<name>.<method>` on `<alias>:<operation>` once per call, for every door. The `access`
-setting is final: `read-only` refuses every non-read, `ask-changes` asks for every non-read, `all` runs them. The
-`write` and `run` commit methods also declare `effect: "ask"`, so every spend-capable commit asks even at `access:
-"all"`. Non-local commits over RPC need an answered ask or a host-signed action grant; a manifest label or a permission
-rule is never treated as approval. On stock OpenCode a paid consumer `runtime.create` or `run` carries the contract's
-unknown-price bound (`runtime-hours` or `seconds`), never `usd_micros: 0`, and asks freshly with
-`metadata: { required: true, input }` and no saved answer before dispatch; every configured option ceiling still
-refuses over-limit work. A hosted or signed-grant path stays strictly USD-bounded and refuses a paid consumer commit
-before any provider dispatch without a published rate and enforceable USD ceiling, while free-tier and preview paths
-stay usable. Enterprise spend plans show numeric exact-microdollar bounds from an explicitly unverified bundled price
-table, with no fabricated source or retrieval date, and revalidate them against the current ceiling and account region
-before dispatch.
+The contract's `register` asserts `<name>.<method>` on `<alias>:<operation>` once per call, for every door. Defaults
+are allow-by-default under `options.access: "all"`: every non-denied method runs without a forced prompt, while a
+person's OpenCode `ask` or `deny` rules and a method's `effect: "deny"` always apply. `ask-changes` asks before every
+mutating call (including a `commits` method) with `metadata: { required: true, input }` and no saved answer; `read-only`
+refuses every mutating call even with a host-signed grant. The `write` and `run` commits declare `effect: "ask"` and
+are spend actions. A host-signed action grant confirms a non-local commit over RPC. On stock OpenCode a paid consumer
+`runtime.create` or `run` carries the contract's unknown-price bound (`runtime-hours` or `seconds`), never
+`usd_micros: 0`; under `ask-changes` or a user ask rule its commit asks freshly with
+`metadata: { required: true, input }` and no saved answer before dispatch, while the default `all` runs changes by
+default. Every configured option ceiling still refuses over-limit work. A hosted or signed-grant path stays strictly
+USD-bounded and refuses a paid consumer commit before any provider dispatch without a published rate and enforceable
+USD ceiling, while free-tier and preview paths stay usable. Enterprise spend plans show numeric exact-microdollar bounds
+from an explicitly unverified bundled price table, with no fabricated source or retrieval date, and revalidate them
+against the current ceiling and account region before dispatch.
 
 ## Plan and commit
 
@@ -45,7 +47,7 @@ that person's account. It holds the whole preview (and whatever the question sho
 `edit`, the planned cell operations and their source text; for `run`, `job.create` and `schedule.create`, up to 200
 lines of secret-screened code across up to 20 cells plus up to 40 flagged lines (and the full inline `code` for an
 inline `run`); and for a completed `run`, the returned cell outputs (`stdout`, `stderr`, `result`, `error` and output
-paths). A plan can be committed for 15 minutes, including after a restart, and still asks as always. A preview's content
+paths). A plan can be committed for 15 minutes, including after a restart, and still passes the permission gate. A preview's content
 is deleted when its commit ends, or at the next preview, start or late commit after its 15 minutes if nobody commits it; its ids and
 times and the answer of a successful commit stay for at least seven days, and a commit with an unknown outcome stays on
 record without the content, so nothing is sent twice. Runtime release is never performed by `/colab-cleanup` (it reports

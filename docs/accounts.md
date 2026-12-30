@@ -54,8 +54,8 @@ account's Enterprise jobs, schedules, runtime templates and runtimes. Its tools 
 `mcp:get_notebook_execution_schedule`, `mcp:colab_enterprise_list_notebook_runtime_templates`,
 `mcp:colab_enterprise_list_notebook_runtimes`, `mcp:colab_enterprise_get_notebook_runtime` and `mcp:get_operation`. The
 plugin's own copies of those reads refuse with `UNAVAILABLE` and name the tool. The plugin's plans, cost view and
-source keep their reads because the server offers no preview, cost or cursor, and its create, update and delete methods
-stay the plugin's plan-then-commit.
+sources keep their reads because the server offers no preview, cost or cursor, and its create, update and delete
+methods stay the plugin's plan-then-commit.
 
 ## Choosing an account in a call
 

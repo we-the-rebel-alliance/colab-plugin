@@ -191,7 +191,7 @@ export function refusePaidConsumerPath(what: "runtime.create" | "run"): never {
     "ESTIMATE_UNKNOWN",
     `Paid consumer ${what} has no published compute rate and no enforceable USD ceiling, so a hosted or signed-grant path refused it before dispatch.`,
     {
-      next: "Use a Colab Enterprise account, whose bundled unverified price table gives a bounded estimate and ceiling, or a free-tier account; on stock OpenCode the commit asks freshly with an unknown-price bound. Do not retry this hosted or signed-grant paid path.",
+      next: "Use a Colab Enterprise account, whose bundled unverified price table gives a bounded estimate and ceiling, or a free-tier account; on stock OpenCode the commit carries an unknown-price bound and asks freshly under ask-changes or a user ask rule. Do not retry this hosted or signed-grant paid path.",
     },
   )
 }

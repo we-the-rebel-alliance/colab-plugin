@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.9] - 2026-12-30
+
+- **Contract `v0.8.3`:** moves to `plugin-contract` `v0.8.3`, commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, and rebuilds `dist/index.js`.
+- **Allow-by-default permissions:** adopts the contract's permission policy under the default `options.access: "all"`: every non-denied method runs without a forced prompt, while a person's OpenCode `ask` or `deny` rules and a method's `effect: "deny"` always apply. `ask-changes` asks before every mutating call with `metadata: { required: true, input }` and no saved answer, and `read-only` refuses every mutating call.
+- **Sources audit and new snapshots:** adds the `colab.jobs`, `colab.schedules`, `colab.specs` (`table`) and `colab.usage` (`record`) snapshot sources with `jobs_read`, `schedules_read`, `specs_read` and `usage_read`; extends `probe` to all six sources; and updates `changed` so `job.*` changes nudge `colab.jobs`. The audit confirms all mutating provider operations stay covered by the nine existing actions (admin `accounts_add` and `accounts_remove` remain account management, not actions), while `find`, `notebook`, `files` and `execution` stay parameterised and detail reads rather than snapshots.
+- **Release metadata:** updates `package.json`, `package-lock.json`, `NOTICE`, `fixtures/conformance.json`, docs, skills and tests to plain `0.0.9` and rebuilds `dist/index.js`.
+
 ## 0.0.8 (2026-12-28)
 
 - **Contract `v0.8.1`:** moves to `plugin-contract` `v0.8.1`, commit `ac7885054679c116c4df5633dfd6a258063fd324`.

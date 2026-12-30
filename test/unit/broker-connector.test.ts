@@ -533,7 +533,7 @@ describe("connectorToken broker lifecycle for colab", () => {
     }
   })
 
-  test("8. abort maps to CANCELLED, broker edge cases fail closed, and omitted access defaults to read", async () => {
+  test("8. abort maps to CANCELLED, broker edge cases fail closed, and omitted access inherits the first account", async () => {
     expect(isBrokerConnectorUnconfigured("PERMISSION_DENIED", "bridge status: 404")).toBe(true)
     expect(isBrokerConnectorUnconfigured("PERMISSION_DENIED", "access denied")).toBe(false)
     expect(isBrokerRateLimited("UNAVAILABLE", "bridge status=429")).toBe(true)
@@ -579,8 +579,8 @@ describe("connectorToken broker lifecycle for colab", () => {
     try {
       await writeAccounts.add({ alias: "omitted", profile: {} })
       const omitted = writeAccounts.resolvedProfiles().find((entry) => entry.alias === "omitted")
-      expect(omitted?.access).toBe("read")
-      expect(omitted?.drive).toBe(false)
+      expect(omitted?.access).toBe("write")
+      expect(omitted?.drive).toBe(true)
       await expect(writeAccounts.add({ alias: "undefkey", profile: { tokenEnv: undefined } })).rejects.toMatchObject({
         code: "INPUT_INVALID",
       })

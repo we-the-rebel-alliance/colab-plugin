@@ -22,7 +22,7 @@ import { DIRECT_TOOLS, directCommitHandler, directPlanHandler } from "./direct.j
 import { providerHandlers } from "./provider.js"
 import { deleteHandler, planDeleteHandler, planWriteHandler, writeHandler } from "./plan.js"
 import { probeHandler } from "./probe.js"
-import { eventsListHandler, runtimesReadHandler } from "./sources.js"
+import { eventsListHandler, jobsReadHandler, runtimesReadHandler, schedulesReadHandler, specsReadHandler, usageReadHandler } from "./sources.js"
 import { statusHandler } from "./status.js"
 
 export interface HandlerParts {
@@ -54,6 +54,10 @@ export function createHandlers(parts: HandlerParts): HandlerTable {
     ...providerHandlers(parts.deps, authority),
     events_list: eventsListHandler(parts.deps),
     runtimes_read: runtimesReadHandler(parts.deps),
+    jobs_read: jobsReadHandler(parts.deps),
+    schedules_read: schedulesReadHandler(parts.deps),
+    specs_read: specsReadHandler(parts.deps),
+    usage_read: usageReadHandler(parts.deps),
     plan_write: planWriteHandler(parts.deps, authority),
     plan_delete: planDeleteHandler(parts.deps, authority),
     write: writeHandler(parts.deps, authority),
