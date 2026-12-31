@@ -217,8 +217,9 @@ export async function requestTokens(
   const rawExpires = typeof json["expires_in"] === "number" ? json["expires_in"] : Number(json["expires_in"])
   const expiresIn = Number.isFinite(rawExpires) && rawExpires > 0 ? Math.floor(rawExpires) : 3600
   const refresh = typeof json["refresh_token"] === "string" && json["refresh_token"] ? json["refresh_token"] : undefined
-  const idToken = typeof json["id_token"] === "string" && json["id_token"] ? json["id_token"] : undefined
-  return { access, ...(refresh ? { refresh } : {}), expiresIn, scopes: grantedScopes(json["scope"]), ...(idToken ? { idToken } : {}) }
+  // Only a missing id_token is omitted; any supplied value, including empty, null or non-string, must be validated and refused.
+  const idToken = Object.hasOwn(json, "id_token") ? (typeof json["id_token"] === "string" ? json["id_token"] : "") : undefined
+  return { access, ...(refresh ? { refresh } : {}), expiresIn, scopes: grantedScopes(json["scope"]), ...(idToken === undefined ? {} : { idToken }) }
 }
 
 function base64urlJson(part: string): Record<string, unknown> | undefined {

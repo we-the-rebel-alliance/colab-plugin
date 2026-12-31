@@ -587,4 +587,120 @@ describe("requested and confirmed rights, verified account and alias isolation",
     await expect(auth.identity("work", new AbortController().signal)).resolves.toEqual({ email: "work@example.test", verified: true })
   })
 
+  test("empty, null and non-string supplied ID tokens are refused rather than omitted", async () => {
+    const raw = { access: "all", accounts: { work: { access: "write" } } }
+    const options = loadOptions(raw)
+    for (const supplied of ["", null, 0, false, {}]) {
+      const host = new FakeAuthHost()
+      const http = new FakeHttp()
+      const integrationIDs = new Map([["work", "colab-work"]])
+      host.credentials.set(
+        "colab-work",
+        storedCredential({
+          now: NOW,
+          expiresInMs: -1_000,
+          granted: [...REQUESTED_WRITE],
+          access: "write",
+          email: "work@example.test",
+          verified: true,
+          accessToken: invented("ya29.", "synthetic-old-work"),
+          refresh: "synthetic-refresh-work",
+        }),
+      )
+      http.route(
+        (url) => url.host === "oauth2.googleapis.com" && url.pathname === "/token",
+        () =>
+          new Response(
+            JSON.stringify({
+              ...tokenResponse({
+                access: invented("ya29.", "synthetic-bad"),
+                refresh: "synthetic-refresh-work",
+                expiresIn: 3600,
+                scopes: REQUESTED_WRITE,
+              }),
+              id_token: supplied,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      )
+      const auth = createAuth({ options, clock: new FakeClock(new Date(NOW)), host, fetch: http.fetch, env: {}, integrationIDs })
+      await expect(auth.token("work", [SCOPES.openid], new AbortController().signal)).rejects.toMatchObject({
+        code: "AUTH_REQUIRED",
+      })
+      expect(http.calls).toHaveLength(1)
+      await expect(auth.scopes("work")).resolves.toEqual([...REQUESTED_WRITE])
+    }
+  })
+
+  test("a transient refresh failure keeps the rotated narrower grant, refuses expired access and retries with the rotated token", async () => {
+    const raw = { access: "all", accounts: { work: { access: "write" } } }
+    const options = loadOptions(raw)
+    const host = new FakeAuthHost()
+    const http = new FakeHttp()
+    const clock = new FakeClock(new Date(NOW))
+    const integrationIDs = new Map([["work", "colab-work"]])
+    host.credentials.set(
+      "colab-work",
+      storedCredential({
+        now: NOW,
+        expiresInMs: -1_000,
+        granted: [...REQUESTED_WRITE],
+        access: "write",
+        email: "work@example.test",
+        verified: true,
+        accessToken: invented("ya29.", "synthetic-old-work"),
+        refresh: "synthetic-refresh-work",
+      }),
+    )
+    const refreshTokens: (string | null)[] = []
+    let calls = 0
+    http.route(
+      (url) => url.host === "oauth2.googleapis.com" && url.pathname === "/token",
+      (call) => {
+        calls += 1
+        refreshTokens.push(new URLSearchParams(call.body).get("refresh_token"))
+        if (calls === 1) {
+          return new Response(
+            JSON.stringify(
+              tokenResponse({
+                access: invented("ya29.", "synthetic-rotated-one"),
+                refresh: "synthetic-refresh-rotated",
+                expiresIn: 60,
+                scopes: [SCOPES.openid, SCOPES.email],
+              }),
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          )
+        }
+        if (calls === 2) return new Response(JSON.stringify({ error: "unavailable" }), { status: 503, headers: { "content-type": "application/json" } })
+        return new Response(
+          JSON.stringify(
+            tokenResponse({
+              access: invented("ya29.", "synthetic-rotated-two"),
+              refresh: "synthetic-refresh-rotated-two",
+              expiresIn: 3600,
+              scopes: [SCOPES.openid, SCOPES.email],
+            }),
+          ),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )
+      },
+    )
+    const auth = createAuth({ options, clock, host, fetch: http.fetch, env: {}, integrationIDs })
+    await expect(auth.token("work", [SCOPES.colaboratory], new AbortController().signal)).rejects.toMatchObject({
+      code: "AUTH_SCOPE_MISSING",
+    })
+    await expect(auth.scopes("work")).resolves.toEqual([SCOPES.openid, SCOPES.email])
+    clock.advance(35_000)
+    await expect(auth.token("work", [SCOPES.openid], new AbortController().signal)).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+    })
+    // The narrower grant is still displayed and the expired rotated access was never returned.
+    await expect(auth.scopes("work")).resolves.toEqual([SCOPES.openid, SCOPES.email])
+    expect(refreshTokens).toEqual(["synthetic-refresh-work", "synthetic-refresh-rotated"])
+    await expect(auth.token("work", [SCOPES.openid], new AbortController().signal)).resolves.toBe(invented("ya29.", "synthetic-rotated-two"))
+    expect(refreshTokens).toEqual(["synthetic-refresh-work", "synthetic-refresh-rotated", "synthetic-refresh-rotated"])
+    await expect(auth.scopes("work")).resolves.toEqual([SCOPES.openid, SCOPES.email])
+  })
+
 })

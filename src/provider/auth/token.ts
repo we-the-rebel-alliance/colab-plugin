@@ -15,6 +15,7 @@
 import type { Auth, AuthTokenOptions, Clock, Identity } from "../ports.js"
 import { resolveAccount, type Options, type ResolvedAccount } from "../../options.js"
 import { ColabError } from "../../domain/errors.js"
+import { RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { BROKER_DISCONNECTED_NEXT, createBrokerCredentialCache, type BrokerCredential, type BrokerCredentialCache } from "./broker.js"
 import { integrationIdFor, integrationNames } from "./form.js"
 import { refreshGoogle, type OAuthCredential } from "./google.js"
@@ -167,8 +168,11 @@ export class GoogleAuth implements Auth {
           credential,
         })
       } catch (error) {
-        this.refreshed.delete(account.alias)
-        if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
+        // A transient failure keeps the last valid authority and its rotated refresh token for the next attempt.
+        const revoked = ColabError.is(error) && error.code === "AUTH_REQUIRED"
+        const changed = error instanceof RegisterError && error.refusal.code === "ACCOUNT_MISMATCH"
+        if (revoked || changed) this.refreshed.delete(account.alias)
+        if (revoked && ColabError.is(error)) {
           await reportNeedsSignIn(host, integrationID, active.connection, error.detail)
           throw signInRequired(account.alias, name, error.reason)
         }
