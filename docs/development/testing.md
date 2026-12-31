@@ -35,6 +35,12 @@ and the pack test.
   effect, and the event cursor resumes across a page boundary, overlapping new events and a restart.
 - `scripts/check-presentation.mjs` checks the packed neutral and alternate-brand screens, including requested rights
   before connection, granted subset rights and the verified account after connection, and failed other-account view.
+- `test/host/installed-candidate.test.ts` packs the candidate package, extracts the tarball, resolves its default
+  `./server` export and runs it on the real OpenCode 2.6.7 host with synthetic credentials and an offline token
+  endpoint. It proves an installed strict subset refresh keeps its rotated narrower grant, a different or expired
+  account cannot commit or substitute, and no unintended provider call is made. The screen assertions are cited from
+  `scripts/check-presentation.mjs` and `test/unit/auth-grants-isolation.test.ts`; replay and restart evidence remains in
+  `test/unit/stateful-synthetic-provider.test.ts` and `test/unit/grants.test.ts`.
 
 ## Before a pull request
 
@@ -54,11 +60,13 @@ page missing from `nav` or a broken internal link fails the build.
 
 The account, rights, isolation, confirmation, replay and cursor regressions use only synthetic accounts, local
 credentials, the durable synthetic provider and temporary ledgers and journals. No live Google account, runtime, job or
-compute is used in routine CI. Versions used: `@we-the-rebel-alliance/colab-plugin` 0.0.9,
-`@opencode/plugin` 2.6.7 and `@we-the-rebel-alliance/plugin-contract` 0.8.3.
+compute is used in routine CI. The old #69 report was recorded on `@we-the-rebel-alliance/colab-plugin` v0.0.9; the
+changed candidate package proved in the installed host test is v0.0.10, with `@opencode/plugin` 2.6.7 and
+`@we-the-rebel-alliance/plugin-contract` 0.8.3.
 
 | Surface | Probe or behaviour | Evidence |
 |---|---|---|
+| Installed candidate package | Extracted v0.0.10 tarball, default `./server` entry on OpenCode 2.6.7: rotated narrower grant, different/expired account, zero unintended provider calls | `test/host/installed-candidate.test.ts` |
 | Requested rights | Sign-in form lists every requested scope before connection | `test/unit/auth-form.test.ts`, `test/unit/auth-grants-isolation.test.ts` |
 | Confirmed rights | Strict subset grant shown and enforced locally; refresh subset replaces display | `test/unit/auth-grants-isolation.test.ts`, `test/unit/auth-token.test.ts` |
 | Presentation screens | Neutral and alternate brand show requested access, then only granted access and verified account | `scripts/check-presentation.mjs`, `test/unit/auth-grants-isolation.test.ts` |
