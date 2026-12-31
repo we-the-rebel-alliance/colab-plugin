@@ -78,12 +78,15 @@ try {
         ...base,
         stage: "connected",
         target,
+        account: "work@example.test",
         observation: { target, state: "ready", grantedScopes: granted },
       }
       const connectedView = connectionView(connectedInput)
       assert.equal(connectedView.stage, "connected")
+      assert.equal(connectedView.account, "work@example.test")
       assert.deepEqual(connectedView.access.map((entry) => entry.scope), granted)
       const connectedPage = connectionPage(connectedInput)
+      assert.ok(connectedPage.includes("work@example.test"))
       for (const scope of granted) {
         assert.ok(connectedPage.includes(descriptions[scope] ?? scope), `connected page missing granted ${scope} for ${brand?.name ?? "neutral"}`)
       }
@@ -94,6 +97,7 @@ try {
         ...base,
         stage: "connected",
         target,
+        account: "other@example.test",
         observation: { target: { ...target, subject: "person:other" }, state: "ready", grantedScopes: requested },
       }
       const otherView = connectionView(otherInput)
@@ -101,6 +105,7 @@ try {
       assert.ok(!JSON.stringify(otherView).includes("person:other"))
       const otherPage = connectionPage(otherInput)
       assert.ok(!otherPage.includes("person:other"))
+      assert.ok(!otherPage.includes("other@example.test"))
       assert.ok(otherPage.includes("failed") || otherPage.includes("could not") || otherPage.includes("Try again") || otherPage.includes("Sign in"))
     }
   } else {

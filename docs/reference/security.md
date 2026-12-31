@@ -12,7 +12,9 @@ sent to the plugin's authors or to any other app.
   Colab API also needs the user's own OAuth client; set `oauthClient` per account or plugin.
 - An Enterprise account requests `cloud-platform` and a Drive/GCS scope. Enterprise has no narrower read-only scope; a
   `read` profile refuses changes in the plugin even when the token could write.
-- The exact scope list is shown in the sign-in form before Google's consent screen.
+- The exact scope list is shown in the sign-in form before Google's consent screen. After connection only the scopes
+  Google confirmed are shown and checked locally before any request; a refresh naming another account or carrying an
+  ID token whose claims fail validation is refused.
 
 ## Redaction
 

@@ -22,6 +22,7 @@
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { respond } from "../../callback-page.js"
+import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError } from "../../domain/errors.js"
 import { redact, withoutSecret } from "../../redact.js"
@@ -162,8 +163,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const grantedScopes = (value: unknown): string[] | undefined => {
-  if (typeof value !== "string" || !value.trim()) return undefined
-  return [...new Set(value.trim().split(/\s+/))]
+  if (typeof value !== "string") return undefined
+  return [...new Set(value.trim().split(/\s+/).filter(Boolean))]
 }
 
 /** POST the token endpoint and read Google's fields; no retry of its own (the caller owns retries). */
@@ -216,8 +217,9 @@ export async function requestTokens(
   const rawExpires = typeof json["expires_in"] === "number" ? json["expires_in"] : Number(json["expires_in"])
   const expiresIn = Number.isFinite(rawExpires) && rawExpires > 0 ? Math.floor(rawExpires) : 3600
   const refresh = typeof json["refresh_token"] === "string" && json["refresh_token"] ? json["refresh_token"] : undefined
-  const idToken = typeof json["id_token"] === "string" && json["id_token"] ? json["id_token"] : undefined
-  return { access, ...(refresh ? { refresh } : {}), expiresIn, scopes: grantedScopes(json["scope"]), ...(idToken ? { idToken } : {}) }
+  // Only a missing id_token is omitted; any supplied value, including empty, null or non-string, must be validated and refused.
+  const idToken = Object.hasOwn(json, "id_token") ? (typeof json["id_token"] === "string" ? json["id_token"] : "") : undefined
+  return { access, ...(refresh ? { refresh } : {}), expiresIn, scopes: grantedScopes(json["scope"]), ...(idToken === undefined ? {} : { idToken }) }
 }
 
 function base64urlJson(part: string): Record<string, unknown> | undefined {
@@ -247,6 +249,18 @@ export function identityFromIdToken(idToken: string, clientId: string, now: numb
   const email = typeof claims["email"] === "string" ? claims["email"] : undefined
   if (!email) return undefined
   return { email, verified: claims["email_verified"] === true || claims["email_verified"] === "true" }
+}
+
+/** An omitted ID token is allowed; an explicitly supplied one whose claims fail is refused, never treated as absent. */
+function checkedIdentity(idToken: string | undefined, clientId: string, now: number, alias: string): IdentityClaims | undefined {
+  if (idToken === undefined) return undefined
+  const identity = identityFromIdToken(idToken, clientId, now)
+  if (identity === undefined) {
+    throw new ColabError("AUTH_REQUIRED", `Google's ID token for ${alias} did not pass its claim checks, so the sign-in was refused.`, {
+      next: signInNextStep(alias),
+    })
+  }
+  return identity
 }
 
 export interface GoogleAuthorization {
@@ -429,7 +443,7 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
           })
         }
         const granted = tokens.scopes ?? scopes
-        const identity = tokens.idToken ? identityFromIdToken(tokens.idToken, client.clientId, now()) : undefined
+        const identity = checkedIdentity(tokens.idToken, client.clientId, now(), input.alias)
         const credential: OAuthCredential = {
           type: "oauth",
           methodID: GOOGLE_METHOD_ID,
@@ -526,7 +540,17 @@ export async function refreshGoogle(input: {
   const { client } = signInClient(signIn)
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: input.credential.refresh, client_id: client.clientId, client_secret: client.clientSecret })
   const tokens = await requestTokens(tokenEndpoint, body, fetchImpl, [input.credential.refresh, input.credential.access, client.clientSecret], input.signal)
-  const identity = tokens.idToken ? identityFromIdToken(tokens.idToken, client.clientId, now()) : signIn.identity
+  const returned = checkedIdentity(tokens.idToken, client.clientId, now(), input.alias)
+  if (returned !== undefined && signIn.identity !== undefined && returned.email.trim().toLowerCase() !== signIn.identity.email.trim().toLowerCase()) {
+    throw new RegisterError(
+      refusal(
+        "ACCOUNT_MISMATCH",
+        `The refreshed Google token for ${input.alias} names a different account, so it was refused`,
+        `Sign in again for ${input.alias}; the changed account was not used for any request.`,
+      ),
+    )
+  }
+  const identity = returned ?? signIn.identity
   return {
     type: "oauth",
     methodID: input.credential.methodID,
