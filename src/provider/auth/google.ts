@@ -22,6 +22,7 @@
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { respond } from "../../callback-page.js"
+import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { ColabError } from "../../domain/errors.js"
 import { redact, withoutSecret } from "../../redact.js"
@@ -162,8 +163,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const grantedScopes = (value: unknown): string[] | undefined => {
-  if (typeof value !== "string" || !value.trim()) return undefined
-  return [...new Set(value.trim().split(/\s+/))]
+  if (typeof value !== "string") return undefined
+  return [...new Set(value.trim().split(/\s+/).filter(Boolean))]
 }
 
 /** POST the token endpoint and read Google's fields; no retry of its own (the caller owns retries). */
@@ -526,7 +527,17 @@ export async function refreshGoogle(input: {
   const { client } = signInClient(signIn)
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: input.credential.refresh, client_id: client.clientId, client_secret: client.clientSecret })
   const tokens = await requestTokens(tokenEndpoint, body, fetchImpl, [input.credential.refresh, input.credential.access, client.clientSecret], input.signal)
-  const identity = tokens.idToken ? identityFromIdToken(tokens.idToken, client.clientId, now()) : signIn.identity
+  const returned = tokens.idToken ? identityFromIdToken(tokens.idToken, client.clientId, now()) : undefined
+  if (returned !== undefined && signIn.identity !== undefined && returned.email.trim().toLowerCase() !== signIn.identity.email.trim().toLowerCase()) {
+    throw new RegisterError(
+      refusal(
+        "ACCOUNT_MISMATCH",
+        `The refreshed Google token for ${input.alias} names a different account, so it was refused`,
+        `Sign in again for ${input.alias}; the changed account was not used for any request.`,
+      ),
+    )
+  }
+  const identity = returned ?? signIn.identity
   return {
     type: "oauth",
     methodID: input.credential.methodID,

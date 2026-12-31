@@ -65,6 +65,12 @@ export class GoogleAuth implements Auth {
     return this.environment.integrationIDs?.get(alias) ?? integrationIdFor(alias)
   }
 
+  /** The credential whose metadata is current: a refreshed one for this credential supersedes the host copy. */
+  private effective(alias: string, credential: OAuthCredential): OAuthCredential {
+    const cached = this.refreshed.get(alias)
+    return cached !== undefined && cached.refresh === credential.refresh && cached.expires > credential.expires ? cached : credential
+  }
+
   private get name(): (alias: string) => string {
     const names = integrationNames(this.environment.options.accounts)
     return (alias) => names.get(alias) ?? "Colab"
@@ -142,6 +148,7 @@ export class GoogleAuth implements Auth {
           this.refreshed.set(account.alias, credential)
         } catch (error) {
           if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
+            this.refreshed.delete(account.alias)
             await reportNeedsSignIn(host, integrationID, active.connection, error.detail)
             throw signInRequired(account.alias, name, error.reason)
           }
@@ -234,7 +241,8 @@ export class GoogleAuth implements Auth {
     if (!host) return undefined
     const active = await activeCredential(host, this.integrationID(account))
     if (!active) return undefined
-    const signIn = readSignIn(active.credential.metadata)
+    const credential = this.effective(account, toOAuth(active.credential))
+    const signIn = readSignIn(credential.metadata)
     return signIn?.identity ? { email: signIn.identity.email, verified: signIn.identity.verified } : undefined
   }
 
@@ -247,7 +255,8 @@ export class GoogleAuth implements Auth {
     const host = this.environment.host ?? hostFor(this.environment.options)
     if (!host) return []
     const active = await activeCredential(host, this.integrationID(account))
-    const signIn = active ? readSignIn(active.credential.metadata) : undefined
+    const credential = active ? this.effective(account, toOAuth(active.credential)) : undefined
+    const signIn = credential ? readSignIn(credential.metadata) : undefined
     return signIn?.grantedScopes ?? []
   }
 

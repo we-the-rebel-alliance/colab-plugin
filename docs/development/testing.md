@@ -24,6 +24,17 @@ and the pack test.
   committed `fixtures/conformance.json` still matches; `npm run fixtures` writes a new one.
 - `test/host/` loads the built bundle in the real 2.6.7 host, including an `events_list` page over its RPC door.
 - `test/pack/` proves the tarball packs the exact prebuilt `dist/` unchanged, installs, and its entry loads.
+- `test/unit/auth-grants-isolation.test.ts` drives the real sign-in method, auth port, handlers and register with a
+  recording local fetch and host credential store: the form shows requested rights before connection, a strict subset
+  grant is the only right shown and enforced after connection, a refresh into a narrower grant replaces it, a refresh
+  naming another account is refused with `ACCOUNT_MISMATCH`, a changed or missing account cannot commit the original
+  account's plan, and one alias never falls through to its sibling.
+- `test/unit/stateful-synthetic-provider.test.ts` runs a durable synthetic provider, file ledger and plan journal
+  across a restart through the handler table and register: create, run, cancel and upload are counted once, an approved
+  plan replays after restart with no extra effect, a fresh plan stays distinguishable, a declined job or upload has no
+  effect, and the event cursor resumes across a page boundary, overlapping new events and a restart.
+- `scripts/check-presentation.mjs` checks the packed neutral and alternate-brand screens, including requested rights
+  before connection, granted subset rights and the verified account after connection, and failed other-account view.
 
 ## Before a pull request
 
@@ -38,3 +49,23 @@ python3 -m venv .venv
 The first `npm run check` builds `dist/`; run `npm run bundle` and commit the result with a source change, because CI
 fails when the committed bundle drifts. The docs site builds with the pinned `docs/requirements.txt` and `--strict`, so a
 page missing from `nav` or a broken internal link fails the build.
+
+## Synthetic provider evidence
+
+The account, rights, isolation, confirmation, replay and cursor regressions use only synthetic accounts, local
+credentials, the durable synthetic provider and temporary ledgers and journals. No live Google account, runtime, job or
+compute is used in routine CI. Versions used: `@we-the-rebel-alliance/colab-plugin` 0.0.9,
+`@opencode/plugin` 2.6.7 and `@we-the-rebel-alliance/plugin-contract` 0.8.3.
+
+| Surface | Probe or behaviour | Evidence |
+|---|---|---|
+| Requested rights | Sign-in form lists every requested scope before connection | `test/unit/auth-form.test.ts`, `test/unit/auth-grants-isolation.test.ts` |
+| Confirmed rights | Strict subset grant shown and enforced locally; refresh subset replaces display | `test/unit/auth-grants-isolation.test.ts`, `test/unit/auth-token.test.ts` |
+| Presentation screens | Neutral and alternate brand show requested access, then only granted access and verified account | `scripts/check-presentation.mjs`, `test/unit/auth-grants-isolation.test.ts` |
+| Account substitution | Different account and missing original account refuse plan commit with `ACCOUNT_MISMATCH`, no effect | `test/unit/auth-grants-isolation.test.ts` |
+| Alias isolation | Expired work alias refused; sibling personal alias keeps its own credential | `test/unit/auth-grants-isolation.test.ts`, `test/unit/accounts-list-revoke.test.ts` |
+| Denied effects | Declined job and upload plans submit no job and write no file | `test/unit/stateful-synthetic-provider.test.ts` |
+| Approved counted effects | Permitted create, run, cancel and upload on the synthetic backend | `test/unit/stateful-synthetic-provider.test.ts` |
+| Replay after restart | Each accepted plan replays from the durable journal with no extra effect | `test/unit/stateful-synthetic-provider.test.ts`, `test/unit/grants.test.ts` |
+| RPC confirmation | Denied, granted and replayed RPC commits refuse before dispatch | `test/unit/grants.test.ts`, `test/unit/setup.test.ts` |
+| Cursor persistence | `colab.runs` resumes across a page boundary, overlapping events and restart | `test/unit/stateful-synthetic-provider.test.ts`, `test/unit/sources.test.ts` |
