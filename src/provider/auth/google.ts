@@ -250,6 +250,18 @@ export function identityFromIdToken(idToken: string, clientId: string, now: numb
   return { email, verified: claims["email_verified"] === true || claims["email_verified"] === "true" }
 }
 
+/** An omitted ID token is allowed; an explicitly supplied one whose claims fail is refused, never treated as absent. */
+function checkedIdentity(idToken: string | undefined, clientId: string, now: number, alias: string): IdentityClaims | undefined {
+  if (idToken === undefined) return undefined
+  const identity = identityFromIdToken(idToken, clientId, now)
+  if (identity === undefined) {
+    throw new ColabError("AUTH_REQUIRED", `Google's ID token for ${alias} did not pass its claim checks, so the sign-in was refused.`, {
+      next: signInNextStep(alias),
+    })
+  }
+  return identity
+}
+
 export interface GoogleAuthorization {
   readonly url: string
   readonly instructions: string
@@ -430,7 +442,7 @@ export async function authorizeGoogle(input: AuthorizeInput): Promise<GoogleAuth
           })
         }
         const granted = tokens.scopes ?? scopes
-        const identity = tokens.idToken ? identityFromIdToken(tokens.idToken, client.clientId, now()) : undefined
+        const identity = checkedIdentity(tokens.idToken, client.clientId, now(), input.alias)
         const credential: OAuthCredential = {
           type: "oauth",
           methodID: GOOGLE_METHOD_ID,
@@ -527,7 +539,7 @@ export async function refreshGoogle(input: {
   const { client } = signInClient(signIn)
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: input.credential.refresh, client_id: client.clientId, client_secret: client.clientSecret })
   const tokens = await requestTokens(tokenEndpoint, body, fetchImpl, [input.credential.refresh, input.credential.access, client.clientSecret], input.signal)
-  const returned = tokens.idToken ? identityFromIdToken(tokens.idToken, client.clientId, now()) : undefined
+  const returned = checkedIdentity(tokens.idToken, client.clientId, now(), input.alias)
   if (returned !== undefined && signIn.identity !== undefined && returned.email.trim().toLowerCase() !== signIn.identity.email.trim().toLowerCase()) {
     throw new RegisterError(
       refusal(

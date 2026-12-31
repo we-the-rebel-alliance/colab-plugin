@@ -35,8 +35,19 @@ export interface GoogleAuthEnvironment extends AdcEnvironment {
 /** A token is refreshed this long before it expires, so a call cannot start with one that dies in flight. */
 const REFRESH_SKEW_MS = 30_000
 
+/** One refreshed credential, bound to the host credential it came from and its own rotated copy. */
+interface RefreshedCredential {
+  readonly sourceKey: string
+  readonly credentialKey: string
+  readonly credential: OAuthCredential
+}
+
+/** The stable token fields that identify a host or refreshed credential without comparing display metadata. */
+const credentialKey = (credential: OAuthCredential): string =>
+  JSON.stringify([credential.methodID, credential.refresh, credential.access, credential.expires])
+
 export class GoogleAuth implements Auth {
-  private readonly refreshed = new Map<string, OAuthCredential>()
+  private readonly refreshed = new Map<string, RefreshedCredential>()
   private readonly adcTokens = new Map<string, AdcToken>()
   private readonly broker: BrokerCredentialCache
 
@@ -65,10 +76,18 @@ export class GoogleAuth implements Auth {
     return this.environment.integrationIDs?.get(alias) ?? integrationIdFor(alias)
   }
 
-  /** The credential whose metadata is current: a refreshed one for this credential supersedes the host copy. */
-  private effective(alias: string, credential: OAuthCredential): OAuthCredential {
+  /** A refreshed credential still belonging to this host credential: either the host is unchanged or the host stored
+   * the refreshed copy itself. Comparing only refresh tokens would discard a rotated grant. */
+  private matching(alias: string, hostCredential: OAuthCredential): RefreshedCredential | undefined {
     const cached = this.refreshed.get(alias)
-    return cached !== undefined && cached.refresh === credential.refresh && cached.expires > credential.expires ? cached : credential
+    if (cached === undefined) return undefined
+    const key = credentialKey(hostCredential)
+    return cached.sourceKey === key || cached.credentialKey === key ? cached : undefined
+  }
+
+  /** The credential whose metadata is current: a cached refresh bound to this host credential supersedes the host copy. */
+  private effective(alias: string, credential: OAuthCredential): OAuthCredential {
+    return this.matching(alias, credential)?.credential ?? credential
   }
 
   private get name(): (alias: string) => string {
@@ -137,23 +156,23 @@ export class GoogleAuth implements Auth {
     const integrationID = this.integrationID(account.alias)
     const active = await activeCredential(host, integrationID)
     if (!active) throw signInRequired(account.alias, name)
-    let credential: OAuthCredential = toOAuth(active.credential)
+    const hostCredential: OAuthCredential = toOAuth(active.credential)
+    let credential: OAuthCredential = this.effective(account.alias, hostCredential)
     if (credential.expires <= this.now + REFRESH_SKEW_MS) {
-      const cached = this.refreshed.get(account.alias)
-      if (cached && cached.refresh === credential.refresh && cached.expires > this.now + REFRESH_SKEW_MS) {
-        credential = cached
-      } else {
-        try {
-          credential = await refreshGoogle({ alias: account.alias, name, credential, signal, options: { fetch: this.fetchImpl, now: () => this.now } })
-          this.refreshed.set(account.alias, credential)
-        } catch (error) {
-          if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
-            this.refreshed.delete(account.alias)
-            await reportNeedsSignIn(host, integrationID, active.connection, error.detail)
-            throw signInRequired(account.alias, name, error.reason)
-          }
-          throw error
+      try {
+        credential = await refreshGoogle({ alias: account.alias, name, credential, signal, options: { fetch: this.fetchImpl, now: () => this.now } })
+        this.refreshed.set(account.alias, {
+          sourceKey: credentialKey(hostCredential),
+          credentialKey: credentialKey(credential),
+          credential,
+        })
+      } catch (error) {
+        this.refreshed.delete(account.alias)
+        if (ColabError.is(error) && error.code === "AUTH_REQUIRED") {
+          await reportNeedsSignIn(host, integrationID, active.connection, error.detail)
+          throw signInRequired(account.alias, name, error.reason)
         }
+        throw error
       }
     }
     const signIn = readSignIn(credential.metadata)

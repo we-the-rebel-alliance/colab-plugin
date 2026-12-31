@@ -30,7 +30,7 @@ const NOW = Date.parse("2026-11-17T09:00:00.000Z")
 const CONSUMER = "consumer:colab"
 const CLIENT_ID = "123456789012-colabtest.apps.googleusercontent.com"
 const REQUESTED_WRITE = accountScopes({ backend: "colab", access: "write", drive: true }, "write")
-const GRANTED_SUBSET = [SCOPES.openid, SCOPES.email, SCOPES.colaboratoryReadonly]
+const GRANTED_SUBSET = [SCOPES.openid, SCOPES.email, SCOPES.driveFile]
 
 const directories: string[] = []
 afterEach(() => {
@@ -74,8 +74,10 @@ async function completeSignIn(
     access: "write",
     confirmWrite: true,
   })) as { url: string; callback: Promise<HostCredential> }
-  const redirect = new URL(authorization.url).searchParams.get("redirect_uri")!
-  const state = new URL(authorization.url).searchParams.get("state")!
+  const authorizationUrl = new URL(authorization.url)
+  expect(authorizationUrl.searchParams.get("scope")).toBe(REQUESTED_WRITE.join(" "))
+  const redirect = authorizationUrl.searchParams.get("redirect_uri")!
+  const state = authorizationUrl.searchParams.get("state")!
   const answer = await fetch(`${redirect}/?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}`)
   expect(answer.status).toBe(200)
   return await authorization.callback
@@ -155,7 +157,7 @@ describe("requested and confirmed rights, verified account and alias isolation",
       expect(workProbe.owner).toEqual({ id: "mailto:work@example.test", label: "work@example.test" })
       expect(workProbe.scopes).toEqual(GRANTED_SUBSET)
       expect(shortScopes(workProbe.scopes)).not.toContain("colaboratory")
-      expect(shortScopes(workProbe.scopes)).not.toContain("drive.file")
+      expect(shortScopes(workProbe.scopes)).toContain("drive.file")
 
       const personalProbe = (await call("probe", { account: "personal", source: "runtimes" })) as {
         owner: { id: string }
@@ -176,7 +178,7 @@ describe("requested and confirmed rights, verified account and alias isolation",
         code: "AUTH_SCOPE_MISSING",
       })
       expect(http.calls).toHaveLength(callsBefore)
-      await expect(auth.token("work", [SCOPES.colaboratoryReadonly], new AbortController().signal)).resolves.toBe(
+      await expect(auth.token("work", [SCOPES.driveFile], new AbortController().signal)).resolves.toBe(
         invented("ya29.", "synthetic-work"),
       )
 
@@ -209,7 +211,7 @@ describe("requested and confirmed rights, verified account and alias isolation",
         expect(view.access.map((entry) => entry.scope)).toEqual(GRANTED_SUBSET)
         const page = connectionPage(connected)
         for (const scope of GRANTED_SUBSET) expect(page).toContain(descriptions[scope])
-        for (const denied of [SCOPES.colaboratory, SCOPES.driveFile]) expect(page).not.toContain(descriptions[denied])
+        for (const denied of [SCOPES.colaboratory]) expect(page).not.toContain(descriptions[denied])
         expect(page).toContain("work@example.test")
         const wrongAccount = connectionView({
           ...base,
@@ -453,4 +455,136 @@ describe("requested and confirmed rights, verified account and alias isolation",
       identity: { email: "work@example.test", verified: true },
     })
   })
+  test("a rotated refresh stays bound to its host copy, shows the narrower grant and is discarded on replacement", async () => {
+    const raw = { access: "all", accounts: { work: { access: "write" }, personal: { access: "write" } } }
+    const options = loadOptions(raw)
+    const host = new FakeAuthHost()
+    const http = new FakeHttp()
+    const integrationIDs = new Map([
+      ["work", "colab-work"],
+      ["personal", "colab-personal"],
+    ])
+    host.credentials.set(
+      "colab-work",
+      storedCredential({
+        now: NOW,
+        expiresInMs: -1_000,
+        granted: [...REQUESTED_WRITE],
+        access: "write",
+        email: "work@example.test",
+        verified: true,
+        accessToken: invented("ya29.", "synthetic-old-work"),
+        refresh: "synthetic-refresh-work",
+      }),
+    )
+    http.route(
+      (url) => url.host === "oauth2.googleapis.com" && url.pathname === "/token",
+      () =>
+        new Response(
+          JSON.stringify(
+            tokenResponse({
+              access: invented("ya29.", "synthetic-rotated-work"),
+              refresh: "synthetic-refresh-rotated",
+              expiresIn: 3600,
+              scopes: [SCOPES.openid, SCOPES.email],
+            }),
+          ),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    )
+    const auth = createAuth({ options, clock: new FakeClock(new Date(NOW)), host, fetch: http.fetch, env: {}, integrationIDs })
+    await expect(auth.token("work", [SCOPES.colaboratory], new AbortController().signal)).rejects.toMatchObject({
+      code: "AUTH_SCOPE_MISSING",
+    })
+    expect(http.calls).toHaveLength(1)
+    expect(new URLSearchParams(http.calls[0]?.body).get("refresh_token")).toBe("synthetic-refresh-work")
+    await expect(auth.scopes("work")).resolves.toEqual([SCOPES.openid, SCOPES.email])
+    await expect(auth.identity("work", new AbortController().signal)).resolves.toEqual({ email: "work@example.test", verified: true })
+    // Reusing the cached rotated credential must not fall back to the old host refresh token.
+    await expect(auth.token("work", [SCOPES.openid], new AbortController().signal)).resolves.toBe(invented("ya29.", "synthetic-rotated-work"))
+    expect(http.calls).toHaveLength(1)
+
+    // Replacing the host credential with another sign-in discards the cache bound to the old one.
+    host.credentials.set(
+      "colab-work",
+      storedCredential({
+        now: NOW,
+        granted: [SCOPES.openid, SCOPES.driveFile],
+        access: "write",
+        email: "replacement@example.test",
+        verified: true,
+        accessToken: invented("ya29.", "synthetic-replacement"),
+        refresh: "synthetic-refresh-replacement",
+      }),
+    )
+    await expect(auth.scopes("work")).resolves.toEqual([SCOPES.openid, SCOPES.driveFile])
+    await expect(auth.identity("work", new AbortController().signal)).resolves.toEqual({ email: "replacement@example.test", verified: true })
+    await expect(auth.token("work", [SCOPES.driveFile], new AbortController().signal)).resolves.toBe(invented("ya29.", "synthetic-replacement"))
+    expect(http.calls).toHaveLength(1)
+  })
+
+  test("an explicitly supplied invalid ID token is refused before caching, while an omitted ID token keeps the stored identity", async () => {
+    const raw = { access: "all", accounts: { work: { access: "write" } } }
+    const options = loadOptions(raw)
+    const host = new FakeAuthHost()
+    const http = new FakeHttp()
+    const integrationIDs = new Map([["work", "colab-work"]])
+    host.credentials.set(
+      "colab-work",
+      storedCredential({
+        now: NOW,
+        expiresInMs: -1_000,
+        granted: [...REQUESTED_WRITE],
+        access: "write",
+        email: "work@example.test",
+        verified: true,
+        accessToken: invented("ya29.", "synthetic-old-work"),
+        refresh: "synthetic-refresh-work",
+      }),
+    )
+    let calls = 0
+    http.route(
+      (url) => url.host === "oauth2.googleapis.com" && url.pathname === "/token",
+      () => {
+        calls += 1
+        if (calls === 1) {
+          return new Response(
+            JSON.stringify(
+              tokenResponse({
+                access: invented("ya29.", "synthetic-invalid"),
+                refresh: "synthetic-refresh-work",
+                expiresIn: 3600,
+                scopes: [...REQUESTED_WRITE],
+                idToken: idToken({ email: "work@example.test", clientId: "another-client", now: NOW }),
+              }),
+            ),
+            { status: 200, headers: { "content-type": "application/json" } },
+          )
+        }
+        return new Response(
+          JSON.stringify(
+            tokenResponse({
+              access: invented("ya29.", "synthetic-good"),
+              refresh: "synthetic-refresh-work",
+              expiresIn: 3600,
+              scopes: [SCOPES.openid, SCOPES.email],
+            }),
+          ),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )
+      },
+    )
+    const auth = createAuth({ options, clock: new FakeClock(new Date(NOW)), host, fetch: http.fetch, env: {}, integrationIDs })
+    await expect(auth.token("work", [SCOPES.openid], new AbortController().signal)).rejects.toMatchObject({
+      code: "AUTH_REQUIRED",
+    })
+    expect(http.calls).toHaveLength(1)
+    // Nothing from the invalid response was cached: the host grant still shows until a valid refresh succeeds.
+    await expect(auth.scopes("work")).resolves.toEqual([...REQUESTED_WRITE])
+    await expect(auth.token("work", [SCOPES.openid], new AbortController().signal)).resolves.toBe(invented("ya29.", "synthetic-good"))
+    expect(http.calls).toHaveLength(2)
+    await expect(auth.scopes("work")).resolves.toEqual([SCOPES.openid, SCOPES.email])
+    await expect(auth.identity("work", new AbortController().signal)).resolves.toEqual({ email: "work@example.test", verified: true })
+  })
+
 })
