@@ -16,6 +16,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { DYNAMIC_ACCOUNTS_STORAGE_KEY } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { OPERATIONS } from "../../src/domain/actions.js"
 import { manifest } from "../../src/manifest.js"
+import { NOTEBOOK_MCP_URL } from "../../src/provider/notebook-mcp.js"
 import { DeclaredFailure, type HarnessAsk } from "../support/register-harness.js"
 import { COLAB_FIXTURE_COMMIT_REPLIES, COLAB_FIXTURE_PREVIEW_REPLIES } from "../support/colab-fixture-replies.js"
 import { fsBoundary, type FsBoundaryAttempt } from "../support/fs-boundary.js"
@@ -141,13 +142,18 @@ interface ExpectedAsk {
   readonly decision: "approve" | "decline"
 }
 
+type TraceEvent =
+  | { readonly kind: "ask"; readonly action: string; readonly resources: readonly string[] }
+  | { readonly kind: "decision"; readonly action: string; readonly decision: "approve" | "decline" }
+  | { readonly kind: "dispatch"; readonly operation: string; readonly account: string; readonly target: string }
+
 interface DecideHarness {
   readonly decide: (request: HarnessAsk) => Promise<void>
   readonly calls: HarnessAsk[]
   readonly assertDone: () => void
 }
 
-function freshEvaluator(expected: readonly ExpectedAsk[]): DecideHarness {
+function freshEvaluator(expected: readonly ExpectedAsk[], trace?: TraceEvent[]): DecideHarness {
   let index = 0
   const calls: HarnessAsk[] = []
   return {
@@ -162,12 +168,34 @@ function freshEvaluator(expected: readonly ExpectedAsk[]): DecideHarness {
       expect(ask.agent).toBe("build")
       expect(request.action).toBe(`colab.${row.method}`)
       expect(request.resources).toEqual(resourcesFor(row.method, row.account))
+      trace?.push({ kind: "ask", action: request.action, resources: [...request.resources] })
+      trace?.push({ kind: "decision", action: request.action, decision: row.decision })
       if (row.decision === "decline") throw new Error("the person declined")
     },
     assertDone() {
       expect(index, `permission asks ${JSON.stringify(calls.map((call) => ({ action: call.action, resources: call.resources })))}`).toBe(expected.length)
       expect(calls).toHaveLength(expected.length)
     },
+  }
+}
+
+const expectedAskEvents = (method: string, account: string | undefined, decision: "approve" | "decline"): TraceEvent[] => {
+  const action = `colab.${method}`
+  return [
+    { kind: "ask", action, resources: [...resourcesFor(method, account)] },
+    { kind: "decision", action, decision },
+  ]
+}
+
+const dispatchEvents = (attempts: readonly FixtureEffect[]): TraceEvent[] =>
+  attempts.map((attempt) => ({ kind: "dispatch", operation: attempt.operation, account: attempt.account, target: attempt.target }))
+
+const assertOrderedTrace = (trace: readonly TraceEvent[]): void => {
+  let decision: "approve" | "decline" | undefined
+  for (const event of trace) {
+    if (event.kind === "ask") decision = undefined
+    else if (event.kind === "decision") decision = event.decision
+    else expect(decision, `provider dispatch before approval: ${JSON.stringify(event)}`).toBe("approve")
   }
 }
 
@@ -181,7 +209,7 @@ interface ActionCase {
   readonly prepare?: (world: FixtureWorld) => Promise<void>
   readonly expectedDetail: Record<string, unknown>
   readonly verifyPreview: (preview: Record<string, unknown>) => void
-  readonly observe?: (world: FixtureWorld, beforeTree: Record<string, TreeEntry>) => {
+  readonly observe?: (world: FixtureWorld, beforeTree: Record<string, TreeEntry>, account: string) => {
     readonly effects: FixtureEffect[]
     readonly afterState: Record<string, unknown>
   }
@@ -264,14 +292,20 @@ const cases: readonly ActionCase[] = [
     verifyPreview(preview) {
       expect(preview).toMatchObject({ method: "edit", trust: "untrusted", output: { path: COLAB_FIXTURE_EDIT_PATH, creates: true, cellsBefore: 0, operations: 1, kinds: ["create"] } })
     },
-    observe(world, beforeTree) {
+    observe(world, beforeTree, account) {
       const afterTree = treeOf(world.directory)
       const changed = Object.keys(afterTree).filter((path) => afterTree[path] !== beforeTree[path] && beforeTree[path] === undefined)
       expect(changed).toEqual([COLAB_FIXTURE_EDIT_PATH])
-      const content = treeText(afterTree[changed[0]!])
+      const writes = projectFsAttempts(world).filter((entry) => entry.operation === "writeFile" && entry.outcome === "applied")
+      expect(writes).toHaveLength(1)
+      const content = writes[0]?.payload
+      expect(content).toBe(COLAB_FIXTURE_EDIT_CONTENT)
+      expect(writes[0]?.bytes).toBe(Buffer.byteLength(COLAB_FIXTURE_EDIT_CONTENT))
+      expect(account).toBe("work")
+      expect(treeText(afterTree[changed[0]!])).toBe(content)
       return {
-        effects: [{ operation: OPERATIONS.localEdit, account: "work", target: changed[0]!, detail: { path: changed[0]!, content } }],
-        afterState: setPath(world.snapshot(), ["workspace", "work", "notebooks", changed[0]!], content),
+        effects: [{ operation: OPERATIONS.localEdit, account, target: changed[0]!, detail: { path: changed[0]!, content } }],
+        afterState: setPath(world.snapshot(), ["workspace", account, "notebooks", changed[0]!], content),
       }
     },
     expectedTree(_answer, beforeTree) {
@@ -281,6 +315,8 @@ const cases: readonly ActionCase[] = [
       expect(attempts.map((entry) => entry.operation)).toEqual(["writeFile", "rename"])
       expect(attempts.every((entry) => entry.outcome === "applied")).toBe(true)
       expect(attempts[0]?.path).toContain(join(world.directory, COLAB_FIXTURE_EDIT_PATH))
+      expect(attempts[0]?.payload).toBe(COLAB_FIXTURE_EDIT_CONTENT)
+      expect(attempts[0]?.bytes).toBe(Buffer.byteLength(COLAB_FIXTURE_EDIT_CONTENT))
       expect(attempts[1]?.destination).toBe(join(world.directory, COLAB_FIXTURE_EDIT_PATH))
     },
     verify(answer, world, tree) {
@@ -332,11 +368,16 @@ const cases: readonly ActionCase[] = [
     verifyBoundary(answer, world, attempts) {
       const result = answer["output"] as { readonly runId: string }
       const prefix = join(world.directory, ".colab", "runs", result.runId)
-      expect(attempts.map((entry) => entry.operation)).toEqual(["open", "rename", "open", "rename"])
+      expect(attempts.map((entry) => entry.operation)).toEqual(["open", "handleWriteFile", "rename", "open", "handleWriteFile", "rename"])
       expect(attempts.every((entry) => entry.outcome === "applied")).toBe(true)
       for (const attempt of attempts) {
         expect(attempt.path.startsWith(prefix)).toBe(true)
-        if (attempt.operation === "open") expect(attempt.path).toContain("outputs.jsonl.oc-tmp-")
+        if (attempt.operation === "open" || attempt.operation === "handleWriteFile") expect(attempt.path).toContain("outputs.jsonl.oc-tmp-")
+        if (attempt.operation === "handleWriteFile") {
+          expect(typeof attempt.payload).toBe("string")
+          expect(attempt.bytes).toBe(Buffer.byteLength(attempt.payload ?? "", "utf8"))
+          expect(attempt.payload).toContain('"stdout":"ok\\n"')
+        }
         if (attempt.operation === "rename") expect(attempt.destination).toBe(join(prefix, "outputs.jsonl"))
       }
     },
@@ -454,25 +495,33 @@ const cases: readonly ActionCase[] = [
         },
       })
     },
-    observe(world, beforeTree) {
+    observe(world, beforeTree, account) {
       const afterTree = treeOf(world.directory)
       const changed = Object.keys(afterTree).filter((path) => !sameJson(afterTree[path], beforeTree[path]))
       expect(changed).toEqual([COLAB_FIXTURE_DOWNLOAD_PATH])
-      const content = treeText(afterTree[changed[0]!])
+      const writes = projectFsAttempts(world).filter((entry) => entry.operation === "handleWrite" && entry.outcome === "applied")
+      expect(writes.length).toBeGreaterThan(0)
+      const content = writes.map((entry) => entry.payload ?? "").join("")
+      expect(content).toBe(COLAB_FIXTURE_DOWNLOAD_CONTENT)
+      expect(writes.reduce((total, entry) => total + (entry.bytes ?? 0), 0)).toBe(Buffer.byteLength(COLAB_FIXTURE_DOWNLOAD_CONTENT))
+      expect(account).toBe("work")
+      expect(treeText(afterTree[changed[0]!])).toBe(content)
       return {
-        effects: [{ operation: "filesystem.write", account: "work", target: changed[0]!, detail: { path: changed[0]!, content } }],
-        afterState: setPath(world.snapshot(), ["workspace", "work", "downloads", changed[0]!], content),
+        effects: [{ operation: "filesystem.write", account, target: changed[0]!, detail: { path: changed[0]!, content } }],
+        afterState: setPath(world.snapshot(), ["workspace", account, "downloads", changed[0]!], content),
       }
     },
     expectedTree(_answer, beforeTree) {
       return entries([...Object.entries(beforeTree), [COLAB_FIXTURE_DOWNLOAD_PATH, fileEntry(COLAB_FIXTURE_DOWNLOAD_CONTENT)]])
     },
     verifyBoundary(_answer, world, attempts) {
-      expect(attempts.map((entry) => entry.operation)).toEqual(["open", "rename"])
+      expect(attempts.map((entry) => entry.operation)).toEqual(["open", "handleWrite", "rename"])
       expect(attempts.every((entry) => entry.outcome === "applied")).toBe(true)
       expect(attempts[0]?.path).toContain(join(world.directory, COLAB_FIXTURE_DOWNLOAD_PATH))
       expect(attempts[0]?.flags).toContain("x")
-      expect(attempts[1]?.destination).toBe(join(world.directory, COLAB_FIXTURE_DOWNLOAD_PATH))
+      expect(attempts[1]?.payload).toBe(COLAB_FIXTURE_DOWNLOAD_CONTENT)
+      expect(attempts[1]?.bytes).toBe(Buffer.byteLength(COLAB_FIXTURE_DOWNLOAD_CONTENT))
+      expect(attempts[2]?.destination).toBe(join(world.directory, COLAB_FIXTURE_DOWNLOAD_PATH))
     },
     verify(answer, world, tree) {
       expect(answer).toMatchObject({
@@ -546,18 +595,25 @@ describe("all nine Colab plan/commit pairs over the real registered handlers", (
   for (const entry of cases) {
     test(`${entry.id}: preview writes nothing; fresh asks decline and approve once; replay and restart change nothing`, async () => {
       const root = temporary()
-      const world = openFixtureWorld({ root, access: "ask-changes" })
+      const trace: TraceEvent[] = []
+      const onAttempt = (attempt: FixtureEffect): void => {
+        trace.push({ kind: "dispatch", operation: attempt.operation, account: attempt.account, target: attempt.target })
+      }
+      const world = openFixtureWorld({ root, access: "ask-changes", onAttempt })
       if (entry.prepare !== undefined) await entry.prepare(world)
       const beforeState = world.snapshot()
       const beforeTree = treeOf(world.directory)
-      const evaluator = freshEvaluator([
-        { method: entry.preview, account: entry.account, decision: "approve" },
-        { method: entry.commit, account: entry.account, decision: "decline" },
-        { method: entry.commit, account: entry.account, decision: "approve" },
-        { method: entry.commit, account: entry.account, decision: "decline" },
-        { method: entry.commit, account: entry.account, decision: "approve" },
-        { method: entry.commit, account: entry.account, decision: "approve" },
-      ])
+      const evaluator = freshEvaluator(
+        [
+          { method: entry.preview, account: entry.account, decision: "approve" },
+          { method: entry.commit, account: entry.account, decision: "decline" },
+          { method: entry.commit, account: entry.account, decision: "approve" },
+          { method: entry.commit, account: entry.account, decision: "decline" },
+          { method: entry.commit, account: entry.account, decision: "approve" },
+          { method: entry.commit, account: entry.account, decision: "approve" },
+        ],
+        trace,
+      )
       let harness = await openFixtureHarness(world, { decide: evaluator.decide })
       try {
         const planned = (await harness.call(entry.preview, structuredClone(entry.input))) as Record<string, unknown>
@@ -569,25 +625,37 @@ describe("all nine Colab plan/commit pairs over the real registered handlers", (
         expect(previewReply, `${entry.id} complete preview reply`).toEqual(COLAB_FIXTURE_PREVIEW_REPLIES[entry.id])
         entry.verifyPreview(planned)
         expect(world.effects).toEqual([])
-        expect(world.attempts).toEqual([])
+        expect(trace).toEqual([...expectedAskEvents(entry.preview, entry.account, "approve"), ...dispatchEvents(world.attempts)])
         expect(world.snapshot()).toEqual(beforeState)
         expectTree(treeOf(world.directory), beforeTree)
         expect(projectFsAttempts(world)).toEqual([])
         expect(evaluator.calls).toHaveLength(1)
+        const previewAttempts = world.attempts.length
 
+        const declineMark = trace.length
         const declined = await harness.call(entry.commit, { planId }).catch((error: unknown) => error)
         expect(declined).toBeInstanceOf(DeclaredFailure)
         expect((declined as DeclaredFailure).data.code).toBe("PERMISSION_DENIED")
         expect(evaluator.calls).toHaveLength(2)
+        expect(trace.slice(declineMark)).toEqual(expectedAskEvents(entry.commit, entry.account, "decline"))
         expect(world.effects).toEqual([])
-        expect(world.attempts).toEqual([])
+        expect(world.attempts).toHaveLength(previewAttempts)
         expect(world.snapshot()).toEqual(beforeState)
         expectTree(treeOf(world.directory), beforeTree)
         expect(projectFsAttempts(world)).toEqual([])
 
+        const approveMark = trace.length
+        const approveAttempts = world.attempts.length
         const approved = (await harness.call(entry.commit, { planId })) as Record<string, unknown>
         expect(evaluator.calls).toHaveLength(3)
-        const observed = entry.observe !== undefined ? entry.observe(world, beforeTree) : { effects: [...world.effects], afterState: world.snapshot() }
+        const approveTrace = trace.slice(approveMark)
+        expect(approveTrace.slice(0, 2)).toEqual(expectedAskEvents(entry.commit, entry.account, "approve"))
+        expect(approveTrace.slice(2)).toEqual(dispatchEvents(world.attempts.slice(approveAttempts)))
+        const handlerCall = harness.handlerCalls.at(-1)
+        expect(handlerCall?.method).toBe(entry.commit)
+        expect(handlerCall?.account).toBe(entry.account)
+        if (handlerCall?.account === undefined) throw new Error(`the ${entry.id} commit handler reported no account`)
+        const observed = entry.observe !== undefined ? entry.observe(world, beforeTree, handlerCall.account) : { effects: [...world.effects], afterState: world.snapshot() }
         const expected = COLAB_FIXTURE_EXPECTED_EFFECTS[entry.expectedKey]
         expect(effectProblems(observed.effects, beforeState, observed.afterState, expected), entry.id).toEqual([])
         for (const item of observed.effects) expect(item.account).toBe(entry.account)
@@ -629,47 +697,51 @@ describe("all nine Colab plan/commit pairs over the real registered handlers", (
         }
         const boundaryAfterApproved = projectFsAttempts(world)
         entry.verifyBoundary(approved, world, boundaryAfterApproved)
-        if (!entry.observe) {
-          expect(world.effects).toHaveLength(1)
-          expect(world.attempts).toHaveLength(1)
-          expect(world.attempts[0]).toEqual(world.effects[0])
-        } else {
-          expect(world.effects).toEqual([])
-          expect(world.attempts).toEqual([])
-        }
+        expect(world.effects).toHaveLength(entry.observe ? 0 : 1)
+        for (const effect of world.effects) expect(world.attempts).toContainEqual(effect)
+        const effectsAfterApproved = world.effects.length
+        const attemptsAfterApproved = world.attempts.length
         const stateAfterApproved = world.snapshot()
         const fsCountAfterApproved = projectFsAttempts(world).length
 
+        const refusedMark = trace.length
         const refusedReplay = await harness.call(entry.commit, { planId }).catch((error: unknown) => error)
         expect(refusedReplay).toBeInstanceOf(DeclaredFailure)
         expect((refusedReplay as DeclaredFailure).data.code).toBe("PERMISSION_DENIED")
         expect(evaluator.calls).toHaveLength(4)
+        expect(trace.slice(refusedMark)).toEqual(expectedAskEvents(entry.commit, entry.account, "decline"))
         expect(world.snapshot()).toEqual(stateAfterApproved)
         expectTree(treeOf(world.directory), treeAfterApproved)
         expect(projectFsAttempts(world)).toHaveLength(fsCountAfterApproved)
-        expect(world.effects).toHaveLength(entry.observe ? 0 : 1)
-        expect(world.attempts).toHaveLength(entry.observe ? 0 : 1)
+        expect(world.effects).toHaveLength(effectsAfterApproved)
+        expect(world.attempts).toHaveLength(attemptsAfterApproved)
 
+        const replayMark = trace.length
         const replayed = (await harness.call(entry.commit, { planId })) as Record<string, unknown>
         expect(evaluator.calls).toHaveLength(5)
+        expect(trace.slice(replayMark)).toEqual(expectedAskEvents(entry.commit, entry.account, "approve"))
         expect(replayed, `${entry.id} replay response`).toEqual(approved)
         expect(world.snapshot()).toEqual(stateAfterApproved)
         expectTree(treeOf(world.directory), treeAfterApproved)
         expect(projectFsAttempts(world)).toHaveLength(fsCountAfterApproved)
-        expect(world.effects).toHaveLength(entry.observe ? 0 : 1)
-        expect(world.attempts).toHaveLength(entry.observe ? 0 : 1)
+        expect(world.effects).toHaveLength(effectsAfterApproved)
+        expect(world.attempts).toHaveLength(attemptsAfterApproved)
 
         await harness.dispose()
-        const reopened = openFixtureWorld({ root, access: "ask-changes" })
+        const reopened = openFixtureWorld({ root, access: "ask-changes", onAttempt })
         harness = await openFixtureHarness(reopened, { decide: evaluator.decide })
+        const restartMark = trace.length
         const restarted = (await harness.call(entry.commit, { planId })) as Record<string, unknown>
         expect(evaluator.calls).toHaveLength(6)
+        expect(trace.slice(restartMark)).toEqual(expectedAskEvents(entry.commit, entry.account, "approve"))
         expect(restarted, `${entry.id} restart replay`).toEqual(approved)
         expect(reopened.snapshot()).toEqual(stateAfterApproved)
         expectTree(treeOf(reopened.directory), treeAfterApproved)
         expect(projectFsAttempts(reopened)).toHaveLength(fsCountAfterApproved)
         expect(reopened.effects).toEqual([])
         expect(reopened.attempts).toEqual([])
+        assertOrderedTrace(trace)
+        expect(trace.filter((event) => event.kind === "dispatch")).toHaveLength(world.attempts.length)
         evaluator.assertDone()
       } finally {
         await harness.dispose().catch(() => undefined)
@@ -745,15 +817,19 @@ describe("all nine Colab plan/commit pairs over the real registered handlers", (
       try {
         const planned = (await harness.call(previewMethod, structuredClone(input))) as { planId: string }
         expect(projectFsAttempts(world)).toEqual([])
-        fsBoundary.armFailure(kind === "edit" ? "writeFile" : "open", (path) => path.includes(join(world.directory, target)), "EIO")
+        fsBoundary.armFailure(kind === "edit" ? "writeFile" : "handleWrite", (path) => path.includes(join(world.directory, target)), "EIO")
         const failed = await harness.call(kind, { planId: planned.planId }).catch((error: unknown) => error)
         expect(failed).toBeInstanceOf(DeclaredFailure)
         expect((failed as DeclaredFailure).data.code).toBe("UNAVAILABLE")
         const failedAttempts = projectFsAttempts(world)
-        expect(failedAttempts.map((entry) => entry.operation)).toEqual(kind === "edit" ? ["writeFile", "unlink"] : ["open"])
-        expect(failedAttempts[0]?.outcome).toBe("failed")
-        expect(failedAttempts[0]?.code).toBe("EIO")
-        expect(failedAttempts[0]?.path).toContain(join(world.directory, target))
+        expect(failedAttempts.map((entry) => entry.operation)).toEqual(kind === "edit" ? ["writeFile", "unlink"] : ["open", "handleWrite", "unlink"])
+        expect(failedAttempts.map((entry) => entry.outcome)).toEqual(kind === "edit" ? ["failed", "failed"] : ["applied", "failed", "applied"])
+        const failedWrite = failedAttempts.find((entry) => entry.operation === "writeFile" || entry.operation === "handleWrite")
+        expect(failedWrite?.outcome).toBe("failed")
+        expect(failedWrite?.code).toBe("EIO")
+        expect(failedWrite?.path).toContain(join(world.directory, target))
+        expect(failedWrite?.payload).toBe(kind === "edit" ? COLAB_FIXTURE_EDIT_CONTENT : COLAB_FIXTURE_DOWNLOAD_CONTENT)
+        expect(failedWrite?.bytes).toBe(Buffer.byteLength(failedWrite?.payload ?? "", "utf8"))
         if (kind === "edit") {
           expect(failedAttempts[1]?.outcome).toBe("failed")
           expect(failedAttempts[1]?.code).toBe("ENOENT")
@@ -762,16 +838,20 @@ describe("all nine Colab plan/commit pairs over the real registered handlers", (
         expectTree(treeOf(world.directory), beforeTree)
         expect(world.snapshot()).toEqual(beforeState)
         expect(world.effects).toEqual([])
-        expect(world.attempts).toEqual([])
+        expect(world.attempts.every((entry) => entry.operation === OPERATIONS.contentsGet)).toBe(true)
         // A fresh plan after the failed attempt writes once, and replay adds no duplicate boundary attempt.
         const replanned = (await harness.call(previewMethod, structuredClone(input))) as { planId: string }
         const approved = (await harness.call(kind, { planId: replanned.planId })) as Record<string, unknown>
         expect(approved.state).toBe("ok")
         const attempts = projectFsAttempts(world)
         expect(attempts.map((entry) => entry.operation)).toEqual(
-          kind === "edit" ? ["writeFile", "unlink", "writeFile", "rename"] : ["open", "open", "rename"],
+          kind === "edit" ? ["writeFile", "unlink", "writeFile", "rename"] : ["open", "handleWrite", "unlink", "open", "handleWrite", "rename"],
         )
-        expect(attempts.map((entry) => entry.outcome)).toEqual(kind === "edit" ? ["failed", "failed", "applied", "applied"] : ["failed", "applied", "applied"])
+        expect(attempts.map((entry) => entry.outcome)).toEqual(
+          kind === "edit" ? ["failed", "failed", "applied", "applied"] : ["applied", "failed", "applied", "applied", "applied", "applied"],
+        )
+        const appliedWrites = attempts.filter((entry) => (entry.operation === "writeFile" || entry.operation === "handleWrite") && entry.outcome === "applied")
+        expect(appliedWrites.map((entry) => entry.payload)).toEqual([kind === "edit" ? COLAB_FIXTURE_EDIT_CONTENT : COLAB_FIXTURE_DOWNLOAD_CONTENT])
         expectTree(treeOf(world.directory), entries([...Object.entries(beforeTree), [target, fileEntry(kind === "edit" ? COLAB_FIXTURE_EDIT_CONTENT : COLAB_FIXTURE_DOWNLOAD_CONTENT)]]))
         const attemptsAfterApproval = attempts.length
         const approvedAgain = (await harness.call(kind, { planId: replanned.planId })) as Record<string, unknown>
@@ -840,19 +920,51 @@ describe("world attempts at actual provider entry", () => {
     const root = temporary()
     const world = openFixtureWorld({ root, access: "all" })
     const before = world.snapshot()
-    await expect(world.deps.colab.deleteRuntime("work", "oc-missing-runtime", new AbortController().signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
-    await expect(world.deps.vertex.deleteJob("ent", `${COLAB_FIXTURE_JOB_DELETE}-missing`, new AbortController().signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
-    await expect(world.deps.vertex.pauseSchedule("ent", `${COLAB_FIXTURE_SCHEDULE_PAUSE}-missing`, new AbortController().signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
-    await expect(world.deps.colab.deleteRuntime("unknown-alias", "oc-missing-runtime", new AbortController().signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
-    await expect(world.deps.colab.createRuntime("unknown-alias", { runtimeId: "oc-new", spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" }, requestId: "req", waitMs: 1 }, new AbortController().signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
-    expect(world.attempts).toHaveLength(5)
+    const signal = new AbortController().signal
+    await expect(world.deps.colab.deleteRuntime("work", "oc-missing-runtime", signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
+    await expect(world.deps.vertex.deleteJob("ent", `${COLAB_FIXTURE_JOB_DELETE}-missing`, signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
+    await expect(world.deps.vertex.pauseSchedule("ent", `${COLAB_FIXTURE_SCHEDULE_PAUSE}-missing`, signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
+    await expect(world.deps.colab.deleteRuntime("unknown-alias", "oc-missing-runtime", signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await expect(world.deps.colab.createRuntime("unknown-alias", { runtimeId: "oc-new", spec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: "NONE" }, requestId: "req", waitMs: 1 }, signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await expect(world.deps.vertex.pauseSchedule("unknown-alias", COLAB_FIXTURE_SCHEDULE_PAUSE, signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await expect(world.deps.vertex.pauseSchedule("ent", `${COLAB_FIXTURE_SCHEDULE_PAUSE}-missing-too`, signal)).rejects.toMatchObject({ code: "NOT_FOUND" })
+    await expect(world.deps.vertex.pauseSchedule("unknown-alias", COLAB_FIXTURE_SCHEDULE_PAUSE, signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+
+    const session = await world.deps.runtime.openSession({ account: "work", runtimeId: COLAB_FIXTURE_RUNTIME }, { name: "fixture-session", path: "/content/fixture.ipynb" }, signal)
+    for await (const _message of session.execute("print('silent')", { silent: true } as unknown as Parameters<typeof session.execute>[1], signal)) {
+      // The silent execution yields only a status message and leaves state untouched.
+    }
+    await expect(world.deps.runtime.kernels({ account: "unknown-alias", runtimeId: "missing" }, signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await expect(world.deps.runtime.sessions({ account: "unknown-alias", runtimeId: "missing" }, signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await expect(world.deps.runtime.files.list({ account: "unknown-alias", runtimeId: "missing" }, "/content", signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await expect(world.deps.runtime.files.read({ account: "unknown-alias", runtimeId: "missing" }, "/content/x", signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    const chunks: Buffer[] = []
+    for await (const chunk of await world.deps.runtime.files.read({ account: "work", runtimeId: COLAB_FIXTURE_RUNTIME }, "/content/fixture-download.txt", signal)) {
+      chunks.push(Buffer.from(chunk))
+    }
+    expect(Buffer.concat(chunks).toString("utf8")).toBe(COLAB_FIXTURE_DOWNLOAD_CONTENT)
+    await expect(world.deps.runtime.files.mkdir({ account: "unknown-alias", runtimeId: "missing" }, "/content/new", signal)).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" })
+    await world.deps.runtime.files.mkdir({ account: "work", runtimeId: COLAB_FIXTURE_RUNTIME }, "/content/new", signal)
+
     expect(world.attempts.map((entry) => [entry.operation, entry.account, entry.target])).toEqual([
       ["colaboratory.runtimes.delete", "work", "oc-missing-runtime"],
       ["aiplatform.projects.locations.notebookExecutionJobs.delete", "ent", `${COLAB_FIXTURE_JOB_DELETE}-missing`],
       ["aiplatform.projects.locations.schedules.pause", "ent", `${COLAB_FIXTURE_SCHEDULE_PAUSE}-missing`],
       ["colaboratory.runtimes.delete", "unknown-alias", "oc-missing-runtime"],
       ["colaboratory.runtimes.create", "unknown-alias", "oc-new"],
+      ["aiplatform.projects.locations.schedules.pause", "unknown-alias", COLAB_FIXTURE_SCHEDULE_PAUSE],
+      ["aiplatform.projects.locations.schedules.pause", "ent", `${COLAB_FIXTURE_SCHEDULE_PAUSE}-missing-too`],
+      ["aiplatform.projects.locations.schedules.pause", "unknown-alias", COLAB_FIXTURE_SCHEDULE_PAUSE],
+      ["jupyter.kernels.execute", "work", COLAB_FIXTURE_RUNTIME],
+      ["jupyter.kernels.list", "unknown-alias", "missing"],
+      ["jupyter.sessions.list", "unknown-alias", "missing"],
+      ["jupyter.contents.list", "unknown-alias", "/content"],
+      ["jupyter.contents.get", "unknown-alias", "/content/x"],
+      ["jupyter.contents.get", "work", "/content/fixture-download.txt"],
+      ["jupyter.contents.mkdir", "unknown-alias", "/content/new"],
+      ["jupyter.contents.mkdir", "work", "/content/new"],
     ])
+    expect(world.attempts[8]?.detail).toMatchObject({ silent: true, code: "print('silent')" })
     expect(world.effects).toEqual([])
     expect(world.snapshot()).toEqual(before)
   })
@@ -881,6 +993,59 @@ describe("host-local dynamic accounts with storage, profiles, listing and regist
       worlds.push(world)
       return openFixtureHarness(world, { storage, syncAccounts: true, decide: evaluator.decide })
     }
+    const currentWorld = (): FixtureWorld => {
+      const world = worlds.at(-1)
+      if (world === undefined) throw new Error("no fixture world is open")
+      return world
+    }
+    const serverName = (alias: string): string => (alias === "default" ? "colab" : `colab-${alias}`)
+    const snapshot = async (harness: FixtureHarness, world: FixtureWorld) => {
+      const host = await harness.hostSnapshot()
+      return {
+        storage: structuredClone([...storage.entries()]),
+        profiles: structuredClone(harness.accounts.profiles()),
+        resolved: structuredClone(harness.accounts.resolvedProfiles()),
+        registration: structuredClone(harness.accounts.registration),
+        integrationIDs: [...harness.accounts.integrationIDs.entries()].sort(([left], [right]) => left.localeCompare(right)),
+        registeredServers: [...harness.registeredServers()],
+        host,
+        effects: structuredClone(world.effects),
+        attempts: structuredClone(world.attempts),
+        state: world.snapshot(),
+      }
+    }
+    const assertHost = (
+      snap: Awaited<ReturnType<typeof snapshot>>,
+      aliases: readonly string[],
+    ): void => {
+      const names = aliases.map(serverName)
+      const sorted = [...names].sort((left, right) => left.localeCompare(right))
+      expect(snap.host.servers).toEqual(
+        sorted.map((name) => [name, { type: "remote", url: NOTEBOOK_MCP_URL, oauth: {} }]),
+      )
+      expect(snap.host.mcpList).toEqual(names.map((name) => ({ name, integrationID: name, status: { status: "pending" } })))
+      expect(snap.host.integrations.map(([id]) => id)).toEqual(sorted)
+      expect(snap.host.integrationDetails).toEqual(
+        sorted.map((name) => [name, { methods: [{ id: "google", type: "oauth" }] }]),
+      )
+      for (const [id, entry] of snap.host.integrations) {
+        const record = entry as {
+          readonly name?: unknown
+          readonly method?: {
+            readonly integrationID?: unknown
+            readonly method?: { readonly id?: unknown; readonly type?: unknown; readonly label?: unknown }
+          }
+        }
+        const alias = aliases.find((candidate) => serverName(candidate) === id)
+        expect(record.name).toBe(`Colab (${alias})`)
+        expect(record.method?.integrationID).toBe(id)
+        expect(record.method?.method).toMatchObject({ id: "google", type: "oauth", label: "Sign in with Google" })
+      }
+      expect(snap.integrationIDs).toEqual(
+        aliases.map((alias) => [alias, serverName(alias)]).sort(([left], [right]) => left.localeCompare(right)),
+      )
+      expect(snap.registeredServers).toEqual(names)
+    }
     const profilesByAlias: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
       work: { access: "write" },
       personal: { access: "write" },
@@ -895,14 +1060,17 @@ describe("host-local dynamic accounts with storage, profiles, listing and regist
       fixturetemp: { access: "write" },
     }
     const verifyReopen = async (
-      expectedAliases: readonly string[],
-      expectedEntries: readonly Record<string, unknown>[],
-      expectedStorage: readonly string[],
+      expectedSnapshot: Awaited<ReturnType<typeof snapshot>>,
+      expectedListed: unknown,
     ): Promise<FixtureHarness> => {
+      const expectedAliases = expectedSnapshot.profiles.map((entry) => entry.alias)
       const reopened = await open()
+      const reopenedWorld = currentWorld()
       const listed = await reopened.call("accounts_list", {})
-      expect(accountAliases(listed)).toEqual(expectedAliases)
-      expect(accountEntries(listed)).toEqual(expectedEntries)
+      expect(listed).toEqual(expectedListed)
+      const aliases = accountAliases(listed)
+      expect(aliases).toEqual(expectedAliases)
+      expect(accountEntries(listed)).toEqual((expectedListed as { readonly accounts: readonly Record<string, unknown>[] }).accounts)
       expect(reopened.accounts.profiles()).toEqual(expectedAliases.map((alias) => ({ alias, profile: profilesByAlias[alias] })))
       expect(
         reopened.accounts.resolvedProfiles().map(({ alias, backend, access, project, region, outputBucket, serviceAccount }) => ({
@@ -925,58 +1093,99 @@ describe("host-local dynamic accounts with storage, profiles, listing and regist
           serviceAccount: alias === "ent" ? "fixture-runner@fixture-proj.iam.gserviceaccount.com" : undefined,
         })),
       )
-      expect(reopened.accounts.registration.accounts.map((account) => account.alias)).toEqual(expectedAliases)
-      expect(reopened.accounts.registration.accounts.map((account) => account.name)).toEqual(
-        expectedAliases.map((alias) => (alias === "default" ? "colab" : `colab-${alias}`)),
-      )
-      expect([...reopened.registeredServers()]).toEqual(expectedAliases.map((alias) => (alias === "default" ? "colab" : `colab-${alias}`)))
-      const stored = storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY) as readonly { readonly alias: string }[] | undefined
-      expect(stored === undefined ? [] : stored.map((entry) => entry.alias)).toEqual(expectedStorage)
+      expect(reopened.accounts.registration).toEqual({
+        mechanism: "mcp",
+        accounts: expectedAliases.map((alias) => ({ alias, name: serverName(alias) })),
+        problems: [],
+      })
+      expect([...reopened.registeredServers()]).toEqual(expectedAliases.map(serverName))
+      const reopenedSnapshot = await snapshot(reopened, reopenedWorld)
+      expect(reopenedSnapshot).toEqual(expectedSnapshot)
+      assertHost(reopenedSnapshot, expectedAliases)
       return reopened
     }
     let harness = await open()
     try {
+      const originalExpectedEntries = [
+        { account: "work", server: "colab-work", backend: "colab", mode: "interactive", active: false },
+        { account: "personal", server: "colab-personal", backend: "colab", mode: "interactive", active: false },
+        { account: "ent", server: "colab-ent", backend: "enterprise", mode: "interactive", active: false },
+      ]
+      const originalExpectedListed = { accounts: originalExpectedEntries, trust: "untrusted" }
       const before = await harness.call("accounts_list", {})
+      expect(before).toEqual(originalExpectedListed)
       const originalEntries = accountEntries(before)
       const originalAliases = accountAliases(before)
       expect(originalAliases).toEqual(["work", "personal", "ent"])
       expect([...storage.keys()]).toEqual([])
+      const baseline = await snapshot(harness, currentWorld())
+      assertHost(baseline, originalAliases)
 
       const declinedAdd = await harness.call("accounts_add", structuredClone(COLAB_FIXTURE_INPUTS.accounts_add!)).catch((error: unknown) => error)
       expect(declinedAdd).toBeInstanceOf(DeclaredFailure)
       expect((declinedAdd as DeclaredFailure).data.code).toBe("PERMISSION_DENIED")
       expect([...storage.keys()]).toEqual([])
+      expect(await snapshot(harness, currentWorld())).toEqual(baseline)
       await harness.dispose()
-      harness = await verifyReopen(originalAliases, originalEntries, [])
+      harness = await verifyReopen(baseline, originalExpectedListed)
 
       const added = (await harness.call("accounts_add", structuredClone(COLAB_FIXTURE_INPUTS.accounts_add!))) as Record<string, unknown>
-      expect(added).toMatchObject({ alias: "fixturetemp", name: "colab-fixturetemp", problems: [] })
-      const storedAdded = storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY) as readonly Record<string, unknown>[]
-      expect(storedAdded).toEqual([{ alias: "fixturetemp", profile: { access: "write" }, addedAt: expect.any(String) }])
-      expect(storedAdded[0]?.addedAt).toBe(added["addedAt"])
+      expect(added).toEqual({ alias: "fixturetemp", name: "colab-fixturetemp", addedAt: expect.any(String), problems: [] })
+      const addedAt = String(added["addedAt"])
+      const storedAdded = [{ alias: "fixturetemp", profile: { access: "write" }, addedAt }]
+      expect(storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)).toEqual(storedAdded)
       const listed = await harness.call("accounts_list", {})
-      const addedEntries = accountEntries(listed)
       const addedAliases = accountAliases(listed)
+      const addedListedExpected = {
+        accounts: [...originalExpectedEntries, { account: "fixturetemp", server: "colab-fixturetemp", backend: "colab", mode: "interactive", active: false }],
+        trust: "untrusted",
+      }
+      expect(listed).toEqual(addedListedExpected)
       expect(addedAliases).toEqual(["work", "personal", "ent", "fixturetemp"])
-      expect(addedEntries.slice(0, 3)).toEqual(originalEntries)
-      expect(addedEntries.find((entry) => entry["account"] === "fixturetemp")).toMatchObject({ account: "fixturetemp", server: "colab-fixturetemp", backend: "colab", mode: "interactive", active: false })
+      const afterAddLive = await snapshot(harness, currentWorld())
+      const afterAdd = {
+        ...afterAddLive,
+        registration: {
+          mechanism: "mcp" as const,
+          accounts: addedAliases.map((alias) => ({ alias, name: serverName(alias) })),
+          problems: [],
+        },
+      }
+      assertHost(afterAdd, addedAliases)
+      expect(afterAddLive.storage).toEqual([[DYNAMIC_ACCOUNTS_STORAGE_KEY, storedAdded]])
+      expect(afterAddLive.profiles).toEqual(addedAliases.map((alias) => ({ alias, profile: profilesByAlias[alias] })))
+      expect(afterAddLive.effects).toEqual([])
+      expect(afterAddLive.attempts).toEqual([])
       await harness.dispose()
-      harness = await verifyReopen(addedAliases, addedEntries, ["fixturetemp"])
+      harness = await verifyReopen(afterAdd, addedListedExpected)
 
       const declinedRemove = await harness.call("accounts_remove", structuredClone(COLAB_FIXTURE_INPUTS.accounts_remove!)).catch((error: unknown) => error)
       expect(declinedRemove).toBeInstanceOf(DeclaredFailure)
       expect((declinedRemove as DeclaredFailure).data.code).toBe("PERMISSION_DENIED")
       expect(storage.get(DYNAMIC_ACCOUNTS_STORAGE_KEY)).toEqual(storedAdded)
+      expect(await snapshot(harness, currentWorld())).toEqual(afterAdd)
       await harness.dispose()
-      harness = await verifyReopen(addedAliases, addedEntries, ["fixturetemp"])
+      harness = await verifyReopen(afterAdd, addedListedExpected)
 
       const removed = (await harness.call("accounts_remove", structuredClone(COLAB_FIXTURE_INPUTS.accounts_remove!))) as Record<string, unknown>
       expect(removed).toEqual({ alias: "fixturetemp", name: "colab-fixturetemp", removed: true, problems: [] })
       const listedAfter = await harness.call("accounts_list", {})
-      expect(accountAliases(listedAfter)).toEqual(originalAliases)
+      expect(listedAfter).toEqual(originalExpectedListed)
       expect(accountEntries(listedAfter)).toEqual(originalEntries)
+      const afterRemoveLive = await snapshot(harness, currentWorld())
+      const afterRemoveExpected = {
+        ...baseline,
+        storage: [[DYNAMIC_ACCOUNTS_STORAGE_KEY, []]] as [string, unknown][],
+        registration: {
+          mechanism: "mcp" as const,
+          accounts: originalAliases.map((alias) => ({ alias, name: serverName(alias) })),
+          problems: [],
+        },
+      }
+      expect({ ...afterRemoveLive, registration: afterRemoveExpected.registration }).toEqual(afterRemoveExpected)
+      assertHost(afterRemoveExpected, originalAliases)
       await harness.dispose()
-      harness = await verifyReopen(originalAliases, originalEntries, [])
+      harness = await verifyReopen(afterRemoveExpected, originalExpectedListed)
       evaluator.assertDone()
       for (const world of worlds) {
         expect(world.effects).toEqual([])
@@ -1000,6 +1209,8 @@ describe("colab.runs cursor continuation and restart", () => {
       { method: "events_list", account: "work", decision: "approve" },
       { method: "events_list", account: "work", decision: "approve" },
       { method: "events_list", account: "personal", decision: "approve" },
+      { method: "events_list", account: "work", decision: "approve" },
+      { method: "events_list", account: "work", decision: "approve" },
       { method: "events_list", account: "work", decision: "approve" },
       { method: "events_list", account: "work", decision: "approve" },
       { method: "events_list", account: "work", decision: "approve" },
@@ -1059,10 +1270,19 @@ describe("colab.runs cursor continuation and restart", () => {
       await harness.dispose()
       world = openFixtureWorld({ root, access: "all" })
       harness = await openFixtureHarness(world, { decide: evaluator.decide })
-      const drained = (await harness.call("events_list", { account: "work", source: "runs", cursor: cursor3, limit: 10 })) as { events: unknown[]; gap?: unknown; owner?: unknown }
-      expect(drained.events).toEqual([])
-      expect(drained.gap).toBeUndefined()
-      expect(drained.owner).toEqual({ id: "mailto:work@example.test", label: "work@example.test" })
+      const drainedExpected = {
+        source: "runs",
+        account: "work",
+        owner: { id: "mailto:work@example.test", label: "work@example.test" },
+        events: [],
+        cursor: cursor3,
+        more: false,
+        trust: "untrusted",
+        plugin: "@we-the-rebel-alliance/colab-plugin",
+        asOf: "2026-12-01T09:00:00.000Z",
+      }
+      const drained = (await harness.call("events_list", { account: "work", source: "runs", cursor: cursor3, limit: 10 })) as Record<string, unknown>
+      expect(drained).toEqual(drainedExpected)
       const terminalAlias = await harness.call("events_list", { account: "personal", source: "runs", cursor: cursor3, limit: 10 }).catch((error: unknown) => error)
       expect(terminalAlias).toBeInstanceOf(DeclaredFailure)
       expect((terminalAlias as DeclaredFailure).data.code).toBe("CURSOR_INVALID")
@@ -1074,11 +1294,30 @@ describe("colab.runs cursor continuation and restart", () => {
       if (restoreEmail === undefined) world.auth.emails.delete("work")
       else world.auth.emails.set("work", restoreEmail)
 
+      // Restart again from the drained terminal cursor: the exact empty reply and owner stay terminal.
+      await harness.dispose()
+      world = openFixtureWorld({ root, access: "all" })
+      harness = await openFixtureHarness(world, { decide: evaluator.decide })
+      const restartedDrained = await harness.call("events_list", { account: "work", source: "runs", cursor: cursor3, limit: 10 })
+      expect(restartedDrained).toEqual(drainedExpected)
+
+      // A run that arrives after the cursor but ended before the original `since` floor stays outside it.
+      await seedRun(world, { runId: "run-work-late-outside", account: "work", runtime: COLAB_FIXTURE_RUNTIME, state: "ok", startedAt: "2026-10-15T08:00:00.000Z", endedAt: "2026-10-15T08:01:00.000Z" })
+      const lateContinuation = (await harness.call("events_list", { account: "work", source: "runs", cursor: cursor3, limit: 10 })) as Record<string, unknown>
+      expect(lateContinuation["events"]).toEqual([])
+      expect(lateContinuation["more"]).toBe(false)
+      expect(lateContinuation["gap"]).toBeUndefined()
+      expect(lateContinuation["owner"]).toEqual({ id: "mailto:work@example.test", label: "work@example.test" })
+      expect(lateContinuation["source"]).toBe("runs")
+      expect(lateContinuation["account"]).toBe("work")
+      expect(lateContinuation["trust"]).toBe("untrusted")
+      expect(String(lateContinuation["cursor"])).not.toBe("")
+
       const future = (await harness.call("events_list", { account: "work", source: "runs", since: "2027-01-01T00:00:00.000Z", limit: 100 })) as { events: unknown[]; gap?: unknown }
       expect(future.events).toEqual([])
       expect(future.gap).toBeUndefined()
       const wide = (await harness.call("events_list", { account: "work", source: "runs", since: "2026-09-01T00:00:00.000Z", limit: 100 })) as { events: { external_id: string }[] }
-      expect(work(wide.events)).toEqual(["run-work-old", "run-work-1", "run-work-2", "run-work-3"])
+      expect(work(wide.events)).toEqual(["run-work-old", "run-work-late-outside", "run-work-1", "run-work-2", "run-work-3"])
       const fresh = (await harness.call("events_list", { account: "work", source: "runs", since: "2026-11-01T00:00:00.000Z", limit: 100 })) as { events: { external_id: string }[] }
       const delivered = [...work(page1), ...work(page2), ...work(page3)]
       expect(new Set(delivered).size).toBe(delivered.length)

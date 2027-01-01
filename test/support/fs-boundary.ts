@@ -1,19 +1,25 @@
 /**
  * A recording boundary around Node's file system promises for the fixture tests. It keeps the real operations and
- * records every mutating attempt at entry, including attempts that fail, separately from applied renames/writes.
+ * records every mutating attempt at entry, including attempts that fail and the exact payload each write carried,
+ * separately from applied renames/writes. Open write handles have their `writeFile` and `write` methods instrumented.
  */
+export type FsBoundaryOperation = "writeFile" | "open" | "handleWriteFile" | "handleWrite" | "rename" | "unlink"
+
 export interface FsBoundaryAttempt {
-  readonly operation: "writeFile" | "open" | "rename" | "unlink"
+  readonly operation: FsBoundaryOperation
   readonly path: string
   readonly destination?: string | undefined
   readonly flags?: string | undefined
+  readonly payload?: string | undefined
+  readonly payloadBase64?: string | undefined
+  readonly bytes?: number | undefined
   outcome: "pending" | "applied" | "failed"
   code?: string | undefined
   error?: string | undefined
 }
 
 interface ArmedFailure {
-  readonly operation: FsBoundaryAttempt["operation"]
+  readonly operation: FsBoundaryOperation
   readonly match: (path: string) => boolean
   readonly code: string
   readonly message: string
@@ -21,7 +27,7 @@ interface ArmedFailure {
 
 export const fsBoundary: {
   readonly attempts: FsBoundaryAttempt[]
-  armFailure: (operation: FsBoundaryAttempt["operation"], match: (path: string) => boolean, code?: string) => void
+  armFailure: (operation: FsBoundaryOperation, match: (path: string) => boolean, code?: string) => void
   clearFailure: () => void
 } = {
   attempts: [],
@@ -36,7 +42,7 @@ export const fsBoundary: {
 
 let armedFailure: ArmedFailure | undefined
 
-function injected(operation: FsBoundaryAttempt["operation"], path: string): Error | undefined {
+function injected(operation: FsBoundaryOperation, path: string): Error | undefined {
   if (armedFailure === undefined) return undefined
   if (armedFailure.operation !== operation || !armedFailure.match(path)) return undefined
   const held = armedFailure
@@ -62,17 +68,108 @@ const isWriteFlag = (flags: unknown): boolean => {
   return false
 }
 
+const bufferOf = (data: unknown, options?: unknown, explicitEncoding?: unknown): Buffer => {
+  if (typeof data === "string") {
+    const fromOptions =
+      typeof options === "string"
+        ? options
+        : typeof options === "object" && options !== null && "encoding" in options
+          ? String((options as { readonly encoding: unknown }).encoding)
+          : undefined
+    const encoding = typeof explicitEncoding === "string" ? explicitEncoding : (fromOptions ?? "utf8")
+    return Buffer.from(data, encoding as BufferEncoding)
+  }
+  if (data instanceof Uint8Array) return Buffer.from(data)
+  if (data instanceof ArrayBuffer) return Buffer.from(data)
+  return Buffer.from(String(data), "utf8")
+}
+
+const payloadFields = (buffer: Buffer): Pick<FsBoundaryAttempt, "payload" | "payloadBase64" | "bytes"> => ({
+  payload: buffer.toString("utf8"),
+  payloadBase64: buffer.toString("base64"),
+  bytes: buffer.byteLength,
+})
+
+const handleWriteBuffer = (args: readonly unknown[]): Buffer => {
+  const first = args[0]
+  if (typeof first === "string") {
+    const encoding = typeof args[1] === "string" ? args[1] : typeof args[2] === "string" ? args[2] : undefined
+    return bufferOf(first, undefined, encoding)
+  }
+  if (first instanceof Uint8Array) {
+    const offset = typeof args[1] === "number" ? args[1] : 0
+    const length = typeof args[2] === "number" ? args[2] : first.byteLength - offset
+    return Buffer.from(first.subarray(offset, offset + Math.max(0, length)))
+  }
+  return bufferOf(first)
+}
+
+const markFailed = (record: FsBoundaryAttempt, error: unknown): void => {
+  record.outcome = "failed"
+  record.code = errorCode(error)
+  record.error = error instanceof Error ? error.message : String(error)
+}
+
 export function wrapFsPromises<T extends Record<string, unknown>>(actual: T): T {
+  const wrapHandle = (handle: unknown, openRecord: FsBoundaryAttempt): unknown => {
+    if (typeof handle !== "object" || handle === null) return handle
+    const target = handle as Record<string, unknown>
+    const wrapWrite = (
+      operation: "handleWriteFile" | "handleWrite",
+      run: (...args: unknown[]) => Promise<unknown>,
+      payloadOf: (...args: unknown[]) => Buffer,
+    ) =>
+      async (...args: unknown[]): Promise<unknown> => {
+        const record: FsBoundaryAttempt = {
+          operation,
+          path: openRecord.path,
+          ...payloadFields(payloadOf(...args)),
+          outcome: "pending",
+        }
+        fsBoundary.attempts.push(record)
+        const fault = injected(operation, record.path)
+        if (fault !== undefined) {
+          markFailed(record, fault)
+          throw fault
+        }
+        try {
+          const result = await run(...args)
+          record.outcome = "applied"
+          return result
+        } catch (error) {
+          markFailed(record, error)
+          throw error
+        }
+      }
+    return new Proxy(target, {
+      get(object, property) {
+        if (property === "writeFile" && typeof object["writeFile"] === "function") {
+          const writeFile = object["writeFile"] as (...args: unknown[]) => Promise<unknown>
+          return wrapWrite("handleWriteFile", (...args) => writeFile.apply(object, args), (data, options) => bufferOf(data, options))
+        }
+        if (property === "write" && typeof object["write"] === "function") {
+          const write = object["write"] as (...args: unknown[]) => Promise<unknown>
+          return wrapWrite("handleWrite", (...args) => write.apply(object, args), (...args) => handleWriteBuffer(args))
+        }
+        const value = Reflect.get(object, property, object)
+        return typeof value === "function" ? value.bind(object) : value
+      },
+    })
+  }
+
   const wrapped = {
     ...actual,
     async writeFile(path: unknown, data: unknown, options?: unknown) {
-      const record: FsBoundaryAttempt = { operation: "writeFile", path: pathText(path), outcome: "pending" }
+      const record: FsBoundaryAttempt = {
+        operation: "writeFile",
+        path: pathText(path),
+        ...payloadFields(bufferOf(data, options)),
+        outcome: "pending",
+      }
       fsBoundary.attempts.push(record)
       const fault = injected("writeFile", record.path)
       if (fault !== undefined) {
-        record.outcome = "failed"
-        record.code = errorCode(fault)
-        record.error = fault.message
+        markFailed(record, fault)
         throw fault
       }
       try {
@@ -80,9 +177,7 @@ export function wrapFsPromises<T extends Record<string, unknown>>(actual: T): T 
         record.outcome = "applied"
         return result
       } catch (error) {
-        record.outcome = "failed"
-        record.code = errorCode(error)
-        record.error = error instanceof Error ? error.message : String(error)
+        markFailed(record, error)
         throw error
       }
     },
@@ -97,19 +192,15 @@ export function wrapFsPromises<T extends Record<string, unknown>>(actual: T): T 
       fsBoundary.attempts.push(record)
       const fault = injected("open", record.path)
       if (fault !== undefined) {
-        record.outcome = "failed"
-        record.code = errorCode(fault)
-        record.error = fault.message
+        markFailed(record, fault)
         throw fault
       }
       try {
         const result = await (actual["open"] as (...args: unknown[]) => Promise<unknown>)(path, flags, mode)
         record.outcome = "applied"
-        return result
+        return wrapHandle(result, record)
       } catch (error) {
-        record.outcome = "failed"
-        record.code = errorCode(error)
-        record.error = error instanceof Error ? error.message : String(error)
+        markFailed(record, error)
         throw error
       }
     },
@@ -118,9 +209,7 @@ export function wrapFsPromises<T extends Record<string, unknown>>(actual: T): T 
       fsBoundary.attempts.push(record)
       const fault = injected("rename", record.path)
       if (fault !== undefined) {
-        record.outcome = "failed"
-        record.code = errorCode(fault)
-        record.error = fault.message
+        markFailed(record, fault)
         throw fault
       }
       try {
@@ -128,9 +217,7 @@ export function wrapFsPromises<T extends Record<string, unknown>>(actual: T): T 
         record.outcome = "applied"
         return result
       } catch (error) {
-        record.outcome = "failed"
-        record.code = errorCode(error)
-        record.error = error instanceof Error ? error.message : String(error)
+        markFailed(record, error)
         throw error
       }
     },
@@ -142,9 +229,7 @@ export function wrapFsPromises<T extends Record<string, unknown>>(actual: T): T 
         record.outcome = "applied"
         return result
       } catch (error) {
-        record.outcome = "failed"
-        record.code = errorCode(error)
-        record.error = error instanceof Error ? error.message : String(error)
+        markFailed(record, error)
         throw error
       }
     },

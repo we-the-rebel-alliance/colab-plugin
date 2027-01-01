@@ -66,9 +66,9 @@ import {
 } from "../conformance/synthetic-fixture.js"
 
 export interface FixtureEffect {
-  readonly operation: string
-  readonly account: string
-  readonly target: string
+  operation: string
+  account: string
+  target: string
   detail?: Readonly<Record<string, unknown>> | undefined
 }
 
@@ -76,6 +76,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
 const clone = <T>(value: T): T => structuredClone(value)
+
+const snapshotData = (value: unknown): unknown => {
+  if (typeof value === "function") return `[function:${value.name || "anonymous"}]`
+  if (Array.isArray(value)) return value.map(snapshotData)
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshotData(item)]))
+  return value
+}
 
 export function fixtureAccountsOption(): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
   return Object.fromEntries(
@@ -113,7 +120,11 @@ export interface FixtureWorld {
 }
 
 /** Open or reopen the durable synthetic provider world at `root`. */
-export function openFixtureWorld(input: { readonly root: string; readonly access?: "all" | "ask-changes" | "read-only" }): FixtureWorld {
+export function openFixtureWorld(input: {
+  readonly root: string
+  readonly access?: "all" | "ask-changes" | "read-only"
+  readonly onAttempt?: (attempt: FixtureEffect) => void
+}): FixtureWorld {
   const root = input.root
   const directory = join(root, "project")
   mkdirSync(directory, { recursive: true })
@@ -166,6 +177,7 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
   let armed: { readonly operation: string; readonly account?: string | undefined; readonly target?: string | undefined } | undefined
   const attempt = (effect: FixtureEffect): FixtureEffect => {
     attempts.push(effect)
+    input.onAttempt?.(effect)
     return effect
   }
   const finish = (effect: FixtureEffect, mutate: () => void): void => {
@@ -195,22 +207,26 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
   }
 
   const colab: ColabApi = {
-    async listRuntimeSpecs(_account: string, _signal: AbortSignal) {
+    async listRuntimeSpecs(account: string, _signal: AbortSignal) {
+      attempt({ operation: OPERATIONS.runtimeSpecsList, account, target: "runtimespecs" })
       return [
         { key: COLAB_FIXTURE_CPU, eligible: true },
         { key: { variant: "VARIANT_GPU", shape: "SHAPE_STANDARD", accelerator: "T4" } as const, eligible: true },
       ]
     },
-    async getSubscription(_account: string, _signal: AbortSignal): Promise<SubscriptionTier> {
+    async getSubscription(account: string, _signal: AbortSignal): Promise<SubscriptionTier> {
+      attempt({ operation: OPERATIONS.subscriptionGet, account, target: "subscription" })
       return "SUBSCRIPTION_TIER_FREE"
     },
     async listRuntimes(account: string, _signal: AbortSignal): Promise<readonly ColabRuntime[]> {
+      attempt({ operation: OPERATIONS.runtimesList, account, target: "runtimes" })
       const runtimes = readCollection(accountsState(account), "runtimes")
       return Object.entries(runtimes).flatMap(([id, value]) =>
         isRecord(value) ? [{ name: `runtimes/${id}`, spec: value["spec"] as RuntimeSpecKey, version: "fixture-runtime-v1" }] : [],
       )
     },
     async getRuntime(account: string, runtimeId: string, _signal: AbortSignal) {
+      attempt({ operation: OPERATIONS.runtimesGet, account, target: runtimeId, detail: { runtimeId } })
       const entry = readCollection(accountsState(account), "runtimes")[runtimeId]
       if (!isRecord(entry)) return undefined
       return {
@@ -265,17 +281,19 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       return {
         session,
         async *execute(code: string, options: ExecuteOptions, signal: AbortSignal): AsyncIterable<IopubMessage> {
-          if (options.silent) {
-            yield { parentMsgId: "fixture-message", msgType: "status", content: { execution_state: "idle" } }
-            return
-          }
-          const effect = {
+          const effect: FixtureEffect = {
             operation: OPERATIONS.kernelsExecute,
             account: target.account,
             target: target.runtimeId,
             detail: { runtime: target.runtimeId, session: input.name, code },
           }
           attempt(effect)
+          if (options.silent) {
+            entry()
+            effect.detail = { ...effect.detail, silent: true }
+            yield { parentMsgId: "fixture-message", msgType: "status", content: { execution_state: "idle" } }
+            return
+          }
           if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" })
           finish(effect, () => {
             const runtimeState = entry()
@@ -309,14 +327,19 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
         async close() {},
       }
     },
-    async kernels(_target, _signal): Promise<readonly KernelInfo[]> {
+    async kernels(target, _signal): Promise<readonly KernelInfo[]> {
+      attempt({ operation: OPERATIONS.kernelsList, account: target.account, target: target.runtimeId, detail: { runtime: target.runtimeId } })
+      runtimeEntry(target.account, target.runtimeId)
       return []
     },
-    async sessions(_target, _signal): Promise<readonly SessionInfo[]> {
+    async sessions(target, _signal): Promise<readonly SessionInfo[]> {
+      attempt({ operation: OPERATIONS.sessionsList, account: target.account, target: target.runtimeId, detail: { runtime: target.runtimeId } })
+      runtimeEntry(target.account, target.runtimeId)
       return []
     },
     files: {
       async list(target, path, _signal): Promise<readonly ContentEntry[] | undefined> {
+        attempt({ operation: OPERATIONS.contentsList, account: target.account, target: path, detail: { runtime: target.runtimeId, path } })
         const contents = readCollection(runtimeEntry(target.account, target.runtimeId), "contents")
         const prefix = path.endsWith("/") ? path : `${path}/`
         return Object.entries(contents)
@@ -328,6 +351,7 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
           }))
       },
       async read(target, path, _signal): Promise<AsyncIterable<Uint8Array>> {
+        attempt({ operation: OPERATIONS.contentsGet, account: target.account, target: path, detail: { runtime: target.runtimeId, path } })
         const contents = readCollection(runtimeEntry(target.account, target.runtimeId), "contents")
         const value = contents[path]
         if (typeof value !== "string") throw new ColabError("NOT_FOUND", `Fixture runtime file ${path} does not exist.`)
@@ -335,7 +359,10 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
           yield Buffer.from(value, "utf8")
         })()
       },
-      async mkdir(_target, _path, _signal): Promise<void> {},
+      async mkdir(target, path, _signal): Promise<void> {
+        attempt({ operation: "jupyter.contents.mkdir", account: target.account, target: path, detail: { runtime: target.runtimeId, path } })
+        runtimeEntry(target.account, target.runtimeId)
+      },
       async write(target, path, bytes, _signal): Promise<{ readonly bytes: number }> {
         const effect: FixtureEffect = {
           operation: OPERATIONS.contentsSave,
@@ -428,11 +455,12 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       return isRecord(raw) ? scheduleOf(raw) : undefined
     },
     async createSchedule(account: string, body: Record<string, unknown>) {
+      const effect: FixtureEffect = { operation: OPERATIONS.schedulesCreate, account, target: "" }
+      attempt(effect)
       const existing = readCollection(accountsState(account), "schedules")
       const name = `projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-${Object.keys(existing).length + 1}`
+      effect.target = name
       const raw = { ...clone(body), name, state: "ACTIVE" }
-      const effect = { operation: OPERATIONS.schedulesCreate, account, target: name }
-      attempt(effect)
       finish(effect, () => {
         collection(accountsState(account), "schedules")[name] = raw
       })
@@ -450,18 +478,20 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       return scheduleOf(updated)
     },
     async pauseSchedule(account: string, name: string) {
-      const entry = readCollection(accountsState(account), "schedules")[name]
-      const effect = { operation: OPERATIONS.schedulesPause, account, target: name, detail: { scheduleName: name, from: isRecord(entry) ? entry["state"] : undefined, to: "PAUSED" } }
+      const effect: FixtureEffect = { operation: OPERATIONS.schedulesPause, account, target: name, detail: { scheduleName: name, to: "PAUSED" } }
       attempt(effect)
+      const entry = readCollection(accountsState(account), "schedules")[name]
+      effect.detail = { scheduleName: name, from: isRecord(entry) ? entry["state"] : undefined, to: "PAUSED" }
       if (!isRecord(entry)) throw new ColabError("NOT_FOUND", `Fixture schedule ${name} does not exist.`)
       finish(effect, () => {
         collection(accountsState(account), "schedules")[name] = { ...entry, state: "PAUSED" }
       })
     },
     async resumeSchedule(account: string, name: string) {
-      const entry = readCollection(accountsState(account), "schedules")[name]
-      const effect = { operation: OPERATIONS.schedulesResume, account, target: name, detail: { scheduleName: name, from: isRecord(entry) ? entry["state"] : undefined, to: "ACTIVE" } }
+      const effect: FixtureEffect = { operation: OPERATIONS.schedulesResume, account, target: name, detail: { scheduleName: name, to: "ACTIVE" } }
       attempt(effect)
+      const entry = readCollection(accountsState(account), "schedules")[name]
+      effect.detail = { scheduleName: name, from: isRecord(entry) ? entry["state"] : undefined, to: "ACTIVE" }
       if (!isRecord(entry)) throw new ColabError("NOT_FOUND", `Fixture schedule ${name} does not exist.`)
       finish(effect, () => {
         collection(accountsState(account), "schedules")[name] = { ...entry, state: "ACTIVE" }
@@ -596,9 +626,18 @@ export interface FixtureHarness {
   readonly asks: { readonly action: string; readonly resources: readonly string[] }[]
   readonly requests: HarnessAsk[]
   readonly storage: Map<string, unknown>
+  readonly handlerCalls: readonly { readonly method: string; readonly account?: string | undefined }[]
+  readonly hostSnapshot: () => Promise<HostSnapshot>
   readonly call: (method: string, input: Record<string, unknown>, options?: { readonly sessionID?: string }) => Promise<unknown>
   readonly registeredServers: () => readonly string[]
   dispose: () => Promise<void>
+}
+
+export interface HostSnapshot {
+  readonly servers: readonly (readonly [string, unknown])[]
+  readonly integrations: readonly (readonly [string, unknown])[]
+  readonly integrationDetails: readonly (readonly [string, unknown])[]
+  readonly mcpList: readonly unknown[]
 }
 
 function memoryStorage(): Map<string, unknown> {
@@ -735,9 +774,11 @@ export async function openFixtureHarness(
           get: (name: string) => servers.get(name),
           set: (name: string, config: unknown) => {
             servers.set(name, config)
+            if (!integrations.has(name)) integrations.set(name, { name: "" })
           },
           add: (name: string, config: unknown) => {
             servers.set(name, config)
+            if (!integrations.has(name)) integrations.set(name, { name: "" })
           },
           update: (name: string, update: (config: unknown) => void) => {
             const held = servers.get(name)
@@ -745,6 +786,7 @@ export async function openFixtureHarness(
           },
           remove: (name: string) => {
             servers.delete(name)
+            integrations.delete(name)
           },
         }
         callback(editor)
@@ -808,7 +850,7 @@ export async function openFixtureHarness(
   })
   if (input.syncAccounts === true) await accounts.sync()
   const profiles = (): readonly ResolvedAccount[] => accounts.resolvedProfiles()
-  const handlers = createHandlers({
+  const rawHandlers = createHandlers({
     deps: world.deps,
     manifest,
     version,
@@ -818,9 +860,51 @@ export async function openFixtureHarness(
     problems: accounts.problems(),
     accountEvents: silentAccountEvents,
     addAccount: (value?: DynamicAccountAddInput): Promise<DynamicAccountAddOutput> => accounts.add(value),
-    removeAccount: (value: DynamicAccountRemoveInput): Promise<DynamicAccountRemoveOutput> => accounts.remove(value),
+    removeAccount: (value?: DynamicAccountRemoveInput): Promise<DynamicAccountRemoveOutput> => accounts.remove(value ?? { alias: "" }),
   })
+  const handlerCalls: { readonly method: string; readonly account?: string | undefined }[] = []
+  const handlers = Object.fromEntries(
+    Object.entries(rawHandlers).map(([method, handler]) => {
+      const original = handler as { readonly run: (input: unknown, call: unknown) => Promise<unknown> }
+      return [
+        method,
+        {
+          ...(handler as object),
+          async run(input: unknown, call: unknown) {
+            const account = isRecord(call) && typeof call["account"] === "string" ? call["account"] : undefined
+            handlerCalls.push({ method, ...(account === undefined ? {} : { account }) })
+            return await original.run(input, call)
+          },
+        },
+      ]
+    }),
+  ) as typeof rawHandlers
   await register(ctx as never, manifest, handlers, { execution: { path: world.executionPath } })
+
+  const hostSnapshot = async (): Promise<HostSnapshot> => {
+    const mcp = ctx.mcp as { readonly list: () => Promise<{ readonly data: readonly unknown[] }> }
+    const integrationApi = ctx.integration as {
+      readonly get: (request: { readonly integrationID: string }) => Promise<{ readonly data?: unknown }>
+    }
+    const listed = await mcp.list()
+    const ids = [...integrations.keys()].sort()
+    const details = await Promise.all(
+      ids.map(async (id) => {
+        const integration = await integrationApi.get({ integrationID: id })
+        return [id, snapshotData(integration.data ?? null)] as const
+      }),
+    )
+    return {
+      servers: [...servers.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([name, config]) => [name, snapshotData(config)] as const),
+      integrations: [...integrations.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([id, entry]) => [id, snapshotData(entry)] as const),
+      integrationDetails: details,
+      mcpList: snapshotData(listed.data) as readonly unknown[],
+    }
+  }
 
   return {
     ctx,
@@ -828,6 +912,8 @@ export async function openFixtureHarness(
     asks,
     requests,
     storage: store,
+    handlerCalls,
+    hostSnapshot,
     async call(method, inputValue, options = {}) {
       if (disposed || registration.current === undefined) throw new Error("the fixture harness holds no registration")
       const handler = registration.current.handlers[method]

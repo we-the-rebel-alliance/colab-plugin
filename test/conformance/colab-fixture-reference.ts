@@ -350,6 +350,11 @@ const expectString = (value: unknown, where: string): string => {
   return value
 }
 
+const expectEnumString = (value: unknown, allowed: readonly string[], where: string): string => {
+  if (typeof value !== "string" || !allowed.includes(value)) return fail(`${where} must be one of ${allowed.join(", ")}`)
+  return value
+}
+
 const expectInteger = (value: unknown, where: string): number => {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) return fail(`${where} must be a positive integer`)
   return value
@@ -422,10 +427,11 @@ const mutableField = (owner: Record<string, unknown>, field: string): Record<str
 
 const expectRuntimeSpec = (value: unknown, where: string): Record<string, unknown> => {
   const spec = expectKeys(value, ["variant", "shape", "accelerator"], [], where)
-  if (!["VARIANT_CPU", "VARIANT_GPU", "VARIANT_TPU"].includes(String(spec["variant"]))) fail(`${where}.variant must be a runtime variant`)
-  if (!["SHAPE_STANDARD", "SHAPE_HIGHMEM"].includes(String(spec["shape"]))) fail(`${where}.shape must be a runtime shape`)
-  if (!["NONE", "T4", "L4"].includes(String(spec["accelerator"]))) fail(`${where}.accelerator must be an allowed fixture accelerator`)
-  return { variant: spec["variant"], shape: spec["shape"], accelerator: spec["accelerator"] }
+  return {
+    variant: expectEnumString(spec["variant"], ["VARIANT_CPU", "VARIANT_GPU", "VARIANT_TPU"], `${where}.variant`),
+    shape: expectEnumString(spec["shape"], ["SHAPE_STANDARD", "SHAPE_HIGHMEM"], `${where}.shape`),
+    accelerator: expectEnumString(spec["accelerator"], ["NONE", "T4", "L4"], `${where}.accelerator`),
+  }
 }
 
 const errorResponse = (status: number, code: string, message: string): SyntheticFetchResponse => ({
@@ -755,8 +761,11 @@ export async function callColabMcp(call: SyntheticMcpCall, context: SyntheticPro
       const entry = readSchedules[nameArg!]
       return { schedule: isPlain(entry) ? structuredClone(rawSchedule(entry)) : null }
     }
-    case "get_operation":
+    case "get_operation": {
+      const known = nameArg === "operations/fixture-operation" || nameArg === `${PARENT}/operations/fixture-operation`
+      if (!known) return fail(`get_operation.name must name the fixture operation operations/fixture-operation`)
       return { operation: { name: nameArg!, done: true } }
+    }
     case "colab_enterprise_list_notebook_runtime_templates":
       return { templates: structuredClone(Object.values(readTemplates)) }
     case "colab_enterprise_list_notebook_runtimes":

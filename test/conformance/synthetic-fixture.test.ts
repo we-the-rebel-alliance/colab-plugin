@@ -15,6 +15,8 @@ import {
   type SyntheticFetchRequest,
   type SyntheticFetchResponse,
   type SyntheticProviderContext,
+  type SyntheticProviderFixture,
+  type SyntheticProviderFixtureSpec,
 } from "@we-the-rebel-alliance/plugin-contract/conformance"
 import { describe, expect, test } from "vitest"
 import { manifest } from "../../src/manifest.js"
@@ -22,6 +24,7 @@ import { createColabApi } from "../../src/provider/runtime/api.js"
 import { createVertex } from "../../src/provider/enterprise/vertex.js"
 import { FakeClock, MemoryLedger } from "../fakes/index.js"
 import { loadOptions } from "../../src/options.js"
+import { loadKitFactoryGraphs } from "../support/kit-factory-graphs.js"
 import { effectProblems, sameJson } from "../support/synthetic-effects.js"
 import {
   COLAB_FIXTURE_ACCOUNTS,
@@ -159,16 +162,41 @@ function deepFrozen(value: unknown): boolean {
   return Object.values(value as Record<string, unknown>).every((child) => deepFrozen(child))
 }
 
+function exactImmutable(value: unknown, allowFunctions = false, active = new Set<object>()): boolean {
+  if (value === null) return true
+  if (typeof value === "string" || typeof value === "boolean") return true
+  if (typeof value === "number") return Number.isFinite(value)
+  if (typeof value === "function") return allowFunctions
+  if (typeof value !== "object" || !Object.isFrozen(value) || active.has(value)) return false
+  const array = Array.isArray(value)
+  const prototype = Object.getPrototypeOf(value)
+  if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false
+  const keys = Reflect.ownKeys(value)
+  if (array && keys.length !== (value as readonly unknown[]).length + 1) return false
+  active.add(value)
+  const valid = keys.every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || descriptor.configurable || !("value" in descriptor) || descriptor.writable) return false
+    if (array && key === "length") return descriptor.enumerable === false
+    if (array && (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= (value as readonly unknown[]).length)) return false
+    if (typeof key !== "string" || !descriptor.enumerable) return false
+    return exactImmutable(descriptor.value, allowFunctions, active)
+  })
+  active.delete(value)
+  return valid
+}
+
 const rawSchedule = (entry: Readonly<Record<string, unknown>>): Record<string, unknown> => {
   const { jobRequest, ...rest } = entry
   return { ...rest, ...(jobRequest === undefined ? {} : { createNotebookExecutionJobRequest: jobRequest }) }
 }
 
 describe("the programmatic Colab syntheticProviderFixture", () => {
-  test("is trusted, complete for all nine action pairs and eight read-only MCP tools, and independently specified", () => {
+  test("is trusted, complete for all nine action pairs and eight read-only MCP tools, and independently specified", async () => {
     expect(isTrustedSyntheticFixture(colabSyntheticFixture)).toBe(true)
     expect(isTrustedSyntheticFixture({ ...colabSyntheticFixture })).toBe(false)
     expect(isTrustedSyntheticFixture({ ...colabSyntheticFixture, kind: "synthetic-provider-fixture" })).toBe(false)
+    expect(exactImmutable(colabSyntheticFixture)).toBe(true)
     expect(colabSyntheticFixture.plugin).toBe("colab")
     expect(colabSyntheticFixture.accounts.map((account) => account.alias)).toEqual(["work", "personal", "ent"])
     for (const account of colabSyntheticFixture.accounts) expect(account.credential).toMatch(/^synthetic-/)
@@ -207,8 +235,10 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
 
     const moduleReference = colabFixtureReference()
     expect(deepFrozen(moduleReference)).toBe(true)
+    expect(exactImmutable(moduleReference, true)).toBe(true)
     const reference = independentlyFrozenReference(moduleReference)
     expect(deepFrozen(reference)).toBe(true)
+    expect(exactImmutable(reference, true)).toBe(true)
     expect(Object.keys(reference).sort()).toEqual(["accounts", "answerAsk", "expectedEffects", "fetch", "inputs", "mcp", "plugin", "state"])
     expect(Object.keys(reference.mcp).sort()).toEqual(["call", "tools"])
     expect(reference.fetch).toBe(referenceFetch)
@@ -216,9 +246,9 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     expect(reference.mcp.call).toBe(referenceMcpCall)
     expect(reference.state).toEqual(createColabFixtureState())
 
-    const seen: Parameters<typeof syntheticProviderFixture>[0][] = []
+    const seen: SyntheticProviderFixtureSpec[] = []
     const extraArguments: unknown[][] = []
-    const factory = (spec: Parameters<typeof syntheticProviderFixture>[0], ...rest: unknown[]) => {
+    const factory = (spec: SyntheticProviderFixtureSpec, ...rest: unknown[]) => {
       seen.push(spec)
       extraArguments.push(rest)
       return syntheticProviderFixture(spec)
@@ -227,6 +257,7 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     expect(seen).toHaveLength(1)
     expect(extraArguments).toEqual([[]])
     expect(deepFrozen(seen[0])).toBe(true)
+    expect(exactImmutable(seen[0], true)).toBe(true)
     expect(Object.keys(seen[0] as unknown as Record<string, unknown>).sort()).toEqual(Object.keys(reference).sort())
     expect(seen[0]?.plugin).toBe(reference.plugin)
     expect(seen[0]?.accounts).toEqual(reference.accounts)
@@ -238,6 +269,7 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     expect(seen[0]?.mcp?.tools).toEqual(reference.mcp.tools)
     expect(seen[0]?.mcp?.call).toBe(reference.mcp.call)
     expect(isTrustedSyntheticFixture(injected)).toBe(true)
+    expect(exactImmutable(injected)).toBe(true)
     expect(injected.kind).toBe("synthetic-provider-fixture")
     expect(injected.plugin).toBe(reference.plugin)
     expect(injected.accounts).toEqual(reference.accounts)
@@ -266,6 +298,184 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     expect(seen[0]?.answerAsk).toBe(reference.answerAsk)
     expect(seen[0]?.mcp?.tools).toEqual(reference.mcp.tools)
     expect(seen[0]?.mcp?.call).toBe(reference.mcp.call)
+
+    type Spec = SyntheticProviderFixtureSpec
+    const publicMutations: Record<string, (spec: Spec) => unknown> = {
+      identity: (spec) => ({ ...spec, plugin: "wrong-fixture-name" }),
+      state: (spec) => ({ ...spec, state: { ...(spec.state ?? {}), unexpected: true } }),
+      inputs: (spec) => ({ ...spec, inputs: { ...(spec.inputs ?? {}), extra_method: {} } }),
+      uncertain: (spec) => ({ ...spec, uncertain: { method: "unexpected_method" } }),
+      accounts: (spec) => ({ ...spec, accounts: [...(spec.accounts ?? []), { alias: "unrelated", profile: {} }] }),
+      effects: (spec) => ({
+        ...spec,
+        expectedEffects: {
+          ...(spec.expectedEffects ?? {}),
+          extra_method: { operation: "unrelated", account: "work", target: "wrong", state: { path: ["wrong"], after: 1 } },
+        },
+      }),
+    }
+    for (const [name, mutate] of Object.entries(publicMutations)) {
+      let calls = 0
+      expect(
+        () =>
+          createFixture((spec) => {
+            calls += 1
+            return syntheticProviderFixture(mutate(spec) as Spec)
+          }),
+        name,
+      ).toThrow()
+      expect(calls, name).toBe(1)
+    }
+
+    const clone = createFixture((spec) => Object.freeze({ ...syntheticProviderFixture(spec) }) as SyntheticProviderFixture)
+    expect(isTrustedSyntheticFixture(clone)).toBe(false)
+    expect(clone.plugin).toBe(reference.plugin)
+
+    const ownTrials = [
+      "null-accounts",
+      "hidden-uncertain",
+      "extra-field",
+      "hidden-symbol",
+      "extra-undefined",
+      "mutable-state",
+      "nested-undefined",
+      "accessor",
+      "kind",
+      "options",
+      "mcpStatus",
+      "sparse-accounts",
+      "decorated-accounts",
+    ]
+    for (const trial of ownTrials) {
+      let calls = 0
+      let getters = 0
+      expect(
+        () =>
+          createFixture((spec) => {
+            calls += 1
+            const value = syntheticProviderFixture(spec)
+            const copy: Record<string, unknown> = { ...value }
+            if (trial === "null-accounts") copy.accounts = null
+            if (trial === "sparse-accounts") copy.accounts = Object.freeze(Array(value.accounts.length || 1))
+            if (trial === "decorated-accounts") copy.accounts = Object.freeze(Object.assign([...value.accounts], { unexpected: true }))
+            if (trial === "hidden-uncertain") Object.defineProperty(copy, "uncertain", { value: Object.freeze({ method: "extra" }) })
+            if (trial === "extra-field") copy.extra = null
+            if (trial === "hidden-symbol") Object.defineProperty(copy, Symbol("extra"), { value: true })
+            if (trial === "extra-undefined") copy.uncertain = undefined
+            if (trial === "mutable-state") copy.state = { ...value.state }
+            if (trial === "nested-undefined") copy.inputs = Object.freeze({ ...value.inputs, extra: undefined })
+            if (trial === "accessor") {
+              Object.defineProperty(copy, "plugin", {
+                get() {
+                  getters += 1
+                  return value.plugin
+                },
+                enumerable: true,
+              })
+            }
+            if (trial === "kind") copy.kind = "replacement"
+            if (trial === "options" || trial === "mcpStatus") copy[trial] = Object.freeze({ unrelated: true })
+            return Object.freeze(copy) as unknown as SyntheticProviderFixture
+          }),
+        trial,
+      ).toThrow()
+      expect(calls, trial).toBe(1)
+      expect(getters, trial).toBe(0)
+    }
+
+    const graphs = await loadKitFactoryGraphs()
+    try {
+      let declared: Spec | undefined
+      const probeFixture = createFixture((spec) => {
+        declared = spec
+        return graphs.probe.mod.syntheticProviderFixture(spec)
+      })
+      expect(declared).toBeDefined()
+      expect(exactImmutable(declared, true)).toBe(true)
+      expect(graphs.probe.mod.isTrustedSyntheticFixture(probeFixture)).toBe(true)
+      expect(isTrustedSyntheticFixture(probeFixture)).toBe(false)
+      expect(graphs.clean.mod.isTrustedSyntheticFixture(probeFixture)).toBe(false)
+      const observe = graphs.probe.observe
+      if (observe === undefined) throw new Error("the instrumented fixture graph has no observer")
+      const observed = observe(probeFixture)
+      expect(observed.serialized).toEqual({
+        plugin: reference.plugin,
+        accounts: reference.accounts,
+        state: reference.state,
+        inputs: reference.inputs,
+        expectedEffects: reference.expectedEffects,
+        mcpTools: reference.mcp.tools,
+        hasFetch: true,
+        hasAnswerAsk: true,
+        hasMcp: true,
+        hasMcpCall: true,
+      })
+      expect(observed.adapters.fetch).toBe(reference.fetch)
+      expect(observed.adapters.answerAsk).toBe(reference.answerAsk)
+      expect(observed.adapters.mcpCall).toBe(reference.mcp.call)
+
+      const exerciseState = structuredClone(reference.state) as Record<string, unknown>
+      const exercisedEffects: unknown[] = []
+      const exerciseContext = {
+        state: exerciseState,
+        account: "work",
+        credentials: { ...COLAB_FIXTURE_CREDENTIALS },
+        recordEffect(effect: unknown) {
+          exercisedEffects.push(effect)
+        },
+      }
+      const callHidden = async (name: string, ...args: unknown[]): Promise<unknown> => {
+        const callback = observed.adapters[name]
+        if (typeof callback !== "function") throw new Error(`the fixture did not retain its hidden ${name} callback`)
+        return await Promise.resolve((callback as (...values: unknown[]) => unknown)(...args))
+      }
+      await expect(callHidden("answerAsk", { action: "colab.unknown_probe", resources: ["unknown:*"], probe: "refusal" })).resolves.toBe("deny")
+      await expect(callHidden("mcpCall", { server: "unrelated-synthetic-server", account: "work", tool: "unknown_probe", arguments: {} }, exerciseContext)).rejects.toBeInstanceOf(Error)
+      await expect(
+        callHidden("fetch", { url: "https://synthetic.invalid/unknown_probe", method: "POST", headers: {}, body: "{}", json: {}, account: "work" }, exerciseContext),
+      ).rejects.toBeInstanceOf(Error)
+      expect(exercisedEffects).toEqual([])
+      expect(exerciseState).toEqual(reference.state)
+
+      const cleanFixture = createFixture(graphs.clean.mod.syntheticProviderFixture)
+      expect(graphs.clean.mod.isTrustedSyntheticFixture(cleanFixture)).toBe(true)
+      expect(isTrustedSyntheticFixture(cleanFixture)).toBe(false)
+      expect(graphs.probe.mod.isTrustedSyntheticFixture(cleanFixture)).toBe(false)
+      expect(exactImmutable(cleanFixture)).toBe(true)
+      expect(cleanFixture.plugin).toBe(reference.plugin)
+      expect(cleanFixture.accounts).toEqual(reference.accounts)
+      expect(cleanFixture.state).toEqual(reference.state)
+      expect(cleanFixture.inputs).toEqual(reference.inputs)
+      expect(cleanFixture.expectedEffects).toEqual(reference.expectedEffects)
+
+      const hiddenMutations: Record<string, (spec: Spec) => Spec> = {
+        fetch: (spec) => ({ ...spec, fetch: () => ({ status: 200, body: {} }) }),
+        answerAsk: (spec) => ({ ...spec, answerAsk: () => "approve" }),
+        mcpCall: (spec) => ({ ...spec, mcp: { ...(spec.mcp ?? { tools: [] }), call: () => null } }),
+        tools: (spec) => ({ ...spec, mcp: { ...(spec.mcp ?? { tools: [] }), tools: [] } }),
+      }
+      const originalCallbacks = { fetch: reference.fetch, answerAsk: reference.answerAsk, mcpCall: reference.mcp.call }
+      for (const [name, mutate] of Object.entries(hiddenMutations)) {
+        let originalSpec: Spec | undefined
+        const substituted = createFixture((spec) => {
+          originalSpec = spec
+          return graphs.probe.mod.syntheticProviderFixture(mutate(spec))
+        })
+        expect(originalSpec, name).toBeDefined()
+        expect(exactImmutable(originalSpec, true), name).toBe(true)
+        expect(
+          { fetch: originalSpec?.fetch, answerAsk: originalSpec?.answerAsk, mcpCall: originalSpec?.mcp?.call },
+          `${name} original spec`,
+        ).toEqual(originalCallbacks)
+        const changed = observe(substituted)
+        const callbacksOK =
+          changed.adapters.fetch === reference.fetch && changed.adapters.answerAsk === reference.answerAsk && changed.adapters.mcpCall === reference.mcp.call
+        const toolsOK = sameJson(changed.serialized.mcpTools, reference.mcp.tools)
+        expect(callbacksOK && toolsOK, `${name} substitution must be visible to the owning kit`).toBe(false)
+      }
+    } finally {
+      graphs.dispose()
+    }
   })
 
   test("drives the real Vertex and Colab clients over fetch, preserves caller values, and checks exact driven transitions", async () => {
@@ -356,19 +566,22 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-created&requestId=req&extra=1`, "POST", "work", { runtimeSpec: { ...COLAB_FIXTURE_CPU, extra: true } }))
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-created`, "POST", "work", { runtimeSpec: COLAB_FIXTURE_CPU }))
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-null&requestId=req-null`, "POST", "work", { runtimeSpec: { variant: null, shape: null, accelerator: null } }))
+    await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-array-variant&requestId=req-array-variant`, "POST", "work", { runtimeSpec: { variant: ["VARIANT_CPU"], shape: "SHAPE_STANDARD", accelerator: "NONE" } }))
+    await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-array-shape&requestId=req-array-shape`, "POST", "work", { runtimeSpec: { variant: "VARIANT_CPU", shape: ["SHAPE_STANDARD"], accelerator: "NONE" } }))
+    await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-array-accelerator&requestId=req-array-accelerator`, "POST", "work", { runtimeSpec: { variant: "VARIANT_CPU", shape: "SHAPE_STANDARD", accelerator: ["NONE"] } }))
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-bad&requestId=req-bad`, "POST", "work", { runtimeSpec: { variant: "VARIANT_UNKNOWN", shape: "SHAPE_STANDARD", accelerator: "NONE" } }))
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes/oc-fixture-runtime`, "DELETE", "work", { unexpected: 1 }))
     const noAuth: SyntheticFetchRequest = { ...request(`https://colaboratory.googleapis.com/v1beta/runtimes`, "GET", "work"), headers: {} }
     await rejected(noAuth)
     await rejected({ ...request(`https://colaboratory.googleapis.com/v1beta/runtimes`, "GET", "work"), extra: true } as SyntheticFetchRequest)
-    expect(attempts).toHaveLength(17)
+    expect(attempts).toHaveLength(20)
     const { failure: notFoundFailure, effects: notFoundEffects } = await invoke(
       request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/missing-schedule`, "GET", "ent"),
       "ent",
     )
     expect(notFoundFailure).toMatchObject({ status: 404 })
     expect(notFoundEffects).toEqual([])
-    expect(attempts).toHaveLength(18)
+    expect(attempts).toHaveLength(21)
     expect(state).toEqual(before)
   })
 
@@ -443,7 +656,10 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     await rejected({ server: "colab-ent", account: "ent", tool: "notebook_execution_get_job", arguments: { name: "projects/other-proj/locations/us-central1/notebookExecutionJobs/fixture-job-delete" } })
     await rejected({ server: "colab-ent", account: "ent", tool: "get_notebook_execution_schedule", arguments: { name: "projects/other-proj/locations/us-central1/schedules/fixture-schedule-pause" } })
     await rejected({ server: "colab-ent", account: "ent", tool: "colab_enterprise_get_notebook_runtime", arguments: { name: "projects/other-proj/locations/us-central1/notebookRuntimes/fixture-runtime" } })
-    expect(attempts).toHaveLength(29)
+    await rejected({ server: "colab-ent", account: "ent", tool: "get_operation", arguments: { name: "operations/missing-operation" } })
+    await rejected({ server: "colab-ent", account: "ent", tool: "get_operation", arguments: { name: "operations/foreign-operation" } })
+    await rejected({ server: "colab-ent", account: "ent", tool: "get_operation", arguments: { name: "projects/other-proj/locations/us-central1/operations/fixture-operation" } })
+    expect(attempts).toHaveLength(32)
   })
 
   test("answers asks deterministically, counts attempts including malformed and refused, and catches wrong result, account, target, duplicate, missing and state controls", async () => {
