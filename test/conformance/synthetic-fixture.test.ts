@@ -1,12 +1,21 @@
 /**
  * The programmatic Colab synthetic fixture and its HTTP and MCP adapters.
  *
- * These tests validate the fixture through the public conformance surface, drive the real Google API clients over the
- * fixture fetch adapter, compare every effect and complete state transition with the independently declared
- * expectations, and prove wrong identity, server, argument, payload, effect and state answers are rejected. The pinned
- * v0.8.3 conformance worker is deliberately not run; no real API, credential, sign-in or cloud runtime is touched.
+ * These tests validate the fixture through the public conformance surface, compare the returned fixture and its
+ * frozen reference identity fields and callbacks, drive the real Google API clients over the fixture fetch adapter,
+ * compare exact effects and complete state transitions with the independently declared expectations, and prove wrong
+ * identity, foreign project, server, argument, payload, effect and state answers are rejected. Every adapter call is
+ * counted at its entry, separately from applied effects. The pinned v0.8.3 conformance worker is deliberately not
+ * run; no real API, credential, sign-in or cloud runtime is touched.
  */
-import { isTrustedSyntheticFixture, syntheticProviderFixture, type SyntheticEffectInput, type SyntheticFetchRequest, type SyntheticFetchResponse, type SyntheticProviderContext } from "@we-the-rebel-alliance/plugin-contract/conformance"
+import {
+  isTrustedSyntheticFixture,
+  syntheticProviderFixture,
+  type SyntheticEffectInput,
+  type SyntheticFetchRequest,
+  type SyntheticFetchResponse,
+  type SyntheticProviderContext,
+} from "@we-the-rebel-alliance/plugin-contract/conformance"
 import { describe, expect, test } from "vitest"
 import { manifest } from "../../src/manifest.js"
 import { createColabApi } from "../../src/provider/runtime/api.js"
@@ -19,6 +28,8 @@ import {
   COLAB_FIXTURE_CLEANUP_RUNTIME,
   COLAB_FIXTURE_CREDENTIALS,
   COLAB_FIXTURE_CPU,
+  COLAB_FIXTURE_ENTERPRISE_RUNTIME,
+  COLAB_FIXTURE_ENTERPRISE_TEMPLATE,
   COLAB_FIXTURE_EXPECTED_EFFECTS,
   COLAB_FIXTURE_INPUTS,
   COLAB_FIXTURE_JOB_DELETE,
@@ -33,6 +44,12 @@ import {
   createColabFixtureState,
   createFixture,
 } from "./synthetic-fixture.js"
+import {
+  callColabFetch as referenceFetch,
+  callColabMcp as referenceMcpCall,
+  colabAnswerAsk as referenceAnswerAsk,
+  colabFixtureReference,
+} from "./colab-fixture-reference.js"
 
 const contextFor = (state: Record<string, unknown>, account: string, effects: SyntheticEffectInput[]): SyntheticProviderContext => ({
   state,
@@ -55,7 +72,7 @@ const request = (url: string, method: string, account: string, body?: unknown, h
   }
 }
 
-const realFetchFor = (account: string, state: Record<string, unknown>, effects: SyntheticEffectInput[]): typeof fetch =>
+const realFetchFor = (account: string, state: Record<string, unknown>, effects: SyntheticEffectInput[], attempts: SyntheticFetchRequest[]): typeof fetch =>
   (async (input: string | URL | Request, init?: RequestInit) => {
     const req = new Request(input, init)
     const body = req.method === "GET" || req.method === "DELETE" ? "" : await req.clone().text()
@@ -69,6 +86,7 @@ const realFetchFor = (account: string, state: Record<string, unknown>, effects: 
       json,
       account,
     }
+    attempts.push(syntheticRequest)
     const answer: SyntheticFetchResponse = await callColabFetch(syntheticRequest, contextFor(state, account, effects))
     const responseBody = answer.body === undefined || answer.body === null ? null : typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body)
     return new Response(responseBody, { status: answer.status ?? 200, headers: answer.headers })
@@ -77,6 +95,7 @@ const realFetchFor = (account: string, state: Record<string, unknown>, effects: 
 const operations = async (input: { readonly account: string; readonly state?: Record<string, unknown> }) => {
   const state = input.state ?? createColabFixtureState()
   const effects: SyntheticEffectInput[] = []
+  const attempts: SyntheticFetchRequest[] = []
   const rawOptions = { access: "all", accounts: Object.fromEntries(COLAB_FIXTURE_ACCOUNTS.map((account) => [account.alias, account.profile ?? {}])) }
   const grants = new Map<string, readonly string[]>()
   const emails = new Map<string, string>()
@@ -106,14 +125,50 @@ const operations = async (input: { readonly account: string; readonly state?: Re
     clock,
     auth,
     ledger: new MemoryLedger(clock),
-    fetch: realFetchFor(input.account, state, effects),
+    fetch: realFetchFor(input.account, state, effects, attempts),
   }
-  return { state, effects, env }
+  return { state, effects, attempts, env }
+}
+
+const freezeLocal = <T>(value: T): T => {
+  if (typeof value === "object" && value !== null) {
+    for (const child of Object.values(value as Record<string, unknown>)) freezeLocal(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
+/** Freeze an independent clone of the complete reference before invoking any factory. */
+function independentlyFrozenReference(source: ReturnType<typeof colabFixtureReference>) {
+  const freeze = <T>(value: T): T => freezeLocal(structuredClone(value))
+  return freezeLocal({
+    plugin: source.plugin,
+    accounts: freeze(source.accounts),
+    state: freeze(source.state),
+    inputs: freeze(source.inputs),
+    expectedEffects: freeze(source.expectedEffects),
+    fetch: source.fetch,
+    answerAsk: source.answerAsk,
+    mcp: { tools: freeze(source.mcp?.tools ?? []), call: source.mcp?.call },
+  })
+}
+
+function deepFrozen(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return true
+  if (!Object.isFrozen(value)) return false
+  return Object.values(value as Record<string, unknown>).every((child) => deepFrozen(child))
+}
+
+const rawSchedule = (entry: Readonly<Record<string, unknown>>): Record<string, unknown> => {
+  const { jobRequest, ...rest } = entry
+  return { ...rest, ...(jobRequest === undefined ? {} : { createNotebookExecutionJobRequest: jobRequest }) }
 }
 
 describe("the programmatic Colab syntheticProviderFixture", () => {
   test("is trusted, complete for all nine action pairs and eight read-only MCP tools, and independently specified", () => {
     expect(isTrustedSyntheticFixture(colabSyntheticFixture)).toBe(true)
+    expect(isTrustedSyntheticFixture({ ...colabSyntheticFixture })).toBe(false)
+    expect(isTrustedSyntheticFixture({ ...colabSyntheticFixture, kind: "synthetic-provider-fixture" })).toBe(false)
     expect(colabSyntheticFixture.plugin).toBe("colab")
     expect(colabSyntheticFixture.accounts.map((account) => account.alias)).toEqual(["work", "personal", "ent"])
     for (const account of colabSyntheticFixture.accounts) expect(account.credential).toMatch(/^synthetic-/)
@@ -135,7 +190,7 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
       expect(expected?.account).toMatch(/^(work|personal|ent)$/)
       expect(expected?.operation).not.toBe("")
       expect(expected?.target).not.toBe("")
-      expect(sameJson(expected?.state["before"], expected?.state["after"])).toBe(false)
+      expect(sameJson(expected?.state.before, expected?.state.after)).toBe(false)
       expect(expected?.state.path).toContain(expected?.target)
     }
     const mcpMethods = Object.keys(manifest.methods).filter((method) => method.startsWith("mcp:"))
@@ -147,88 +202,151 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     expect(Object.keys(colabSyntheticFixture.inputs).sort()).toEqual(
       ["plan_write", "plan_delete", "plan_edit", "plan_run", "plan_cancel", "plan_upload", "plan_download", "plan_pause", "plan_cleanup", "events_list", "probe", "accounts_add", "accounts_remove"].sort(),
     )
-    expect(colabSyntheticFixture.inputs["accounts_add"]).toEqual({ alias: "fixturetemp", profile: { access: "write" } })
-    expect(colabSyntheticFixture.inputs["accounts_remove"]).toEqual({ alias: "fixturetemp" })
+    expect(colabSyntheticFixture.inputs.accounts_add).toEqual({ alias: "fixturetemp", profile: { access: "write" } })
+    expect(colabSyntheticFixture.inputs.accounts_remove).toEqual({ alias: "fixturetemp" })
 
-    const seen: unknown[] = []
-    const factory = (spec: Parameters<typeof syntheticProviderFixture>[0]) => {
+    const moduleReference = colabFixtureReference()
+    expect(deepFrozen(moduleReference)).toBe(true)
+    const reference = independentlyFrozenReference(moduleReference)
+    expect(deepFrozen(reference)).toBe(true)
+    expect(Object.keys(reference).sort()).toEqual(["accounts", "answerAsk", "expectedEffects", "fetch", "inputs", "mcp", "plugin", "state"])
+    expect(Object.keys(reference.mcp).sort()).toEqual(["call", "tools"])
+    expect(reference.fetch).toBe(referenceFetch)
+    expect(reference.answerAsk).toBe(referenceAnswerAsk)
+    expect(reference.mcp.call).toBe(referenceMcpCall)
+    expect(reference.state).toEqual(createColabFixtureState())
+
+    const seen: Parameters<typeof syntheticProviderFixture>[0][] = []
+    const extraArguments: unknown[][] = []
+    const factory = (spec: Parameters<typeof syntheticProviderFixture>[0], ...rest: unknown[]) => {
       seen.push(spec)
+      extraArguments.push(rest)
       return syntheticProviderFixture(spec)
     }
     const injected = createFixture(factory)
     expect(seen).toHaveLength(1)
+    expect(extraArguments).toEqual([[]])
+    expect(deepFrozen(seen[0])).toBe(true)
+    expect(Object.keys(seen[0] as unknown as Record<string, unknown>).sort()).toEqual(Object.keys(reference).sort())
+    expect(seen[0]?.plugin).toBe(reference.plugin)
+    expect(seen[0]?.accounts).toEqual(reference.accounts)
+    expect(seen[0]?.state).toEqual(reference.state)
+    expect(seen[0]?.inputs).toEqual(reference.inputs)
+    expect(seen[0]?.expectedEffects).toEqual(reference.expectedEffects)
+    expect(seen[0]?.fetch).toBe(reference.fetch)
+    expect(seen[0]?.answerAsk).toBe(reference.answerAsk)
+    expect(seen[0]?.mcp?.tools).toEqual(reference.mcp.tools)
+    expect(seen[0]?.mcp?.call).toBe(reference.mcp.call)
     expect(isTrustedSyntheticFixture(injected)).toBe(true)
-    expect((seen[0] as { plugin?: string }).plugin).toBe("colab")
-    expect(injected.inputs).toEqual(colabSyntheticFixture.inputs)
-    expect(injected.expectedEffects).toEqual(colabSyntheticFixture.expectedEffects)
+    expect(injected.kind).toBe("synthetic-provider-fixture")
+    expect(injected.plugin).toBe(reference.plugin)
+    expect(injected.accounts).toEqual(reference.accounts)
+    expect(injected.state).toEqual(reference.state)
+    expect(injected.inputs).toEqual(reference.inputs)
+    expect(injected.expectedEffects).toEqual(reference.expectedEffects)
+    expect(injected).not.toBe(colabSyntheticFixture)
+
+    const tampered: unknown[] = [
+      { ...injected, plugin: "other" },
+      { ...injected, accounts: [...injected.accounts, { alias: "other", credential: "synthetic-other" }] },
+      { ...injected, state: { ...injected.state, tampered: true } },
+      { ...injected, inputs: { ...injected.inputs, plan_edit: { account: "work" } } },
+      { ...injected, expectedEffects: { ...injected.expectedEffects, edit: COLAB_FIXTURE_EXPECTED_EFFECTS.cleanup } },
+      { ...injected, uncertain: { method: "write" } },
+      { ...injected, kind: "other-provider-fixture" },
+    ]
+    for (const wrong of tampered) expect(isTrustedSyntheticFixture(wrong)).toBe(false)
+    expect(deepFrozen(seen[0])).toBe(true)
+    expect(Object.keys(seen[0] as unknown as Record<string, unknown>).sort()).toEqual(Object.keys(reference).sort())
+    expect(seen[0]?.accounts).toEqual(reference.accounts)
+    expect(seen[0]?.state).toEqual(reference.state)
+    expect(seen[0]?.inputs).toEqual(reference.inputs)
+    expect(seen[0]?.expectedEffects).toEqual(reference.expectedEffects)
+    expect(seen[0]?.fetch).toBe(reference.fetch)
+    expect(seen[0]?.answerAsk).toBe(reference.answerAsk)
+    expect(seen[0]?.mcp?.tools).toEqual(reference.mcp.tools)
+    expect(seen[0]?.mcp?.call).toBe(reference.mcp.call)
   })
 
   test("drives the real Vertex and Colab clients over fetch, preserves caller values, and checks exact driven transitions", async () => {
     {
-      const { state, effects, env } = await operations({ account: "ent" })
+      const { state, effects, attempts, env } = await operations({ account: "ent" })
       const before = structuredClone(state)
       const vertex = createVertex(env, { retryDelayMs: 0 })
       const found = await vertex.getSchedule("ent", COLAB_FIXTURE_SCHEDULE_RESUME, new AbortController().signal)
       expect(found?.state).toBe("PAUSED")
       expect(effects).toEqual([])
+      expect(attempts).toHaveLength(1)
       expect(state).toEqual(before)
       await vertex.resumeSchedule("ent", COLAB_FIXTURE_SCHEDULE_RESUME, new AbortController().signal)
+      expect(attempts).toHaveLength(2)
       expect(effectProblems(effects, before, state, COLAB_FIXTURE_EXPECTED_EFFECTS.write)).toEqual([])
       expect(effects[0]?.detail).toMatchObject({ scheduleName: COLAB_FIXTURE_SCHEDULE_RESUME, from: "PAUSED", to: "ACTIVE" })
     }
     {
-      const { state, effects, env } = await operations({ account: "ent" })
+      const { state, effects, attempts, env } = await operations({ account: "ent" })
       const before = structuredClone(state)
       const vertex = createVertex(env, { retryDelayMs: 0 })
       expect((await vertex.getJob("ent", COLAB_FIXTURE_JOB_DELETE, new AbortController().signal))?.name).toBe(COLAB_FIXTURE_JOB_DELETE)
       expect(effects).toEqual([])
+      expect(attempts).toHaveLength(1)
       await vertex.deleteJob("ent", COLAB_FIXTURE_JOB_DELETE, new AbortController().signal)
+      expect(attempts).toHaveLength(2)
       expect(effectProblems(effects, before, state, COLAB_FIXTURE_EXPECTED_EFFECTS.delete)).toEqual([])
     }
     {
-      const { state, effects, env } = await operations({ account: "ent" })
+      const { state, effects, attempts, env } = await operations({ account: "ent" })
       const before = structuredClone(state)
       const vertex = createVertex(env, { retryDelayMs: 0 })
       await vertex.pauseSchedule("ent", COLAB_FIXTURE_SCHEDULE_PAUSE, new AbortController().signal)
+      expect(attempts).toHaveLength(1)
       expect(effectProblems(effects, before, state, COLAB_FIXTURE_EXPECTED_EFFECTS.pause)).toEqual([])
     }
     {
-      const { state, effects, env } = await operations({ account: "personal" })
+      const { state, effects, attempts, env } = await operations({ account: "personal" })
       const before = structuredClone(state)
       const colab = createColabApi(env, { retryDelaysMs: [], operationPollMs: 0 })
       await colab.deleteRuntime("personal", COLAB_FIXTURE_CLEANUP_RUNTIME, new AbortController().signal)
+      expect(attempts).toHaveLength(1)
       expect(effectProblems(effects, before, state, COLAB_FIXTURE_EXPECTED_EFFECTS.cleanup)).toEqual([])
     }
     {
-      const { state, effects, env } = await operations({ account: "work" })
+      const { state, effects, attempts, env } = await operations({ account: "work" })
       const before = structuredClone(state)
       const colab = createColabApi(env, { retryDelaysMs: [], operationPollMs: 0 })
       const runtimeId = "oc-fixture-created-runtime"
       const requestId = "request-fixture-1"
       const answer = await colab.createRuntime("work", { runtimeId, spec: COLAB_FIXTURE_CPU, requestId, waitMs: 1000 }, new AbortController().signal)
       expect(answer.runtime?.name).toBe(`runtimes/${runtimeId}`)
+      expect(attempts).toHaveLength(1)
       expect(effects).toHaveLength(1)
       expect(effects[0]).toMatchObject({ operation: "colaboratory.runtimes.create", account: "work", target: runtimeId, detail: { requestId } })
-      const workRuntimes = (state["accounts"] as Record<string, Record<string, Record<string, Record<string, unknown>>>>)["work"]?.["runtimes"] ?? {}
-      expect(workRuntimes[runtimeId]?.["spec"]).toEqual(COLAB_FIXTURE_CPU)
+      const workRuntimes = (state.accounts as Record<string, Record<string, Record<string, Record<string, unknown>>>>).work?.runtimes ?? {}
+      expect(workRuntimes[runtimeId]?.spec).toEqual(COLAB_FIXTURE_CPU)
       expect(state).not.toEqual(before)
     }
   })
 
-  test("rejects malformed fetch requests, wrong aliases and wrong payloads, with attempts separate from effects", async () => {
+  test("rejects malformed fetch requests, wrong aliases, foreign projects and wrong payloads, with attempts separate from effects", async () => {
     const state = createColabFixtureState()
     const before = structuredClone(state)
-    let attempts = 0
-    const rejected = async (input: SyntheticFetchRequest, contextAccount = input.account ?? "work") => {
+    const attempts: SyntheticFetchRequest[] = []
+    const invoke = async (input: SyntheticFetchRequest, contextAccount = input.account ?? "work") => {
+      attempts.push(input)
       const effects: SyntheticEffectInput[] = []
-      attempts += 1
       const failure = await callColabFetch(input, contextFor(state, contextAccount, effects)).catch((error: unknown) => error)
+      return { failure, effects }
+    }
+    const rejected = async (input: SyntheticFetchRequest, contextAccount = input.account ?? "work") => {
+      const { failure, effects } = await invoke(input, contextAccount)
       expect(failure, input.url).toBeInstanceOf(Error)
       expect(effects).toEqual([])
       expect(state).toEqual(before)
     }
     await rejected(request("https://storage.googleapis.com/storage/v1/b/fixture-bucket/o", "GET", "work"))
     await rejected(request("https://us-central1-aiplatform.googleapis.com/v1/projects/other-proj/locations/us-central1/schedules/fixture-schedule-resume:resume", "POST", "ent", {}))
+    await rejected(request("https://us-central1-aiplatform.googleapis.com/v1/projects/other-proj/locations/us-central1/notebookExecutionJobs/fixture-job-delete", "GET", "ent"))
+    await rejected(request("https://europe-west4-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/europe-west4/schedules/fixture-schedule-resume:resume", "POST", "ent", {}))
     await rejected(request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-resume:resume`, "POST", "work", {}))
     await rejected(request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-resume:resume`, "POST", "ent", {}, { authorization: "Bearer wrong-token" }))
     await rejected(request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-resume:resume?extra=1`, "POST", "ent", {}))
@@ -237,33 +355,77 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     await rejected(request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-resume:resume`, "POST", "ent", {}), "work")
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-created&requestId=req&extra=1`, "POST", "work", { runtimeSpec: { ...COLAB_FIXTURE_CPU, extra: true } }))
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-created`, "POST", "work", { runtimeSpec: COLAB_FIXTURE_CPU }))
+    await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-null&requestId=req-null`, "POST", "work", { runtimeSpec: { variant: null, shape: null, accelerator: null } }))
+    await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes?runtimeId=oc-fixture-bad&requestId=req-bad`, "POST", "work", { runtimeSpec: { variant: "VARIANT_UNKNOWN", shape: "SHAPE_STANDARD", accelerator: "NONE" } }))
     await rejected(request(`https://colaboratory.googleapis.com/v1beta/runtimes/oc-fixture-runtime`, "DELETE", "work", { unexpected: 1 }))
     const noAuth: SyntheticFetchRequest = { ...request(`https://colaboratory.googleapis.com/v1beta/runtimes`, "GET", "work"), headers: {} }
     await rejected(noAuth)
     await rejected({ ...request(`https://colaboratory.googleapis.com/v1beta/runtimes`, "GET", "work"), extra: true } as SyntheticFetchRequest)
-    expect(attempts).toBe(13)
-    const effects: SyntheticEffectInput[] = []
-    const notFound = await callColabFetch(request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/missing-schedule`, "GET", "ent"), contextFor(state, "ent", effects))
-    expect(notFound.status).toBe(404)
-    expect(effects).toEqual([])
+    expect(attempts).toHaveLength(17)
+    const { failure: notFoundFailure, effects: notFoundEffects } = await invoke(
+      request(`https://us-central1-aiplatform.googleapis.com/v1/projects/fixture-proj/locations/us-central1/schedules/missing-schedule`, "GET", "ent"),
+      "ent",
+    )
+    expect(notFoundFailure).toMatchObject({ status: 404 })
+    expect(notFoundEffects).toEqual([])
+    expect(attempts).toHaveLength(18)
     expect(state).toEqual(before)
   })
 
-  test("lists and reads all eight MCP tools, rejects wrong servers, aliases, tools and extra arguments, and changes nothing", async () => {
-    const state = createColabFixtureState()
+  test("lists and reads all eight MCP tools with exact answers, leaves personal state unchanged, and rejects wrong servers, aliases, tools, projects and extra arguments", async () => {
+    const reference = colabFixtureReference()
+    const state = structuredClone(reference.state) as Record<string, unknown>
     const before = structuredClone(state)
     const effects: SyntheticEffectInput[] = []
-    const context = contextFor(state, "ent", effects)
+    const attempts: Parameters<typeof callColabMcp>[0][] = []
+    const invoke = async (call: Parameters<typeof callColabMcp>[0], active = "ent") => {
+      attempts.push(call)
+      return callColabMcp(call, contextFor(state, active, effects))
+    }
+    const ent = (state.accounts as Record<string, Record<string, unknown>>).ent as Record<string, Record<string, unknown>>
+    const entJobs = ent.jobs as Record<string, Record<string, unknown>>
+    const entSchedules = ent.schedules as Record<string, Record<string, unknown>>
+    const entTemplates = ent.templates as Record<string, Record<string, unknown>>
+    const entRuntimes = ent.runtimes as Record<string, Record<string, unknown>>
+    const expectedEnt: Record<string, unknown> = {
+      notebook_execution_list_jobs: { jobs: [entJobs[COLAB_FIXTURE_JOB_DELETE]] },
+      notebook_execution_get_job: { job: entJobs[COLAB_FIXTURE_JOB_DELETE] },
+      list_notebook_execution_schedules: { schedules: [rawSchedule(entSchedules[COLAB_FIXTURE_SCHEDULE_RESUME]!), rawSchedule(entSchedules[COLAB_FIXTURE_SCHEDULE_PAUSE]!)] },
+      get_notebook_execution_schedule: { schedule: rawSchedule(entSchedules[COLAB_FIXTURE_SCHEDULE_PAUSE]!) },
+      get_operation: { operation: { name: "operations/fixture-operation", done: true } },
+      colab_enterprise_list_notebook_runtime_templates: { templates: [entTemplates[COLAB_FIXTURE_ENTERPRISE_TEMPLATE]] },
+      colab_enterprise_list_notebook_runtimes: { runtimes: [entRuntimes[COLAB_FIXTURE_ENTERPRISE_RUNTIME]] },
+      colab_enterprise_get_notebook_runtime: { runtime: entRuntimes[COLAB_FIXTURE_ENTERPRISE_RUNTIME] },
+    }
     for (const tool of COLAB_MCP_TOOLS) {
-      const answer = await callColabMcp({ server: "colab-ent", account: "ent", tool: tool.name, arguments: structuredClone(tool.arguments ?? {}) }, context)
-      expect(answer, tool.name).toEqual(expect.any(Object))
+      const answer = await invoke({ server: "colab-ent", account: "ent", tool: tool.name, arguments: structuredClone(tool.arguments ?? {}) })
+      expect(answer, tool.name).toEqual(expectedEnt[tool.name])
+      expect(answer, tool.name).not.toBeNull()
       expect(effects, tool.name).toEqual([])
       expect(state, tool.name).toEqual(before)
     }
-    let attempts = 0
+    expect(attempts).toHaveLength(8)
+    const referenceState = (reference.state ?? {}) as Record<string, Record<string, unknown>>
+    const personalState = (referenceState.accounts as Record<string, Record<string, unknown>>).personal as Record<string, Record<string, unknown>>
+    const expectedPersonal: Record<string, unknown> = {
+      notebook_execution_list_jobs: { jobs: [] },
+      notebook_execution_get_job: { job: null },
+      list_notebook_execution_schedules: { schedules: [] },
+      get_notebook_execution_schedule: { schedule: null },
+      get_operation: { operation: { name: "operations/fixture-operation", done: true } },
+      colab_enterprise_list_notebook_runtime_templates: { templates: [] },
+      colab_enterprise_list_notebook_runtimes: { runtimes: [personalState.runtimes?.[COLAB_FIXTURE_CLEANUP_RUNTIME]] },
+      colab_enterprise_get_notebook_runtime: { runtime: null },
+    }
+    for (const tool of COLAB_MCP_TOOLS) {
+      const answer = await invoke({ server: "colab-personal", account: "personal", tool: tool.name, arguments: structuredClone(tool.arguments ?? {}) }, "personal")
+      expect(answer, `personal ${tool.name}`).toEqual(expectedPersonal[tool.name])
+      expect(state, `personal ${tool.name}`).toEqual(before)
+    }
+    expect(Object.keys((state.accounts as Record<string, Record<string, unknown>>).personal ?? {})).toEqual(["runtimes", "runs"])
+    expect(attempts).toHaveLength(16)
     const rejected = async (call: Parameters<typeof callColabMcp>[0], active = "ent") => {
-      attempts += 1
-      const failure = await callColabMcp(call, contextFor(state, active, effects)).catch((error: unknown) => error)
+      const failure = await invoke(call, active).catch((error: unknown) => error)
       expect(failure).toBeInstanceOf(Error)
       expect(effects).toEqual([])
       expect(state).toEqual(before)
@@ -277,10 +439,14 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     await rejected({ server: "colab-ent", account: "ent", tool: "notebook_execution_get_job", arguments: {} })
     await rejected({ server: "colab-ent", account: "ent", tool: "notebook_execution_list_jobs", arguments: { pageSize: "many" } })
     await rejected({ server: "colab-ent", account: "ent", tool: "notebook_execution_list_jobs", arguments: undefined as never })
-    expect(attempts).toBe(9)
+    await rejected({ server: "colab-ent", account: "ent", tool: "notebook_execution_list_jobs", arguments: { parent: "projects/other-proj/locations/us-central1" } })
+    await rejected({ server: "colab-ent", account: "ent", tool: "notebook_execution_get_job", arguments: { name: "projects/other-proj/locations/us-central1/notebookExecutionJobs/fixture-job-delete" } })
+    await rejected({ server: "colab-ent", account: "ent", tool: "get_notebook_execution_schedule", arguments: { name: "projects/other-proj/locations/us-central1/schedules/fixture-schedule-pause" } })
+    await rejected({ server: "colab-ent", account: "ent", tool: "colab_enterprise_get_notebook_runtime", arguments: { name: "projects/other-proj/locations/us-central1/notebookRuntimes/fixture-runtime" } })
+    expect(attempts).toHaveLength(29)
   })
 
-  test("answers asks deterministically and catches wrong result, account, target, duplicate, missing and state controls", async () => {
+  test("answers asks deterministically, counts attempts including malformed and refused, and catches wrong result, account, target, duplicate, missing and state controls", async () => {
     expect(colabAnswerAsk({ action: "colab.write", resources: ["*"], probe: "refusal" })).toBe("deny")
     for (const probe of ["normal", "approval", "repeat", "uncertain"] as const) {
       expect(colabAnswerAsk({ action: "colab.write", resources: ["*"], probe })).toBe("approve")
@@ -288,27 +454,46 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
     const state = createColabFixtureState()
     const before = structuredClone(state)
     const effects: SyntheticEffectInput[] = []
+    const attempts: SyntheticFetchRequest[] = []
     const context = contextFor(state, "ent", effects)
-    await callColabFetch(request(`https://us-central1-aiplatform.googleapis.com/v1/${COLAB_FIXTURE_SCHEDULE_PAUSE}:pause`, "POST", "ent", {}), context)
+    const pauseRequest = request(`https://us-central1-aiplatform.googleapis.com/v1/${COLAB_FIXTURE_SCHEDULE_PAUSE}:pause`, "POST", "ent", {})
+    attempts.push(pauseRequest)
+    await callColabFetch(pauseRequest, context)
     const expected = COLAB_FIXTURE_EXPECTED_EFFECTS.pause
     expect(effectProblems(effects, before, state, expected)).toEqual([])
-    const effect = effects[0]!
+    expect(attempts).toHaveLength(1)
+    const effect = effects[0]
+    if (effect === undefined) throw new Error("the pause effect was not recorded")
     expect(effectProblems([], before, state, expected).join(" ")).toContain("not exactly one")
     expect(effectProblems([effect, effect], before, state, expected).join(" ")).toContain("not exactly one")
     expect(effectProblems([{ ...effect, operation: "wrong.operation" }], before, state, expected).join(" ")).toContain("operation")
     expect(effectProblems([{ ...effect, account: "work" }], before, state, expected).join(" ")).toContain("account")
     expect(effectProblems([{ ...effect, target: "wrong-target" }], before, state, expected).join(" ")).toContain("target")
     const tampered = structuredClone(state)
-    ;(tampered["accounts"] as Record<string, Record<string, Record<string, Record<string, unknown>>>>)["ent"]!["jobs"]![COLAB_FIXTURE_JOB_DELETE]!["displayName"] = "Tampered"
+    ;(tampered.accounts as Record<string, Record<string, Record<string, Record<string, unknown>>>>).ent!.jobs[COLAB_FIXTURE_JOB_DELETE]!.displayName = "Tampered"
     expect(effectProblems(effects, before, tampered, expected).join(" ")).toContain("outside")
     const wrongValue = structuredClone(state)
-    ;(wrongValue["accounts"] as Record<string, Record<string, Record<string, Record<string, unknown>>>>)["ent"]!["schedules"]![COLAB_FIXTURE_SCHEDULE_PAUSE]!["state"] = "COMPLETED"
+    ;(wrongValue.accounts as Record<string, Record<string, Record<string, Record<string, unknown>>>>).ent!.schedules[COLAB_FIXTURE_SCHEDULE_PAUSE]!.state = "COMPLETED"
     expect(effectProblems(effects, before, wrongValue, expected).join(" ")).toContain("after state differs")
     expect(effectProblems(effects, before, state, undefined).join(" ")).toContain("no expected effect")
+
+    const malformedRequest = request(`https://us-central1-aiplatform.googleapis.com/v1/${COLAB_FIXTURE_SCHEDULE_PAUSE}:pause`, "POST", "ent", { extra: true })
+    attempts.push(malformedRequest)
+    const malformed = await callColabFetch(malformedRequest, context).catch((error: unknown) => error)
+    expect(malformed).toBeInstanceOf(Error)
+    expect(attempts).toHaveLength(2)
+    expect(effects).toHaveLength(1)
+    const missingRequest = request(`https://us-central1-aiplatform.googleapis.com/v1/${COLAB_FIXTURE_SCHEDULE_PAUSE}:pause`, "POST", "ent", {})
+    attempts.push(missingRequest)
+    const missing = await callColabFetch(missingRequest, context)
+    expect(missing.status).toBe(400)
+    expect(attempts).toHaveLength(3)
+    expect(effects).toHaveLength(1)
 
     const uncertainState = createColabFixtureState()
     const uncertainBefore = structuredClone(uncertainState)
     const uncertainEffects: SyntheticEffectInput[] = []
+    const uncertainAttempts: SyntheticFetchRequest[] = []
     const uncertainContext: SyntheticProviderContext = {
       state: uncertainState,
       account: "ent",
@@ -318,13 +503,20 @@ describe("the programmatic Colab syntheticProviderFixture", () => {
         throw Object.assign(new Error("uncertain provider outcome"), { name: "SyntheticUncertainError" })
       },
     }
-    const failure = await callColabFetch(
-      request(`https://us-central1-aiplatform.googleapis.com/v1/${COLAB_FIXTURE_SCHEDULE_PAUSE}:pause`, "POST", "ent", {}),
-      uncertainContext,
-    ).catch((error: unknown) => error)
+    const uncertainRequest = request(`https://us-central1-aiplatform.googleapis.com/v1/${COLAB_FIXTURE_SCHEDULE_PAUSE}:pause`, "POST", "ent", {})
+    uncertainAttempts.push(uncertainRequest)
+    const failure = await callColabFetch(uncertainRequest, uncertainContext).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(Error)
     expect((failure as Error).name).toBe("SyntheticUncertainError")
+    expect(uncertainAttempts).toHaveLength(1)
     expect(uncertainEffects).toHaveLength(1)
     expect(effectProblems(uncertainEffects, uncertainBefore, uncertainState, expected)).toEqual([])
+    const uncertainAfter = structuredClone(uncertainState)
+    uncertainAttempts.push(uncertainRequest)
+    const replayAfterUncertain = await callColabFetch(uncertainRequest, { ...uncertainContext, recordEffect() {} }).catch((error: unknown) => error)
+    expect(replayAfterUncertain).toMatchObject({ status: 400 })
+    expect(uncertainAttempts).toHaveLength(2)
+    expect(uncertainEffects).toHaveLength(1)
+    expect(uncertainState).toEqual(uncertainAfter)
   })
 })

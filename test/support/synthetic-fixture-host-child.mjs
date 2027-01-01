@@ -135,9 +135,24 @@ try {
   assert.equal(allowed, true, `unexpected host fetch: ${JSON.stringify(fetchUrls)}`)
   const inference = fetchUrls.filter((url) => /\/(?:chat\/completions|responses|generate|messages)$/i.test(url))
   assert.equal(inference.length, 0, `inference fetch attempted: ${JSON.stringify(inference)}`)
+  assert.equal(typeof host.sessions.context, "function", "the host exposes no session context observer")
+  const rawMessages = await host.sessions.context({ sessionID: session.id })
+  assert.ok(Array.isArray(rawMessages) || Array.isArray(rawMessages?.data), "the session context observation returned no message list")
+  const messages = Array.isArray(rawMessages) ? rawMessages : rawMessages.data
+  const messageTypes = messages.map((message) => String(message?.type ?? "unknown")).sort()
+  const assistantMessages = messageTypes.filter((type) => type === "assistant").length
   writeFileSync(join(work, "packed-fixture-notebook.ipynb"), bytes)
   process.stdout.write(
-    `${JSON.stringify({ ok: true, version: status.output.version, path, bytes: bytes.length, modelStarted: false, inferenceFetches: inference.length, unexpectedFetches: 0 })}\n`,
+    `${JSON.stringify({
+      ok: true,
+      version: status.output.version,
+      path,
+      bytes: bytes.length,
+      messageTypes,
+      assistantMessages,
+      inferenceFetches: inference.length,
+      unexpectedFetches: 0,
+    })}\n`,
   )
 } finally {
   await host?.close().catch(() => undefined)

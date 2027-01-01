@@ -80,7 +80,8 @@ describe("the packed Colab entry over the model-free SDK host", () => {
         readonly ok?: unknown
         readonly version?: unknown
         readonly path?: unknown
-        readonly modelStarted?: unknown
+        readonly messageTypes?: unknown
+        readonly assistantMessages?: unknown
         readonly inferenceFetches?: unknown
         readonly unexpectedFetches?: unknown
       }
@@ -89,7 +90,8 @@ describe("the packed Colab entry over the model-free SDK host", () => {
         version: pkg.version,
         path: "packed-fixture.ipynb",
         bytes: Buffer.byteLength('{\n "cells": [],\n "metadata": {},\n "nbformat": 4,\n "nbformat_minor": 5\n}\n'),
-        modelStarted: false,
+        messageTypes: [],
+        assistantMessages: 0,
         inferenceFetches: 0,
         unexpectedFetches: 0,
       })

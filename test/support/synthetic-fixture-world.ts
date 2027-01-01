@@ -69,7 +69,7 @@ export interface FixtureEffect {
   readonly operation: string
   readonly account: string
   readonly target: string
-  readonly detail?: Readonly<Record<string, unknown>> | undefined
+  detail?: Readonly<Record<string, unknown>> | undefined
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -106,6 +106,7 @@ export interface FixtureWorld {
   state: Record<string, unknown>
   readonly effects: FixtureEffect[]
   readonly attempts: FixtureEffect[]
+  armUncertain(operation: string, match?: { readonly account?: string; readonly target?: string }): void
   snapshot(): Record<string, unknown>
   save(): void
   close(): void
@@ -151,6 +152,10 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
     if (!isRecord(owned)) throw new ColabError("ACCOUNT_UNKNOWN", `Fixture state has no account ${account}.`)
     return owned
   }
+  const readCollection = (owner: Record<string, unknown>, field: string): Readonly<Record<string, unknown>> => {
+    const current = owner[field]
+    return isRecord(current) ? current : {}
+  }
   const collection = (owner: Record<string, unknown>, field: string): Record<string, unknown> => {
     const current = owner[field]
     if (isRecord(current)) return current
@@ -158,14 +163,33 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
     owner[field] = created
     return created
   }
-  const apply = (effect: FixtureEffect, mutate: () => void): void => {
+  let armed: { readonly operation: string; readonly account?: string | undefined; readonly target?: string | undefined } | undefined
+  const attempt = (effect: FixtureEffect): FixtureEffect => {
     attempts.push(effect)
+    return effect
+  }
+  const finish = (effect: FixtureEffect, mutate: () => void): void => {
     mutate()
     persist()
     effects.push(effect)
+    if (
+      armed !== undefined &&
+      armed.operation === effect.operation &&
+      (armed.account === undefined || armed.account === effect.account) &&
+      (armed.target === undefined || armed.target === effect.target)
+    ) {
+      armed = undefined
+      throw new ColabError("UNAVAILABLE", "Synthetic uncertain provider outcome after the effect reached the provider.", {
+        next: "Check fixture state before retrying; the plugin must not retry automatically.",
+      })
+    }
+  }
+  const apply = (effect: FixtureEffect, mutate: () => void): void => {
+    attempt(effect)
+    finish(effect, mutate)
   }
   const runtimeEntry = (account: string, runtimeId: string): Record<string, unknown> => {
-    const entry = collection(accountsState(account), "runtimes")[runtimeId]
+    const entry = readCollection(accountsState(account), "runtimes")[runtimeId]
     if (!isRecord(entry)) throw new ColabError("RUNTIME_NOT_OURS", `Fixture runtime ${runtimeId} is not present on ${account}.`)
     return entry
   }
@@ -181,19 +205,19 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       return "SUBSCRIPTION_TIER_FREE"
     },
     async listRuntimes(account: string, _signal: AbortSignal): Promise<readonly ColabRuntime[]> {
-      const runtimes = collection(accountsState(account), "runtimes")
+      const runtimes = readCollection(accountsState(account), "runtimes")
       return Object.entries(runtimes).flatMap(([id, value]) =>
         isRecord(value) ? [{ name: `runtimes/${id}`, spec: value["spec"] as RuntimeSpecKey, version: "fixture-runtime-v1" }] : [],
       )
     },
     async getRuntime(account: string, runtimeId: string, _signal: AbortSignal) {
-      const entry = collection(accountsState(account), "runtimes")[runtimeId]
+      const entry = readCollection(accountsState(account), "runtimes")[runtimeId]
       if (!isRecord(entry)) return undefined
       return {
         runtime: { name: `runtimes/${runtimeId}`, spec: entry["spec"] as RuntimeSpecKey, version: "fixture-runtime-v1" },
         connection: {
           url: "https://fixture.colab.dev/",
-          token: "synthetic-runtime-token",
+          token: "example-synthetic-runtime",
           expireTime: "2099-01-01T00:00:00Z",
         },
       }
@@ -201,7 +225,9 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
     async createRuntime(account: string, input: { readonly runtimeId: string; readonly spec: RuntimeSpecKey; readonly requestId: string; readonly waitMs: number }, _signal: AbortSignal) {
       const target = input.runtimeId
       const detail = { runtimeId: input.runtimeId, requestId: input.requestId, spec: clone(input.spec) }
-      apply({ operation: OPERATIONS.runtimesCreate, account, target, detail }, () => {
+      const effect = { operation: OPERATIONS.runtimesCreate, account, target, detail }
+      attempt(effect)
+      finish(effect, () => {
         collection(accountsState(account), "runtimes")[input.runtimeId] = {
           spec: clone(input.spec),
           state: "ready",
@@ -217,10 +243,12 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       }
     },
     async deleteRuntime(account: string, runtimeId: string, _signal: AbortSignal) {
-      const runtimes = collection(accountsState(account), "runtimes")
+      const effect = { operation: OPERATIONS.runtimesDelete, account, target: runtimeId, detail: { runtimeId } }
+      attempt(effect)
+      const runtimes = readCollection(accountsState(account), "runtimes")
       if (runtimes[runtimeId] === undefined) throw new ColabError("NOT_FOUND", `Fixture runtime ${runtimeId} is not present on ${account}.`)
-      apply({ operation: OPERATIONS.runtimesDelete, account, target: runtimeId, detail: { runtimeId } }, () => {
-        delete runtimes[runtimeId]
+      finish(effect, () => {
+        delete collection(accountsState(account), "runtimes")[runtimeId]
       })
     },
   }
@@ -237,48 +265,45 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       return {
         session,
         async *execute(code: string, options: ExecuteOptions, signal: AbortSignal): AsyncIterable<IopubMessage> {
-          if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" })
           if (options.silent) {
             yield { parentMsgId: "fixture-message", msgType: "status", content: { execution_state: "idle" } }
             return
           }
-          apply(
-            {
-              operation: OPERATIONS.kernelsExecute,
-              account: target.account,
-              target: target.runtimeId,
-              detail: { runtime: target.runtimeId, session: input.name, code },
-            },
-            () => {
-              const runtimeState = entry()
-              runtimeState["executions"] = Number(runtimeState["executions"] ?? 0) + 1
-            },
-          )
+          const effect = {
+            operation: OPERATIONS.kernelsExecute,
+            account: target.account,
+            target: target.runtimeId,
+            detail: { runtime: target.runtimeId, session: input.name, code },
+          }
+          attempt(effect)
+          if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" })
+          finish(effect, () => {
+            const runtimeState = entry()
+            runtimeState["executions"] = Number(runtimeState["executions"] ?? 0) + 1
+          })
           yield { parentMsgId: "fixture-message", msgType: "stream", content: { name: "stdout", text: "ok\n" } }
           yield { parentMsgId: "fixture-message", msgType: "status", content: { execution_state: "idle" } }
         },
         async interrupt(_signal: AbortSignal) {
-          apply(
-            {
-              operation: OPERATIONS.kernelsInterrupt,
-              account: target.account,
-              target: target.runtimeId,
-              detail: { runtime: target.runtimeId, session: input.name },
-            },
-            () => {
-              const runtimeState = entry()
-              runtimeState["interrupts"] = Number(runtimeState["interrupts"] ?? 0) + 1
-            },
-          )
+          const effect = {
+            operation: OPERATIONS.kernelsInterrupt,
+            account: target.account,
+            target: target.runtimeId,
+            detail: { runtime: target.runtimeId, session: input.name },
+          }
+          attempt(effect)
+          finish(effect, () => {
+            const runtimeState = entry()
+            runtimeState["interrupts"] = Number(runtimeState["interrupts"] ?? 0) + 1
+          })
         },
         async restart(_signal: AbortSignal) {
-          apply(
-            { operation: "jupyter.kernels.restart", account: target.account, target: target.runtimeId, detail: { session: input.name } },
-            () => {
-              const runtimeState = entry()
-              runtimeState["restarts"] = Number(runtimeState["restarts"] ?? 0) + 1
-            },
-          )
+          const effect = { operation: "jupyter.kernels.restart", account: target.account, target: target.runtimeId, detail: { session: input.name } }
+          attempt(effect)
+          finish(effect, () => {
+            const runtimeState = entry()
+            runtimeState["restarts"] = Number(runtimeState["restarts"] ?? 0) + 1
+          })
         },
         async watchdog(_seconds: number | null, _signal: AbortSignal) {},
         async close() {},
@@ -292,7 +317,7 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
     },
     files: {
       async list(target, path, _signal): Promise<readonly ContentEntry[] | undefined> {
-        const contents = collection(runtimeEntry(target.account, target.runtimeId), "contents")
+        const contents = readCollection(runtimeEntry(target.account, target.runtimeId), "contents")
         const prefix = path.endsWith("/") ? path : `${path}/`
         return Object.entries(contents)
           .filter(([name]) => name.startsWith(prefix))
@@ -303,7 +328,7 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
           }))
       },
       async read(target, path, _signal): Promise<AsyncIterable<Uint8Array>> {
-        const contents = collection(runtimeEntry(target.account, target.runtimeId), "contents")
+        const contents = readCollection(runtimeEntry(target.account, target.runtimeId), "contents")
         const value = contents[path]
         if (typeof value !== "string") throw new ColabError("NOT_FOUND", `Fixture runtime file ${path} does not exist.`)
         return (async function* () {
@@ -312,21 +337,21 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       },
       async mkdir(_target, _path, _signal): Promise<void> {},
       async write(target, path, bytes, _signal): Promise<{ readonly bytes: number }> {
+        const effect: FixtureEffect = {
+          operation: OPERATIONS.contentsSave,
+          account: target.account,
+          target: path,
+          detail: { runtime: target.runtimeId, path },
+        }
+        attempt(effect)
         const chunks: Buffer[] = []
         for await (const chunk of bytes) chunks.push(Buffer.from(chunk))
         const joined = Buffer.concat(chunks)
         const text = joined.toString("utf8")
-        apply(
-          {
-            operation: OPERATIONS.contentsSave,
-            account: target.account,
-            target: path,
-            detail: { runtime: target.runtimeId, path, bytes: text, sha256: createHash("sha256").update(joined).digest("hex") },
-          },
-          () => {
-            collection(runtimeEntry(target.account, target.runtimeId), "contents")[path] = text
-          },
-        )
+        effect.detail = { runtime: target.runtimeId, path, bytes: text, sha256: createHash("sha256").update(joined).digest("hex") }
+        finish(effect, () => {
+          collection(runtimeEntry(target.account, target.runtimeId), "contents")[path] = text
+        })
         return { bytes: joined.byteLength }
       },
     },
@@ -360,16 +385,18 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
 
   const vertex: VertexApi = {
     async listJobs(account: string, _input: unknown) {
-      return Object.values(collection(accountsState(account), "jobs")).filter(isRecord).map(jobOf)
+      return Object.values(readCollection(accountsState(account), "jobs")).filter(isRecord).map(jobOf)
     },
     async getJob(account: string, name: string) {
-      const raw = collection(accountsState(account), "jobs")[name]
+      const raw = readCollection(accountsState(account), "jobs")[name]
       return isRecord(raw) ? jobOf(raw) : undefined
     },
     async createJob(account: string, input: { readonly jobId: string; readonly body: Record<string, unknown> }) {
       const fullName = `projects/fixture-proj/locations/us-central1/notebookExecutionJobs/${input.jobId}`
       const raw = { ...clone(input.body), name: fullName, jobState: "JOB_STATE_PENDING", createTime: "2026-12-01T09:00:00Z", updateTime: "2026-12-01T09:00:00Z" }
-      apply({ operation: OPERATIONS.jobsCreate, account, target: fullName, detail: { jobId: input.jobId } }, () => {
+      const effect = { operation: OPERATIONS.jobsCreate, account, target: fullName, detail: { jobId: input.jobId } }
+      attempt(effect)
+      finish(effect, () => {
         collection(accountsState(account), "jobs")[fullName] = raw
       })
       return { job: jobOf(raw), operation: "operations/fixture-job-create" }
@@ -378,10 +405,12 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
       return []
     },
     async deleteJob(account: string, name: string) {
-      const jobs = collection(accountsState(account), "jobs")
+      const effect = { operation: OPERATIONS.jobsDelete, account, target: name, detail: { jobName: name } }
+      attempt(effect)
+      const jobs = readCollection(accountsState(account), "jobs")
       if (jobs[name] === undefined) throw new ColabError("NOT_FOUND", `Fixture job ${name} does not exist.`)
-      apply({ operation: OPERATIONS.jobsDelete, account, target: name, detail: { jobName: name } }, () => {
-        delete jobs[name]
+      finish(effect, () => {
+        delete collection(accountsState(account), "jobs")[name]
       })
     },
     async cancelOperation(account: string, operation: string) {
@@ -389,61 +418,66 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
     },
     async listSchedules(account: string, input: { readonly filter?: string } = {}) {
       const exact = /^display_name="(.*)"$/.exec(input.filter ?? "")?.[1]
-      return Object.values(collection(accountsState(account), "schedules"))
+      return Object.values(readCollection(accountsState(account), "schedules"))
         .filter(isRecord)
         .map(scheduleOf)
         .filter((entry) => exact === undefined || entry.displayName === exact)
     },
     async getSchedule(account: string, name: string) {
-      const raw = collection(accountsState(account), "schedules")[name]
+      const raw = readCollection(accountsState(account), "schedules")[name]
       return isRecord(raw) ? scheduleOf(raw) : undefined
     },
     async createSchedule(account: string, body: Record<string, unknown>) {
-      const schedules = collection(accountsState(account), "schedules")
-      const name = `projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-${Object.keys(schedules).length + 1}`
+      const existing = readCollection(accountsState(account), "schedules")
+      const name = `projects/fixture-proj/locations/us-central1/schedules/fixture-schedule-${Object.keys(existing).length + 1}`
       const raw = { ...clone(body), name, state: "ACTIVE" }
-      apply({ operation: OPERATIONS.schedulesCreate, account, target: name }, () => {
-        schedules[name] = raw
+      const effect = { operation: OPERATIONS.schedulesCreate, account, target: name }
+      attempt(effect)
+      finish(effect, () => {
+        collection(accountsState(account), "schedules")[name] = raw
       })
       return scheduleOf(raw)
     },
     async updateSchedule(account: string, name: string, body: Record<string, unknown>) {
-      const schedules = collection(accountsState(account), "schedules")
-      const entry = schedules[name]
+      const effect = { operation: OPERATIONS.schedulesPatch, account, target: name, detail: { updateMask: body["updateMask"] } }
+      attempt(effect)
+      const entry = readCollection(accountsState(account), "schedules")[name]
       if (!isRecord(entry)) throw new ColabError("NOT_FOUND", `Fixture schedule ${name} does not exist.`)
       const updated = { ...clone(entry), ...clone(body) }
-      apply({ operation: OPERATIONS.schedulesPatch, account, target: name, detail: { updateMask: body["updateMask"] } }, () => {
-        schedules[name] = updated
+      finish(effect, () => {
+        collection(accountsState(account), "schedules")[name] = updated
       })
       return scheduleOf(updated)
     },
     async pauseSchedule(account: string, name: string) {
-      const schedules = collection(accountsState(account), "schedules")
-      const entry = schedules[name]
+      const entry = readCollection(accountsState(account), "schedules")[name]
+      const effect = { operation: OPERATIONS.schedulesPause, account, target: name, detail: { scheduleName: name, from: isRecord(entry) ? entry["state"] : undefined, to: "PAUSED" } }
+      attempt(effect)
       if (!isRecord(entry)) throw new ColabError("NOT_FOUND", `Fixture schedule ${name} does not exist.`)
-      const from = entry["state"]
-      apply({ operation: OPERATIONS.schedulesPause, account, target: name, detail: { scheduleName: name, from, to: "PAUSED" } }, () => {
-        schedules[name] = { ...entry, state: "PAUSED" }
+      finish(effect, () => {
+        collection(accountsState(account), "schedules")[name] = { ...entry, state: "PAUSED" }
       })
     },
     async resumeSchedule(account: string, name: string) {
-      const schedules = collection(accountsState(account), "schedules")
-      const entry = schedules[name]
+      const entry = readCollection(accountsState(account), "schedules")[name]
+      const effect = { operation: OPERATIONS.schedulesResume, account, target: name, detail: { scheduleName: name, from: isRecord(entry) ? entry["state"] : undefined, to: "ACTIVE" } }
+      attempt(effect)
       if (!isRecord(entry)) throw new ColabError("NOT_FOUND", `Fixture schedule ${name} does not exist.`)
-      const from = entry["state"]
-      apply({ operation: OPERATIONS.schedulesResume, account, target: name, detail: { scheduleName: name, from, to: "ACTIVE" } }, () => {
-        schedules[name] = { ...entry, state: "ACTIVE" }
+      finish(effect, () => {
+        collection(accountsState(account), "schedules")[name] = { ...entry, state: "ACTIVE" }
       })
     },
     async deleteSchedule(account: string, name: string) {
-      const schedules = collection(accountsState(account), "schedules")
+      const effect = { operation: OPERATIONS.schedulesDelete, account, target: name }
+      attempt(effect)
+      const schedules = readCollection(accountsState(account), "schedules")
       if (schedules[name] === undefined) throw new ColabError("NOT_FOUND", `Fixture schedule ${name} does not exist.`)
-      apply({ operation: OPERATIONS.schedulesDelete, account, target: name }, () => {
-        delete schedules[name]
+      finish(effect, () => {
+        delete collection(accountsState(account), "schedules")[name]
       })
     },
     async listRuntimes(account: string): Promise<readonly EnterpriseRuntime[]> {
-      return Object.values(collection(accountsState(account), "runtimes"))
+      return Object.values(readCollection(accountsState(account), "runtimes"))
         .filter(isRecord)
         .map((entry) => ({
           name: String(entry["name"] ?? ""),
@@ -452,22 +486,25 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
         }))
     },
     async stopRuntime(account: string, name: string) {
-      const runtimes = collection(accountsState(account), "runtimes")
-      const entry = runtimes[name]
+      const effect = { operation: OPERATIONS.notebookRuntimesStop, account, target: name }
+      attempt(effect)
+      const entry = readCollection(accountsState(account), "runtimes")[name]
       if (!isRecord(entry)) throw new ColabError("NOT_FOUND", `Fixture Enterprise runtime ${name} does not exist.`)
-      apply({ operation: OPERATIONS.notebookRuntimesStop, account, target: name }, () => {
-        runtimes[name] = { ...entry, runtimeState: "STOPPED" }
+      finish(effect, () => {
+        collection(accountsState(account), "runtimes")[name] = { ...entry, runtimeState: "STOPPED" }
       })
     },
     async deleteRuntime(account: string, name: string) {
-      const runtimes = collection(accountsState(account), "runtimes")
+      const effect = { operation: OPERATIONS.notebookRuntimesDelete, account, target: name }
+      attempt(effect)
+      const runtimes = readCollection(accountsState(account), "runtimes")
       if (runtimes[name] === undefined) throw new ColabError("NOT_FOUND", `Fixture Enterprise runtime ${name} does not exist.`)
-      apply({ operation: OPERATIONS.notebookRuntimesDelete, account, target: name }, () => {
-        delete runtimes[name]
+      finish(effect, () => {
+        delete collection(accountsState(account), "runtimes")[name]
       })
     },
     async listTemplates(account: string) {
-      return Object.values(collection(accountsState(account), "templates")).filter(isRecord)
+      return Object.values(readCollection(accountsState(account), "templates")).filter(isRecord)
     },
   }
 
@@ -508,6 +545,9 @@ export function openFixtureWorld(input: { readonly root: string; readonly access
     state,
     effects,
     attempts,
+    armUncertain(operation, match = {}) {
+      armed = { operation, ...(match.account === undefined ? {} : { account: match.account }), ...(match.target === undefined ? {} : { target: match.target }) }
+    },
     snapshot: () => clone(state),
     save: persist,
     close: () => undefined,
@@ -557,7 +597,7 @@ export interface FixtureHarness {
   readonly requests: HarnessAsk[]
   readonly storage: Map<string, unknown>
   readonly call: (method: string, input: Record<string, unknown>, options?: { readonly sessionID?: string }) => Promise<unknown>
-  setDecide: (decide: ((request: HarnessAsk) => void | Promise<void>) | undefined) => void
+  readonly registeredServers: () => readonly string[]
   dispose: () => Promise<void>
 }
 
@@ -590,15 +630,15 @@ function storageApi(store: Map<string, unknown>) {
 export async function openFixtureHarness(
   world: FixtureWorld,
   input: {
-    readonly decide?: (request: HarnessAsk) => void | Promise<void>
+    readonly decide: (request: HarnessAsk) => void | Promise<void>
     readonly syncAccounts?: boolean
     readonly storage?: Map<string, unknown>
-  } = {},
+  },
 ): Promise<FixtureHarness> {
   const store = input.storage ?? memoryStorage()
   const asks: { readonly action: string; readonly resources: readonly string[] }[] = []
   const requests: HarnessAsk[] = []
-  let decide = input.decide
+  const decide = input.decide
   const registration: {
     current?: {
       readonly definition: { readonly id: string }
@@ -665,7 +705,7 @@ export async function openFixtureHarness(
       async assert(request: HarnessAsk) {
         asks.push({ action: request.action, resources: request.resources })
         requests.push(request)
-        if (decide !== undefined) await decide(request)
+        await decide(request)
       },
       async hook() {
         return { dispose: async () => undefined }
@@ -802,13 +842,10 @@ export async function openFixtureHarness(
       if (answer instanceof DeclaredFailure) throw answer
       return answer
     },
-    setDecide(next) {
-      decide = next
-    },
+    registeredServers: () => [...servers.keys()],
     async dispose() {
       if (disposed) return
       await accounts.detach().catch(() => undefined)
-      await registration.current?.handlers["status"]?.({ sessionID: "s1", input: {} }, { signal: new AbortController().signal, error: () => undefined }).catch(() => undefined)
       disposed = true
       registration.current = undefined
     },
